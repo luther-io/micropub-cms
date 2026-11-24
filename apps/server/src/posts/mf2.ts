@@ -1,0 +1,282 @@
+import type { ContentFormat, PhotoItem, PostStatus, PostType } from "./types";
+
+export class MicropubError extends Error {
+  constructor(
+    public readonly status: 400 | 401 | 403 | 404,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ParsedMicropubCreate {
+  type: PostType;
+  status: PostStatus;
+  mpSlug: string | null;
+  mpDestination: string | null;
+  title: string | null;
+  summary: string | null;
+  content: string;
+  contentFormat: ContentFormat;
+  photos: PhotoItem[];
+  bookmarkOf: string | null;
+  inReplyTo: string | null;
+  tags: string[];
+  publishedAt: string;
+}
+
+export type MicropubPayload =
+  | { kind: "create"; data: ParsedMicropubCreate }
+  | { kind: "action"; action: string; raw: Record<string, unknown>; mpDestination: string | null };
+
+function asArray(value: unknown): unknown[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function firstString(values: unknown[]): string | null {
+  for (const val of values) {
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return null;
+}
+
+function assertHttpUrl(raw: string, fieldName: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new MicropubError(400, "invalid_request", `Invalid URL for ${fieldName}: ${raw}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new MicropubError(400, "invalid_request", `${fieldName} must use http:// or https://`);
+  }
+  return raw;
+}
+
+export function extractContentValue(values: unknown[]): { content: string; contentFormat: ContentFormat } {
+  const first = values[0];
+  if (typeof first === "string") {
+    return { content: first, contentFormat: "markdown" };
+  }
+  if (first && typeof first === "object") {
+    const obj = first as { html?: unknown; value?: unknown };
+    if (typeof obj.html === "string") {
+      return { content: obj.html, contentFormat: "html" };
+    }
+    if (typeof obj.value === "string") {
+      return { content: obj.value, contentFormat: "markdown" };
+    }
+  }
+  return { content: "", contentFormat: "markdown" };
+}
+
+export function extractPhotos(values: unknown[], photoAlts: unknown[] = []): PhotoItem[] {
+  const photos: PhotoItem[] = [];
+  values.forEach((entry, idx) => {
+    if (typeof entry === "string" && entry.trim()) {
+      const url = assertHttpUrl(entry.trim(), "photo");
+      const alt = typeof photoAlts[idx] === "string" && photoAlts[idx]!.trim() ? photoAlts[idx]!.trim() : undefined;
+      photos.push(alt ? { value: url, alt } : { value: url });
+    } else if (entry && typeof entry === "object") {
+      const obj = entry as { value?: unknown; alt?: unknown };
+      if (typeof obj.value === "string" && obj.value.trim()) {
+        const url = assertHttpUrl(obj.value.trim(), "photo");
+        const alt = typeof obj.alt === "string" && obj.alt.trim() ? obj.alt.trim() : undefined;
+        photos.push(alt ? { value: url, alt } : { value: url });
+      }
+    }
+  });
+  return photos;
+}
+
+export function extractTags(values: unknown[]): string[] {
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const val of values) {
+    if (typeof val === "string") {
+      const cleaned = val.trim();
+      if (cleaned && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        tags.push(cleaned);
+      }
+    }
+  }
+  return tags;
+}
+
+function classifyAndValidateProperties(props: Record<string, unknown[]>): ParsedMicropubCreate {
+  const unsupportedProps = ["like-of", "repost-of", "rsvp"] as const;
+  for (const prop of unsupportedProps) {
+    if ((props[prop]?.length ?? 0) > 0) {
+      throw new MicropubError(400, "invalid_request", `Unsupported post type property: ${prop}`);
+    }
+  }
+
+  const bookmarkOfRaw = firstString(props["bookmark-of"] ?? []);
+  const inReplyToRaw = firstString(props["in-reply-to"] ?? []);
+  const bookmarkOf = bookmarkOfRaw ? assertHttpUrl(bookmarkOfRaw, "bookmark-of") : null;
+  const inReplyTo = inReplyToRaw ? assertHttpUrl(inReplyToRaw, "in-reply-to") : null;
+
+  const photos = extractPhotos(props.photo ?? [], props["mp-photo-alt"] ?? []);
+  const title = firstString(props.name ?? []);
+  const summary = firstString(props.summary ?? []);
+  const { content, contentFormat } = extractContentValue(props.content ?? []);
+  const tags = extractTags(props.category ?? []);
+  const mpSlug = firstString(props["mp-slug"] ?? []);
+  const mpDestination = firstString(props["mp-destination"] ?? []);
+
+  const rawStatus = firstString(props["post-status"] ?? []);
+  let status: PostStatus = "published";
+  if (rawStatus !== null) {
+    if (rawStatus !== "published" && rawStatus !== "draft") {
+      throw new MicropubError(400, "invalid_request", `Unsupported post-status: ${rawStatus}`);
+    }
+    status = rawStatus;
+  }
+
+  const rawPublished = firstString(props.published ?? []);
+  let publishedAt = new Date().toISOString();
+  if (rawPublished !== null) {
+    const parsedDate = new Date(rawPublished);
+    if (Number.isNaN(parsedDate.valueOf())) {
+      throw new MicropubError(400, "invalid_request", `Invalid published timestamp: ${rawPublished}`);
+    }
+    publishedAt = parsedDate.toISOString();
+  }
+
+  let type: PostType;
+  if (bookmarkOf) {
+    type = "bookmark";
+  } else if (inReplyTo) {
+    type = "reply";
+  } else if (photos.length > 0) {
+    type = "photo";
+  } else if (title) {
+    type = "article";
+  } else {
+    type = "note";
+  }
+
+  if (
+    type === "note" &&
+    !content.trim() &&
+    !summary &&
+    photos.length === 0 &&
+    !bookmarkOf &&
+    !inReplyTo
+  ) {
+    throw new MicropubError(400, "invalid_request", "Post must include content or media");
+  }
+
+  return {
+    type,
+    status,
+    mpSlug,
+    mpDestination,
+    title,
+    summary,
+    content,
+    contentFormat,
+    photos,
+    bookmarkOf,
+    inReplyTo,
+    tags,
+    publishedAt,
+  };
+}
+
+function normalizeFormPairs(entries: Iterable<[string, unknown]>): {
+  action: string | null;
+  mpDestination: string | null;
+  raw: Record<string, unknown>;
+  props: Record<string, unknown[]>;
+} {
+  const props: Record<string, unknown[]> = {};
+  const raw: Record<string, unknown> = {};
+  let action: string | null = null;
+  let mpDestination: string | null = null;
+
+  for (const [rawKey, value] of entries) {
+    if (typeof value !== "string") continue;
+    const key = rawKey.endsWith("[]") ? rawKey.slice(0, -2) : rawKey;
+    if (key === "access_token" || key === "h") continue;
+    if (key === "action") {
+      action = value.trim();
+      raw.action = action;
+      continue;
+    }
+    if (key === "url") {
+      raw.url = value.trim();
+      continue;
+    }
+    if (key === "mp-destination") {
+      mpDestination = value.trim() || null;
+    }
+    props[key] ??= [];
+    props[key]!.push(value);
+  }
+
+  return { action, mpDestination, raw, props };
+}
+
+export async function parseMicropubPostRequest(req: Request): Promise<MicropubPayload> {
+  const contentType = (req.headers.get("Content-Type") ?? "").toLowerCase();
+
+  if (contentType.includes("application/json")) {
+    let json: Record<string, unknown>;
+    try {
+      json = (await req.json()) as Record<string, unknown>;
+    } catch {
+      throw new MicropubError(400, "invalid_request", "Malformed JSON request body");
+    }
+
+    if (typeof json.action === "string") {
+      const mpDestination =
+        typeof json["mp-destination"] === "string" ? json["mp-destination"].trim() || null : null;
+      return { kind: "action", action: json.action.trim(), raw: json, mpDestination };
+    }
+
+    const rawProps = (json.properties ?? {}) as Record<string, unknown>;
+    if (!rawProps || typeof rawProps !== "object") {
+      throw new MicropubError(400, "invalid_request", "Expected microformats2 properties object");
+    }
+
+    const normalizedProps: Record<string, unknown[]> = {};
+    for (const [k, v] of Object.entries(rawProps)) {
+      normalizedProps[k] = asArray(v);
+    }
+
+    if (typeof json["mp-destination"] === "string" && !normalizedProps["mp-destination"]) {
+      normalizedProps["mp-destination"] = [json["mp-destination"]];
+    }
+
+    return { kind: "create", data: classifyAndValidateProperties(normalizedProps) };
+  }
+
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(await req.text());
+    const { action, mpDestination, raw, props } = normalizeFormPairs(params.entries());
+    if (action) {
+      return { kind: "action", action, raw, mpDestination };
+    }
+    return { kind: "create", data: classifyAndValidateProperties(props) };
+  }
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await req.formData();
+    const { action, mpDestination, raw, props } = normalizeFormPairs(
+      Array.from(formData.entries()).map(([k, v]) => [k, typeof v === "string" ? v : ""]),
+    );
+    if (action) {
+      return { kind: "action", action, raw, mpDestination };
+    }
+    return { kind: "create", data: classifyAndValidateProperties(props) };
+  }
+
+  throw new MicropubError(400, "invalid_request", `Unsupported Content-Type: ${contentType || "none"}`);
+}

@@ -5,6 +5,7 @@ import { createGitHubOAuthClient, type GitHubOAuthClient } from "./auth/github";
 import { createIndieAuthRoutes } from "./auth/indieauth";
 import { createAdminRoutes } from "./routes/admin";
 import { healthRoute } from "./routes/health";
+import { createMicropubRoutes } from "./routes/micropub";
 
 export interface AppDeps {
   githubClient?: GitHubOAuthClient;
@@ -17,14 +18,9 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
   app.route("/", healthRoute);
   app.route("/", createIndieAuthRoutes());
   app.route("/", createAdminRoutes({ githubClient }));
+  app.route("/", createMicropubRoutes());
 
-  // Protected Micropub & Media endpoints (full handlers added in downstream issues).
-  app.get("/micropub", requireBearerToken(["read", "create", "update"], "any"), (c) =>
-    c.json({ error: "not_implemented" }, 501),
-  );
-  app.post("/micropub", requireBearerToken(["create", "update", "delete"], "any"), (c) =>
-    c.json({ error: "not_implemented" }, 501),
-  );
+  // Protected Media endpoints (full handlers added in Issue #9).
   app.get("/media", requireBearerToken(["media", "read", "create"], "any"), (c) =>
     c.json({ error: "not_implemented" }, 501),
   );
