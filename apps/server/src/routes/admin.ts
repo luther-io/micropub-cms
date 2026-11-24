@@ -14,6 +14,7 @@ import {
   setSessionCookie,
   type SessionVariables,
 } from "../auth/session";
+import { D1TokenRepository, normalizeScopes } from "../auth/token-repo";
 import { D1UserRepository } from "../auth/user-repo";
 import { D1SiteRepository } from "../sites/site-repo";
 import { escapeHtml, renderHtmlPage } from "../ui/html";
@@ -320,6 +321,135 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       return c.json({ site: updated }, 200);
     }
     return c.redirect("/admin/sites", 303);
+  });
+
+  app.get("/admin/tokens", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const tokenRepo = new D1TokenRepository(c.env.DB);
+    const siteRepo = new D1SiteRepository(c.env.DB);
+    const [tokens, sites] = await Promise.all([
+      tokenRepo.listByUser(user.id),
+      siteRepo.listByUser(user.id),
+    ]);
+
+    if (prefersJson(c)) {
+      return c.json({ tokens });
+    }
+
+    const siteNameById = new Map(sites.map((s) => [s.id, s.name]));
+    const rows = tokens
+      .map((t) => {
+        const siteLabel = t.siteId ? siteNameById.get(t.siteId) ?? t.siteId : "All sites";
+        const statusLabel = t.revokedAt ? `Revoked (${t.revokedAt})` : "Active";
+        return `<div class="card">
+          <strong>${escapeHtml(t.name)}</strong> — <code>${escapeHtml(t.scopes.join(" "))}</code>
+          <div class="muted">Site: ${escapeHtml(siteLabel)} · Status: ${escapeHtml(statusLabel)}</div>
+          ${
+            !t.revokedAt
+              ? `<form method="post" action="/admin/tokens/${escapeHtml(t.id)}/revoke"><button type="submit">Revoke</button></form>`
+              : ""
+          }
+        </div>`;
+      })
+      .join("\n");
+
+    const siteOptions = [
+      `<option value="">All sites (use default / mp-destination)</option>`,
+      ...sites.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.siteUrl)})</option>`),
+    ].join("");
+
+    return c.html(
+      renderHtmlPage(
+        "Tokens — Micropub CMS",
+        `<nav>
+          <a href="/admin"><strong>Micropub CMS</strong></a>
+          <a href="/admin/sites">Sites</a>
+          <a href="/admin/tokens">Tokens</a>
+          <form method="post" action="/admin/logout"><button type="submit">Log out</button></form>
+        </nav>
+        <h1>Access Tokens</h1>
+        <div class="card">
+          <h2>Mint Access Token</h2>
+          <form method="post" action="/admin/tokens">
+            <label>Name <input name="name" placeholder="OutPost Mac" required /></label>
+            <label>Scopes (space-separated) <input name="scopes" value="create update delete media read draft" required /></label>
+            <label>Pin to Site (optional) <select name="site_id">${siteOptions}</select></label>
+            <button type="submit">Mint Token</button>
+          </form>
+        </div>
+        ${rows || '<p class="muted">No access tokens minted yet.</p>'}`,
+      ),
+    );
+  });
+
+  app.post("/admin/tokens", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const tokenRepo = new D1TokenRepository(c.env.DB);
+    const siteRepo = new D1SiteRepository(c.env.DB);
+    const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
+    const body = isJsonBody
+      ? ((await c.req.json()) as Record<string, unknown>)
+      : ((await c.req.parseBody()) as Record<string, unknown>);
+
+    const name = String(body.name ?? "").trim();
+    const rawScopes = Array.isArray(body.scopes)
+      ? body.scopes.map(String)
+      : String(body.scopes ?? "");
+    const scopes = normalizeScopes(rawScopes);
+    const rawSiteId =
+      typeof body.site_id === "string"
+        ? body.site_id.trim()
+        : typeof body.siteId === "string"
+          ? body.siteId.trim()
+          : "";
+    const siteId = rawSiteId || null;
+
+    if (siteId) {
+      const site = await siteRepo.findByIdForUser(siteId, user.id);
+      if (!site) {
+        return c.json({ error: "invalid_request", error_description: "Unknown site_id" }, 400);
+      }
+    }
+
+    try {
+      const { record, plaintext } = await tokenRepo.mintToken({
+        userId: user.id,
+        siteId,
+        name,
+        scopes,
+      });
+
+      if (isJsonBody || prefersJson(c)) {
+        return c.json({ token: plaintext, record }, 201);
+      }
+
+      return c.html(
+        renderHtmlPage(
+          "Token Minted — Micropub CMS",
+          `<h1>Token Created</h1>
+          <p>Copy this token now — it will not be shown again:</p>
+          <p><code>${escapeHtml(plaintext)}</code></p>
+          <p><a href="/admin/tokens">Back to Access Tokens</a></p>`,
+        ),
+        201,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Invalid token request";
+      return c.json({ error: "invalid_request", error_description: message }, 400);
+    }
+  });
+
+  app.post("/admin/tokens/:id/revoke", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const tokenRepo = new D1TokenRepository(c.env.DB);
+    const revoked = await tokenRepo.revoke(c.req.param("id"), user.id);
+    if (!revoked) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    if (prefersJson(c)) {
+      return c.json({ revoked: true }, 200);
+    }
+    return c.redirect("/admin/tokens", 303);
   });
 
   return app;
