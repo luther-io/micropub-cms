@@ -1,0 +1,65 @@
+import { z } from "zod";
+
+export interface Bindings {
+  DB: D1Database;
+  MEDIA: R2Bucket;
+  SERVER_BASE_URL: string;
+  MEDIA_BASE_URL: string;
+  GITHUB_CLIENT_ID: string;
+  GITHUB_CLIENT_SECRET: string;
+  ALLOWED_GITHUB_USERS?: string;
+  SESSION_SECRET: string;
+}
+
+export interface AppConfig {
+  serverBaseUrl: string;
+  mediaBaseUrl: string;
+  githubClientId: string;
+  githubClientSecret: string;
+  allowedGitHubUsers: string[];
+  sessionSecret: string;
+  isHttps: boolean;
+}
+
+const urlSchema = z
+  .string()
+  .trim()
+  .url("must be a valid URL")
+  .refine((val) => val.startsWith("http://") || val.startsWith("https://"), {
+    message: "must use http:// or https://",
+  })
+  .transform((val) => val.replace(/\/+$/, ""));
+
+const envSchema = z.object({
+  SERVER_BASE_URL: urlSchema,
+  MEDIA_BASE_URL: urlSchema,
+  GITHUB_CLIENT_ID: z.string().trim().min(1, "GITHUB_CLIENT_ID is required"),
+  GITHUB_CLIENT_SECRET: z.string().trim().min(1, "GITHUB_CLIENT_SECRET is required"),
+  ALLOWED_GITHUB_USERS: z.string().optional().default(""),
+  SESSION_SECRET: z.string().trim().min(16, "SESSION_SECRET must be at least 16 characters"),
+});
+
+/** Validate Worker environment bindings and normalize deployment configuration. */
+export function parseConfig(env: Partial<Bindings>): AppConfig {
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "env"}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Invalid environment configuration: ${details}`);
+  }
+
+  const allowedGitHubUsers = parsed.data.ALLOWED_GITHUB_USERS.split(",")
+    .map((user) => user.trim().toLowerCase())
+    .filter(Boolean);
+
+  return {
+    serverBaseUrl: parsed.data.SERVER_BASE_URL,
+    mediaBaseUrl: parsed.data.MEDIA_BASE_URL,
+    githubClientId: parsed.data.GITHUB_CLIENT_ID,
+    githubClientSecret: parsed.data.GITHUB_CLIENT_SECRET,
+    allowedGitHubUsers,
+    sessionSecret: parsed.data.SESSION_SECRET,
+    isHttps: parsed.data.SERVER_BASE_URL.startsWith("https://"),
+  };
+}

@@ -1,0 +1,12 @@
+{
+  "name": "micropub-cms",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "packageManager": "pnpm@11.12.0",
+  "scripts": {
+    "dev": "pnpm --filter @micropub-cms/server dev",
+    "test": "pnpm --filter @micropub-cms/server exec vitest run",
+    "typecheck": "pnpm -r typecheck"
+  }
+}
