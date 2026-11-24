@@ -2,7 +2,13 @@ import { Hono } from "hono";
 import { hasRequiredScopes, requireBearerToken, type AuthTokenVariables } from "../auth/bearer";
 import type { Bindings } from "../env";
 import { parseConfig } from "../env";
-import { filterProperties, MicropubError, parseMicropubPostRequest, toMicroformatsEntry } from "../posts/mf2";
+import {
+  applyMicropubUpdate,
+  filterProperties,
+  MicropubError,
+  parseMicropubPostRequest,
+  toMicroformatsEntry,
+} from "../posts/mf2";
 import { D1PostRepository } from "../posts/post-repo";
 import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/slug";
 import { resolveTargetSite } from "../sites/resolve-site";
@@ -156,8 +162,79 @@ export function createMicropubRoutes(): Hono<{
     }
 
     if (payload.kind === "action") {
+      const targetUrl = typeof payload.raw.url === "string" ? payload.raw.url.trim() : "";
+      if (!targetUrl) {
+        return c.json({ error: "invalid_request", error_description: "Action requires a url" }, 400);
+      }
+
+      const resolved = await resolveTargetSite(siteRepo, {
+        userId: authToken.userId,
+        tokenSiteId: authToken.siteId,
+        mpDestination: payload.mpDestination ?? c.req.query("mp-destination"),
+      });
+      if (!resolved.ok) {
+        return c.json({ error: resolved.error, error_description: resolved.errorDescription }, resolved.status);
+      }
+
+      if (payload.action === "update") {
+        if (!hasRequiredScopes(authToken.scopes, ["update"], "all")) {
+          return c.json(
+            { error: "insufficient_scope", error_description: "Missing required scope: update", scope: "update" },
+            403,
+          );
+        }
+        const post = await postRepo.findByUrl(resolved.site.id, targetUrl, false);
+        if (!post) {
+          return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
+        }
+
+        try {
+          const patch = applyMicropubUpdate(post, payload.raw);
+          await postRepo.update(post.id, resolved.site.id, patch);
+          return c.json({ url: post.canonicalUrl }, 200);
+        } catch (error) {
+          if (error instanceof MicropubError) {
+            return c.json({ error: error.code, error_description: error.message }, error.status);
+          }
+          throw error;
+        }
+      }
+
+      if (payload.action === "delete") {
+        if (!hasRequiredScopes(authToken.scopes, ["delete"], "all")) {
+          return c.json(
+            { error: "insufficient_scope", error_description: "Missing required scope: delete", scope: "delete" },
+            403,
+          );
+        }
+        const post = await postRepo.findByUrl(resolved.site.id, targetUrl, false);
+        if (!post) {
+          return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
+        }
+        await postRepo.softDelete(post.id, resolved.site.id, new Date().toISOString());
+        return c.json({ deleted: true }, 200);
+      }
+
+      if (payload.action === "undelete") {
+        if (!hasRequiredScopes(authToken.scopes, ["delete"], "all")) {
+          return c.json(
+            { error: "insufficient_scope", error_description: "Missing required scope: delete", scope: "delete" },
+            403,
+          );
+        }
+        const post = await postRepo.findByUrl(resolved.site.id, targetUrl, true);
+        if (!post) {
+          return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
+        }
+        if (post.deletedAt) {
+          const nextTimeMs = Math.max(Date.now(), Date.parse(post.updatedAt) + 1);
+          await postRepo.undelete(post.id, resolved.site.id, new Date(nextTimeMs).toISOString());
+        }
+        return c.json({ url: post.canonicalUrl }, 200);
+      }
+
       return c.json(
-        { error: "invalid_request", error_description: `Action ${payload.action} not yet implemented` },
+        { error: "invalid_request", error_description: `Unsupported action: ${payload.action}` },
         400,
       );
     }

@@ -1,4 +1,4 @@
-import type { ContentFormat, PhotoItem, PostRecord, PostStatus, PostType } from "./types";
+import type { ContentFormat, PhotoItem, PostRecord, PostStatus, PostType, UpdatePostInput } from "./types";
 
 export interface MicroformatsEntry {
   type: ["h-entry"];
@@ -336,4 +336,152 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
   }
 
   throw new MicropubError(400, "invalid_request", `Unsupported Content-Type: ${contentType || "none"}`);
+}
+
+function normalizeUpdateSection(raw: unknown, sectionName: string): Record<string, unknown[]> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new MicropubError(400, "invalid_request", `Expected object for update.${sectionName}`);
+  }
+  const normalized: Record<string, unknown[]> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    normalized[key] = asArray(val);
+  }
+  return normalized;
+}
+
+export function applyMicropubUpdate(post: PostRecord, raw: Record<string, unknown>): UpdatePostInput {
+  const nextTimeMs = Math.max(Date.now(), Date.parse(post.updatedAt) + 1);
+  const patch: UpdatePostInput = {
+    updatedAt: new Date(nextTimeMs).toISOString(),
+  };
+
+  let currentTags = [...post.tags];
+  let currentPhotos = [...post.photos];
+
+  if (raw.replace !== undefined) {
+    const replace = normalizeUpdateSection(raw.replace, "replace");
+    if (replace.name !== undefined) {
+      patch.title = firstString(replace.name);
+    }
+    if (replace.summary !== undefined) {
+      patch.summary = firstString(replace.summary);
+    }
+    if (replace.content !== undefined) {
+      const { content, contentFormat } = extractContentValue(replace.content);
+      patch.content = content;
+      patch.contentFormat = contentFormat;
+    }
+    if (replace.category !== undefined) {
+      currentTags = extractTags(replace.category);
+      patch.tags = currentTags;
+    }
+    if (replace.photo !== undefined) {
+      currentPhotos = extractPhotos(replace.photo, replace["mp-photo-alt"] ?? []);
+      patch.photos = currentPhotos;
+    }
+    if (replace["bookmark-of"] !== undefined) {
+      const val = firstString(replace["bookmark-of"]);
+      patch.bookmarkOf = val ? assertHttpUrl(val, "bookmark-of") : null;
+    }
+    if (replace["in-reply-to"] !== undefined) {
+      const val = firstString(replace["in-reply-to"]);
+      patch.inReplyTo = val ? assertHttpUrl(val, "in-reply-to") : null;
+    }
+    if (replace["post-status"] !== undefined) {
+      const status = firstString(replace["post-status"]);
+      if (status !== "published" && status !== "draft") {
+        throw new MicropubError(400, "invalid_request", `Unsupported post-status: ${status ?? ""}`);
+      }
+      patch.status = status;
+    }
+    if (replace.published !== undefined) {
+      const rawDate = firstString(replace.published);
+      if (rawDate) {
+        const parsed = new Date(rawDate);
+        if (Number.isNaN(parsed.valueOf())) {
+          throw new MicropubError(400, "invalid_request", `Invalid published timestamp: ${rawDate}`);
+        }
+        patch.publishedAt = parsed.toISOString();
+      }
+    }
+  }
+
+  if (raw.add !== undefined) {
+    const add = normalizeUpdateSection(raw.add, "add");
+    if (add.category !== undefined) {
+      const seen = new Set(currentTags);
+      for (const tag of extractTags(add.category)) {
+        if (!seen.has(tag)) {
+          seen.add(tag);
+          currentTags.push(tag);
+        }
+      }
+      patch.tags = currentTags;
+    }
+    if (add.photo !== undefined) {
+      const existingUrls = new Set(currentPhotos.map((p) => p.value));
+      for (const photo of extractPhotos(add.photo, add["mp-photo-alt"] ?? [])) {
+        if (!existingUrls.has(photo.value)) {
+          existingUrls.add(photo.value);
+          currentPhotos.push(photo);
+        }
+      }
+      patch.photos = currentPhotos;
+    }
+  }
+
+  if (raw.delete !== undefined) {
+    if (Array.isArray(raw.delete)) {
+      for (const item of raw.delete) {
+        if (typeof item !== "string") continue;
+        switch (item) {
+          case "name":
+            patch.title = null;
+            break;
+          case "summary":
+            patch.summary = null;
+            break;
+          case "content":
+            patch.content = "";
+            break;
+          case "category":
+            currentTags = [];
+            patch.tags = [];
+            break;
+          case "photo":
+            currentPhotos = [];
+            patch.photos = [];
+            break;
+          case "bookmark-of":
+            patch.bookmarkOf = null;
+            break;
+          case "in-reply-to":
+            patch.inReplyTo = null;
+            break;
+        }
+      }
+    } else {
+      const del = normalizeUpdateSection(raw.delete, "delete");
+      if (del.category !== undefined) {
+        const toRemove = new Set(extractTags(del.category));
+        currentTags = currentTags.filter((t) => !toRemove.has(t));
+        patch.tags = currentTags;
+      }
+      if (del.photo !== undefined) {
+        const toRemoveUrls = new Set(
+          del.photo.map((v) =>
+            typeof v === "string"
+              ? v.trim()
+              : v && typeof v === "object" && "value" in v && typeof (v as { value?: unknown }).value === "string"
+                ? (v as { value: string }).value.trim()
+                : "",
+          ),
+        );
+        currentPhotos = currentPhotos.filter((p) => !toRemoveUrls.has(p.value));
+        patch.photos = currentPhotos;
+      }
+    }
+  }
+
+  return patch;
 }
