@@ -1,4 +1,61 @@
-import type { ContentFormat, PhotoItem, PostStatus, PostType } from "./types";
+import type { ContentFormat, PhotoItem, PostRecord, PostStatus, PostType } from "./types";
+
+export interface MicroformatsEntry {
+  type: ["h-entry"];
+  properties: Record<string, unknown[]>;
+}
+
+export function toMicroformatsEntry(post: PostRecord): MicroformatsEntry {
+  const properties: Record<string, unknown[]> = {
+    uid: [post.id],
+    url: [post.canonicalUrl],
+    published: [post.publishedAt],
+    updated: [post.updatedAt],
+    "post-status": [post.status],
+    "mp-slug": [post.slug],
+  };
+
+  if (post.title) {
+    properties.name = [post.title];
+  }
+  if (post.summary) {
+    properties.summary = [post.summary];
+  }
+  if (post.content !== "") {
+    properties.content =
+      post.contentFormat === "html" ? [{ html: post.content }] : [post.content];
+  }
+  if (post.photos.length > 0) {
+    properties.photo = post.photos.map((p) => (p.alt ? { value: p.value, alt: p.alt } : p.value));
+  }
+  if (post.bookmarkOf) {
+    properties["bookmark-of"] = [post.bookmarkOf];
+  }
+  if (post.inReplyTo) {
+    properties["in-reply-to"] = [post.inReplyTo];
+  }
+  if (post.tags.length > 0) {
+    properties.category = [...post.tags];
+  }
+
+  return {
+    type: ["h-entry"],
+    properties,
+  };
+}
+
+export function filterProperties(
+  entry: MicroformatsEntry,
+  requestedProps: string[],
+): { properties: Record<string, unknown[]> } {
+  const properties: Record<string, unknown[]> = {};
+  for (const key of requestedProps) {
+    if (Object.prototype.hasOwnProperty.call(entry.properties, key)) {
+      properties[key] = entry.properties[key]!;
+    }
+  }
+  return { properties };
+}
 
 export class MicropubError extends Error {
   constructor(
