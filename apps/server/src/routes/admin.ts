@@ -6,6 +6,7 @@ import type { GitHubOAuthClient } from "../auth/github";
 import {
   clearSessionCookie,
   getSessionUser,
+  prefersJson,
   readAndClearOAuthStateCookie,
   requireAdminSession,
   sanitizeReturnTo,
@@ -14,6 +15,7 @@ import {
   type SessionVariables,
 } from "../auth/session";
 import { D1UserRepository } from "../auth/user-repo";
+import { D1SiteRepository } from "../sites/site-repo";
 import { escapeHtml, renderHtmlPage } from "../ui/html";
 
 export interface AdminRouteDeps {
@@ -160,6 +162,164 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
         </ul>`,
       ),
     );
+  });
+
+  app.get("/admin/sites", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const siteRepo = new D1SiteRepository(c.env.DB);
+    const sites = await siteRepo.listByUser(user.id);
+
+    if (prefersJson(c)) {
+      return c.json({ sites });
+    }
+
+    const siteCards = sites
+      .map(
+        (site) => `<div class="card">
+          <h3>${escapeHtml(site.name)} ${site.isDefault ? "<code>default</code>" : ""}</h3>
+          <form method="post" action="/admin/sites/${escapeHtml(site.id)}">
+            <label>Name <input name="name" value="${escapeHtml(site.name)}" required /></label>
+            <label>Site URL <input name="site_url" value="${escapeHtml(site.siteUrl)}" required /></label>
+            <label>Media Base URL (optional) <input name="media_base_url" value="${escapeHtml(site.mediaBaseUrl ?? "")}" /></label>
+            <label>Deploy Webhook URL (optional) <input name="deploy_webhook_url" value="${escapeHtml(site.deployWebhookUrl ?? "")}" /></label>
+            <button type="submit">Save Changes</button>
+          </form>
+          ${
+            !site.isDefault
+              ? `<form method="post" action="/admin/sites/${escapeHtml(site.id)}/default"><button type="submit">Set as Default</button></form>`
+              : ""
+          }
+        </div>`,
+      )
+      .join("\n");
+
+    return c.html(
+      renderHtmlPage(
+        "Sites — Micropub CMS",
+        `<nav>
+          <a href="/admin"><strong>Micropub CMS</strong></a>
+          <a href="/admin/sites">Sites</a>
+          <a href="/admin/tokens">Tokens</a>
+          <form method="post" action="/admin/logout"><button type="submit">Log out</button></form>
+        </nav>
+        <h1>Sites</h1>
+        ${siteCards || '<p class="muted">No sites configured yet.</p>'}
+        <div class="card">
+          <h2>Add Site</h2>
+          <form method="post" action="/admin/sites">
+            <label>Name <input name="name" placeholder="My Blog" required /></label>
+            <label>Site URL <input name="site_url" placeholder="https://example.com" required /></label>
+            <label>Media Base URL (optional) <input name="media_base_url" placeholder="https://media.example.com" /></label>
+            <label>Deploy Webhook URL (optional) <input name="deploy_webhook_url" placeholder="https://api.cloudflare.com/..." /></label>
+            <label><input type="checkbox" name="is_default" value="true" style="width:auto" /> Make default site</label>
+            <button type="submit">Create Site</button>
+          </form>
+        </div>`,
+      ),
+    );
+  });
+
+  app.post("/admin/sites", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const siteRepo = new D1SiteRepository(c.env.DB);
+    const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
+    const body = isJsonBody
+      ? ((await c.req.json()) as Record<string, unknown>)
+      : ((await c.req.parseBody()) as Record<string, unknown>);
+
+    try {
+      const site = await siteRepo.create(user.id, {
+        name: String(body.name ?? ""),
+        siteUrl: String(body.site_url ?? body.siteUrl ?? ""),
+        slug: typeof body.slug === "string" ? body.slug : undefined,
+        mediaBaseUrl:
+          typeof body.media_base_url === "string"
+            ? body.media_base_url
+            : typeof body.mediaBaseUrl === "string"
+              ? body.mediaBaseUrl
+              : null,
+        deployWebhookUrl:
+          typeof body.deploy_webhook_url === "string"
+            ? body.deploy_webhook_url
+            : typeof body.deployWebhookUrl === "string"
+              ? body.deployWebhookUrl
+              : null,
+        isDefault: body.is_default === true || body.is_default === "true" || body.isDefault === true,
+      });
+
+      if (isJsonBody || prefersJson(c)) {
+        return c.json({ site }, 201);
+      }
+      return c.redirect("/admin/sites", 303);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Invalid site data";
+      if (isJsonBody || prefersJson(c)) {
+        return c.json({ error: "invalid_request", error_description: message }, 400);
+      }
+      return c.html(renderHtmlPage("Site error", `<h1>Invalid site</h1><p>${escapeHtml(message)}</p>`), 400);
+    }
+  });
+
+  app.post("/admin/sites/:id", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const siteRepo = new D1SiteRepository(c.env.DB);
+    const siteId = c.req.param("id");
+    const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
+    const body = isJsonBody
+      ? ((await c.req.json()) as Record<string, unknown>)
+      : ((await c.req.parseBody()) as Record<string, unknown>);
+
+    try {
+      const updated = await siteRepo.update(siteId, user.id, {
+        ...(body.name !== undefined ? { name: String(body.name) } : {}),
+        ...(body.site_url !== undefined || body.siteUrl !== undefined
+          ? { siteUrl: String(body.site_url ?? body.siteUrl) }
+          : {}),
+        ...(body.media_base_url !== undefined || body.mediaBaseUrl !== undefined
+          ? {
+              mediaBaseUrl:
+                (body.media_base_url ?? body.mediaBaseUrl) === null
+                  ? null
+                  : String(body.media_base_url ?? body.mediaBaseUrl),
+            }
+          : {}),
+        ...(body.deploy_webhook_url !== undefined || body.deployWebhookUrl !== undefined
+          ? {
+              deployWebhookUrl:
+                (body.deploy_webhook_url ?? body.deployWebhookUrl) === null
+                  ? null
+                  : String(body.deploy_webhook_url ?? body.deployWebhookUrl),
+            }
+          : {}),
+        ...(body.is_default !== undefined || body.isDefault !== undefined
+          ? { isDefault: body.is_default === true || body.is_default === "true" || body.isDefault === true }
+          : {}),
+      });
+
+      if (!updated) {
+        return c.json({ error: "not_found" }, 404);
+      }
+      if (isJsonBody || prefersJson(c)) {
+        return c.json({ site: updated }, 200);
+      }
+      return c.redirect("/admin/sites", 303);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Invalid site data";
+      return c.json({ error: "invalid_request", error_description: message }, 400);
+    }
+  });
+
+  app.post("/admin/sites/:id/default", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const siteRepo = new D1SiteRepository(c.env.DB);
+    const updated = await siteRepo.setDefault(c.req.param("id"), user.id);
+    if (!updated) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    if (prefersJson(c)) {
+      return c.json({ site: updated }, 200);
+    }
+    return c.redirect("/admin/sites", 303);
   });
 
   return app;

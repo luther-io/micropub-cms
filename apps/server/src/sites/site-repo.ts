@@ -1,0 +1,272 @@
+import { randomHex } from "../crypto";
+
+export interface SiteRecord {
+  id: string;
+  userId: string;
+  slug: string;
+  name: string;
+  siteUrl: string;
+  mediaBaseUrl: string | null;
+  deployWebhookUrl: string | null;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSiteInput {
+  name: string;
+  siteUrl: string;
+  slug?: string;
+  mediaBaseUrl?: string | null;
+  deployWebhookUrl?: string | null;
+  isDefault?: boolean;
+}
+
+export interface UpdateSiteInput {
+  name?: string;
+  siteUrl?: string;
+  mediaBaseUrl?: string | null;
+  deployWebhookUrl?: string | null;
+  isDefault?: boolean;
+}
+
+export interface SiteRepository {
+  listByUser(userId: string): Promise<SiteRecord[]>;
+  findById(id: string): Promise<SiteRecord | null>;
+  findByIdForUser(id: string, userId: string): Promise<SiteRecord | null>;
+  findByUserAndUrl(userId: string, siteUrl: string): Promise<SiteRecord | null>;
+  findDefaultForUser(userId: string): Promise<SiteRecord | null>;
+  create(userId: string, input: CreateSiteInput): Promise<SiteRecord>;
+  update(id: string, userId: string, patch: UpdateSiteInput): Promise<SiteRecord | null>;
+  setDefault(id: string, userId: string): Promise<SiteRecord | null>;
+}
+
+interface SiteRow {
+  id: string;
+  user_id: string;
+  slug: string;
+  name: string;
+  site_url: string;
+  media_base_url: string | null;
+  deploy_webhook_url: string | null;
+  is_default: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapSiteRow(row: SiteRow): SiteRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    slug: row.slug,
+    name: row.name,
+    siteUrl: row.site_url,
+    mediaBaseUrl: row.media_base_url,
+    deployWebhookUrl: row.deploy_webhook_url,
+    isDefault: row.is_default === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function normalizeSiteUrl(raw: string): string {
+  const trimmed = raw.trim();
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Site URL must use http:// or https://");
+  }
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+export function normalizeOptionalHttpUrl(
+  raw: string | null | undefined,
+  stripTrailingSlash: boolean,
+): string | null {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("URL must use http:// or https://");
+  }
+  const formatted = parsed.toString();
+  return stripTrailingSlash ? formatted.replace(/\/+$/, "") : formatted;
+}
+
+export function deriveSiteSlug(name: string, siteUrl: string, explicit?: string): string {
+  const candidate = explicit?.trim() || name.trim() || new URL(siteUrl).hostname;
+  const slug = candidate
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || `site-${randomHex(4)}`;
+}
+
+const SITE_COLS = `id, user_id, slug, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
+
+export class D1SiteRepository implements SiteRepository {
+  constructor(private readonly db: D1Database) {}
+
+  async listByUser(userId: string): Promise<SiteRecord[]> {
+    const { results } = await this.db
+      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE user_id = ? ORDER BY is_default DESC, created_at ASC`)
+      .bind(userId)
+      .all<SiteRow>();
+    return results.map(mapSiteRow);
+  }
+
+  async findById(id: string): Promise<SiteRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE id = ?`)
+      .bind(id)
+      .first<SiteRow>();
+    return row ? mapSiteRow(row) : null;
+  }
+
+  async findByIdForUser(id: string, userId: string): Promise<SiteRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE id = ? AND user_id = ?`)
+      .bind(id, userId)
+      .first<SiteRow>();
+    return row ? mapSiteRow(row) : null;
+  }
+
+  async findByUserAndUrl(userId: string, siteUrl: string): Promise<SiteRecord | null> {
+    const normalized = normalizeSiteUrl(siteUrl);
+    const row = await this.db
+      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE user_id = ? AND site_url = ?`)
+      .bind(userId, normalized)
+      .first<SiteRow>();
+    return row ? mapSiteRow(row) : null;
+  }
+
+  async findDefaultForUser(userId: string): Promise<SiteRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE user_id = ? ORDER BY is_default DESC, created_at ASC LIMIT 1`)
+      .bind(userId)
+      .first<SiteRow>();
+    return row ? mapSiteRow(row) : null;
+  }
+
+  async create(userId: string, input: CreateSiteInput): Promise<SiteRecord> {
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error("Site name is required");
+    }
+    const siteUrl = normalizeSiteUrl(input.siteUrl);
+    const mediaBaseUrl = normalizeOptionalHttpUrl(input.mediaBaseUrl, true);
+    const deployWebhookUrl = normalizeOptionalHttpUrl(input.deployWebhookUrl, false);
+    const existing = await this.listByUser(userId);
+    const shouldBeDefault = existing.length === 0 || Boolean(input.isDefault);
+
+    const existingSlugs = new Set(existing.map((s) => s.slug));
+    const baseSlug = deriveSiteSlug(name, siteUrl, input.slug);
+    let slug = baseSlug;
+    let suffix = 2;
+    while (existingSlugs.has(slug)) {
+      slug = `${baseSlug}-${suffix++}`;
+    }
+
+    const id = randomHex(12);
+    const now = new Date().toISOString();
+    const statements: D1PreparedStatement[] = [];
+
+    if (shouldBeDefault && existing.length > 0) {
+      statements.push(
+        this.db.prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?").bind(now, userId),
+      );
+    }
+
+    statements.push(
+      this.db
+        .prepare(
+          `INSERT INTO sites (id, user_id, slug, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          id,
+          userId,
+          slug,
+          name,
+          siteUrl,
+          mediaBaseUrl,
+          deployWebhookUrl,
+          shouldBeDefault ? 1 : 0,
+          now,
+          now,
+        ),
+    );
+
+    await this.db.batch(statements);
+
+    return {
+      id,
+      userId,
+      slug,
+      name,
+      siteUrl,
+      mediaBaseUrl,
+      deployWebhookUrl,
+      isDefault: shouldBeDefault,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  async update(id: string, userId: string, patch: UpdateSiteInput): Promise<SiteRecord | null> {
+    const existing = await this.findByIdForUser(id, userId);
+    if (!existing) return null;
+
+    const name = patch.name !== undefined ? patch.name.trim() : existing.name;
+    if (!name) {
+      throw new Error("Site name is required");
+    }
+    const siteUrl = patch.siteUrl !== undefined ? normalizeSiteUrl(patch.siteUrl) : existing.siteUrl;
+    const mediaBaseUrl =
+      patch.mediaBaseUrl !== undefined
+        ? normalizeOptionalHttpUrl(patch.mediaBaseUrl, true)
+        : existing.mediaBaseUrl;
+    const deployWebhookUrl =
+      patch.deployWebhookUrl !== undefined
+        ? normalizeOptionalHttpUrl(patch.deployWebhookUrl, false)
+        : existing.deployWebhookUrl;
+
+    const now = new Date().toISOString();
+    const statements: D1PreparedStatement[] = [];
+    let isDefault = existing.isDefault;
+
+    if (patch.isDefault === true) {
+      isDefault = true;
+      statements.push(
+        this.db.prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?").bind(now, userId),
+      );
+    }
+
+    statements.push(
+      this.db
+        .prepare(
+          `UPDATE sites
+           SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, is_default = ?, updated_at = ?
+           WHERE id = ? AND user_id = ?`,
+        )
+        .bind(
+          name,
+          siteUrl,
+          mediaBaseUrl,
+          deployWebhookUrl,
+          isDefault ? 1 : 0,
+          now,
+          id,
+          userId,
+        ),
+    );
+
+    await this.db.batch(statements);
+    return this.findByIdForUser(id, userId);
+  }
+
+  async setDefault(id: string, userId: string): Promise<SiteRecord | null> {
+    return this.update(id, userId, { isDefault: true });
+  }
+}
