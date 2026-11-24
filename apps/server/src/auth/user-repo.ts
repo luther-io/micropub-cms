@@ -1,0 +1,128 @@
+import { randomHex } from "../crypto";
+
+export interface UserRecord {
+  id: string;
+  username: string;
+  displayName: string | null;
+  email: string | null;
+  meUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateUserWithIdentityInput {
+  username: string;
+  displayName?: string | null;
+  email?: string | null;
+  meUrl?: string | null;
+  provider: string;
+  providerUserId: string;
+  providerUsername?: string | null;
+}
+
+export interface UserRepository {
+  countUsers(): Promise<number>;
+  findById(id: string): Promise<UserRecord | null>;
+  findByIdentity(provider: string, providerUserId: string): Promise<UserRecord | null>;
+  createUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord>;
+}
+
+interface UserRow {
+  id: string;
+  username: string;
+  display_name: string | null;
+  email: string | null;
+  me_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapUserRow(row: UserRow): UserRecord {
+  return {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    email: row.email,
+    meUrl: row.me_url,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export class D1UserRepository implements UserRepository {
+  constructor(private readonly db: D1Database) {}
+
+  async countUsers(): Promise<number> {
+    const row = await this.db
+      .prepare("SELECT COUNT(*) AS count FROM users")
+      .first<{ count: number }>();
+    return Number(row?.count ?? 0);
+  }
+
+  async findById(id: string): Promise<UserRecord | null> {
+    const row = await this.db
+      .prepare("SELECT id, username, display_name, email, me_url, created_at, updated_at FROM users WHERE id = ?")
+      .bind(id)
+      .first<UserRow>();
+    return row ? mapUserRow(row) : null;
+  }
+
+  async findByIdentity(provider: string, providerUserId: string): Promise<UserRecord | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name, u.email, u.me_url, u.created_at, u.updated_at
+         FROM users u
+         INNER JOIN user_identities ui ON ui.user_id = u.id
+         WHERE ui.provider = ? AND ui.provider_user_id = ?`,
+      )
+      .bind(provider, providerUserId)
+      .first<UserRow>();
+    return row ? mapUserRow(row) : null;
+  }
+
+  async createUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord> {
+    const now = new Date().toISOString();
+    const userId = randomHex(12);
+    const identityId = randomHex(12);
+
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO users (id, username, display_name, email, me_url, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          userId,
+          input.username,
+          input.displayName ?? null,
+          input.email ?? null,
+          input.meUrl ?? null,
+          now,
+          now,
+        ),
+      this.db
+        .prepare(
+          `INSERT INTO user_identities (id, user_id, provider, provider_user_id, provider_username, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          identityId,
+          userId,
+          input.provider,
+          input.providerUserId,
+          input.providerUsername ?? input.username,
+          now,
+        ),
+    ]);
+
+    return {
+      id: userId,
+      username: input.username,
+      displayName: input.displayName ?? null,
+      email: input.email ?? null,
+      meUrl: input.meUrl ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+}
