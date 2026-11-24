@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Bindings } from "./env";
 import { requireBearerToken } from "./auth/bearer";
 import { createGitHubOAuthClient, type GitHubOAuthClient } from "./auth/github";
+import { createIndieAuthRoutes } from "./auth/indieauth";
 import { createAdminRoutes } from "./routes/admin";
 import { healthRoute } from "./routes/health";
 
@@ -14,6 +15,7 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
   const githubClient = deps.githubClient ?? createGitHubOAuthClient();
 
   app.route("/", healthRoute);
+  app.route("/", createIndieAuthRoutes());
   app.route("/", createAdminRoutes({ githubClient }));
 
   // Protected Micropub & Media endpoints (full handlers added in downstream issues).
