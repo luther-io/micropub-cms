@@ -93,6 +93,7 @@ Deployment-level bindings and secrets live in Wrangler config and secrets (see [
 
 ## Project Docs
 
+- [Local Setup & Manual Testing Guide](./INSTALL.md) — step-by-step instructions to run and test the server locally
 - [Ideal State Artifact (ISA)](./docs/isa/micropub-server.md) — what v1 "done" looks like and how every requirement is verified
 - [Domain Glossary (`CONTEXT.md`)](./CONTEXT.md) — shared terminology across the project
 - [ADR 0001 — Cloudflare Workers, D1, and R2](./docs/adr/0001-cloudflare-workers-d1-r2.md) — why v1 targets Cloudflare with portable storage adapters
