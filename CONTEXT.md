@@ -41,7 +41,7 @@ _Avoid_: Permalink, post link
 ### Accounts & Sites
 
 **User**:
-A passwordless account stored in D1 (linked to an OAuth provider identity such as GitHub via `user_identities`) that owns one or more **Sites** and manages **Access Tokens** in `/admin`.
+A passwordless account stored in D1 (linked to an OAuth provider identity such as GitHub via `user_identities`, gated on sign-in by a required non-empty `ALLOWED_GITHUB_USERS` allowlist) that owns one or more **Sites** and manages **Access Tokens** via **Admin Sessions** in `/admin`.
 _Avoid_: Owner, admin
 
 **Site**:
@@ -59,8 +59,12 @@ A static site generator or loader (such as a standalone Astro plugin, Hugo, or E
 _Avoid_: Client (unqualified), frontend
 
 **Access Token**:
-A revocable, scoped Bearer credential — minted via IndieAuth or the admin UI and stored hashed — that authorizes a **Micropub Client** or **Site Consumer**.
+A revocable, scoped Bearer credential — minted via IndieAuth or `/admin/tokens` and stored hashed — that authorizes a **Micropub Client** or **Site Consumer**.
 _Avoid_: API key, session, JWT
+
+**Admin Session**:
+A revocable, SHA-256-hashed browser authentication record stored in the D1 `sessions` table and carried via an `HttpOnly` cookie (supporting single-session logout and all-session revocation) for signing into `/admin` and `/auth` — separate from Micropub **Access Tokens**.
+_Avoid_: Access Token, API key
 
 **Deploy Hook**:
 An optional per-**Site** outbound webhook URL stored in D1 and pinged via HTTP `POST` whenever publicly visible **Posts** on that **Site** change so the downstream website rebuilds automatically.
@@ -89,5 +93,5 @@ _Avoid_: Ping, build trigger
 ## Flagged ambiguities
 
 - "Client" was overloaded for both authoring apps (OutPost, importer CLI) and site generators (Astro, Hugo) — resolved: **Micropub Client** (authoring/mutations) vs. **Site Consumer** (read-only site building).
-- "Link" vs. "Bookmark" — resolved: **Bookmark** is the canonical term, matching Micropub (`bookmark-of`) and OutPost's Bookmark composer, while URL path prefixes remain configurable per deployment.
-- "Token" vs. user login session — resolved: **Access Token** is always a revocable, DB-hashed Micropub Bearer credential, distinct from the short-lived cookie session used to log into the IndieAuth consent/admin screen.
+- "Link" vs. "Bookmark" — resolved: **Bookmark** is the canonical term, matching Micropub (`bookmark-of`) and OutPost's Bookmark composer, with opinionated per-type URL paths (`/articles/{slug}/`, `/notes/{slug}/`, `/photos/{slug}/`, `/bookmarks/{slug}/`, `/replies/{slug}/`) combined with each **Site**'s `site_url`.
+- "Token" vs. user login session — resolved: **Access Token** is always a revocable, DB-hashed Micropub Bearer credential, distinct from an **Admin Session** (the D1-backed, revocable `HttpOnly` cookie session used to access `/admin` and the IndieAuth consent screen).

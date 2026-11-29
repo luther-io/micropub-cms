@@ -39,6 +39,7 @@ When it is done, three everyday workflows work seamlessly end-to-end:
 - 2026-11-29 — Standardized the server-rendered `/admin` and IndieAuth UI on Hono's built-in `hono/jsx` with a zero-build semantic CSS design-token stylesheet (light/dark mode, native `<dialog>`/`<details>`, inline HTML validation errors, and allowlisted `?notice=` banners) and wired request-scoped config/D1 adapters once in `createApp` (see `docs/adr/0002-hono-jsx-and-token-css-admin-ui.md`) — keeps deployment one-command with zero new dependencies while giving future admin screens (such as Media Asset browsing or Deploy Hook logs) a typed, composable UI foundation.
 - 2026-11-29 — Required `ALLOWED_GITHUB_USERS` to be non-empty in all environments (updating `ISC-23`) — fails closed on fresh deployments instead of letting an unconfigured instance be claimed by the first visitor.
 - 2026-11-29 — Moved `/admin` sessions into D1 (`sessions` table storing SHA-256 token hashes with single and all-session revocation), added explicit `purpose` discriminators to signed session/OAuth/CSRF/consent tokens, set `Cache-Control: no-store` and `Pragma: no-cache` on `/admin` and `/auth` routes, sanitized `GET /health` error output, and changed omitted IndieAuth `scope` fallback to least-privilege `"create"` (`#26`–`#33`) — prevents cookie replay after logout, token confusion, cache leakage, config enumeration, and over-privileged default IndieAuth grants.
+- 2026-11-29 — Completed `#15`–`#21` (`PR #35`): extracted shared HTTP URL, request-scoped config/repo, and auth guard helpers (`apps/server/src/http-url.ts`, `apps/server/src/context.ts`, `apps/server/src/auth/guards.ts`), and migrated `/`, `/login`, `/admin`, `/admin/sites`, `/admin/tokens`, `/auth`, and error pages to `hono/jsx` with Liquid Glass light-first design tokens, a footer Dark/Light toggle (`localStorage` + cross-tab sync, placed away from `Sign Out`), `@media (prefers-reduced-transparency: reduce)` fallback, `<details>` Site edit drawers, one-click scope presets, `?status=` token filters, and native `<dialog>` confirmations.
 
 ## Ideal State Criteria
 
@@ -84,28 +85,28 @@ When it is done, three everyday workflows work seamlessly end-to-end:
 
 ## Status
 
-- ISC-1 — untested
-- ISC-2 — untested
-- ISC-3 — untested
-- ISC-4 — untested
-- ISC-5 — untested
-- ISC-6 — untested
-- ISC-7 — untested
-- ISC-8 — untested
-- ISC-9 — untested
-- ISC-10 — untested
-- ISC-11 — untested
-- ISC-12 — untested
-- ISC-13 — untested
-- ISC-14 — untested
-- ISC-15 — untested
-- ISC-16 — untested
-- ISC-17 — untested
-- ISC-18 — untested
+- ISC-1 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-01-indieauth.test.ts` — 3 passed)
+- ISC-2 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-02-03-tokens.test.ts` — token minting/hashing/revocation/deletion tests passed)
+- ISC-3 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-02-03-tokens.test.ts` — auth/scope enforcement test passed)
+- ISC-4 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-04-07-micropub-create.test.ts` — `q=config` & `q=syndicate-to` passed)
+- ISC-5 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-04-07-micropub-create.test.ts` — `q=category` site-scoped tags passed)
+- ISC-6 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-04-07-micropub-create.test.ts` — JSON, form, and multipart text creation passed; multipart binary file upload via `MediaStore` tracked in `#9`)
+- ISC-7 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-04-07-micropub-create.test.ts` — unsupported post types rejected with 400)
+- ISC-8 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-08-09-18-micropub-source.test.ts` — paginated `q=source` passed)
+- ISC-9 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-08-09-18-micropub-source.test.ts` — single-post Markdown & `properties[]` passed)
+- ISC-10 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-10-11-micropub-mutate.test.ts` — `replace`/`add`/`delete` & draft transitions passed)
+- ISC-11 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-10-11-micropub-mutate.test.ts` — soft-delete & `undelete` passed)
+- ISC-12 — untested — 2026-11-29 @ 99d4e52 (pending `#9` R2 `POST /media` upload endpoint & deduplication)
+- ISC-13 — untested — 2026-11-29 @ 99d4e52 (pending `#9` `GET /media?q=source` listing)
+- ISC-14 — untested — 2026-11-29 @ 99d4e52 (pending `#10`–`#11` Markdown/MDX importer `--dry-run`)
+- ISC-15 — untested — 2026-11-29 @ 99d4e52 (pending `#10`–`#11` Markdown/MDX importer execution)
+- ISC-16 — untested — 2026-11-29 @ 99d4e52 (pending `#10`–`#11` Markdown/MDX importer idempotency)
+- ISC-17 — untested — 2026-11-29 @ 99d4e52 (pending `#12` per-site `Deploy Hook` triggering)
+- ISC-18 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-08-09-18-micropub-source.test.ts` — published-only pagination & draft gating passed)
 - ~~ISC-19~~ — dropped (2026-11-24)
-- ISC-20 — untested
-- ISC-21 — untested
-- ISC-22 — untested
-- ISC-23 — untested
-- ISC-24 — untested
-- ISC-25 — untested
+- ISC-20 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-20-config.test.ts` — 4 passed; `grep -rn "luther\.io" apps/` returned 0 matches)
+- ISC-21 — untested — 2026-11-29 @ 99d4e52 (pending `#13`–`#14` staging deploy and manual OutPost walkthrough)
+- ISC-22 — untested — 2026-11-29 @ 99d4e52 (pending `#13`–`#14` staging deploy and `micropub.rocks` conformance run)
+- ISC-23 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-23-auth.test.ts` — 5 passed)
+- ISC-24 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-24-sites.test.ts` — 5 passed)
+- ISC-25 — untested — 2026-11-29 @ 99d4e52 (Micropub post/tag site isolation passes in `apps/server/test/isc-04-07-micropub-create.test.ts`; **Media Asset** per-site isolation pending `#9`)
