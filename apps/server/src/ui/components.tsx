@@ -1,61 +1,78 @@
-import { html, raw } from "hono/html";
 import type { Child } from "hono/jsx";
-import { TOKEN_SCOPES } from "../auth/token-repo";
+import { raw } from "hono/html";
 import type { NoticeBanner } from "./notices";
 import { UI_STYLESHEET } from "./styles";
 
+/** Navigation tab identifier in the authenticated admin shell. */
 export type AdminNavSection = "overview" | "sites" | "tokens";
+
+/** Page layout width mode: focused centered card or wide workspace. */
 export type PageLayout = "centered" | "wide";
 
+/** Additional `<link>` entry injected into the document `<head>`. */
 export interface HeadLink {
-  readonly rel: string;
-  readonly href: string;
+  rel: string;
+  href: string;
 }
 
-const FOUC_THEME_SCRIPT = `try{var s=localStorage.getItem("color-scheme");if(s==="dark"||s==="light"){var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=s;var tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.content=s==="dark"?"#0d1016":"#f2f2f7";}}catch{}`;
+/** Props for the shared document and navigation shell. */
+export interface PageShellProps {
+  title: string;
+  activeNav?: AdminNavSection;
+  showNav?: boolean;
+  authenticated?: boolean;
+  csrfToken?: string;
+  notice?: NoticeBanner | null;
+  headLinks?: readonly HeadLink[];
+  layout?: PageLayout;
+  children?: Child;
+}
 
-const UI_RUNTIME_SCRIPT = `(() => {
-  if (!("commandForElement" in HTMLButtonElement.prototype)) {
-    document.addEventListener("click", (event) => {
-      if (event.defaultPrevented) return;
-      const trigger = event.target instanceof Element
-        ? event.target.closest("button[command][commandfor]")
-        : null;
-      if (!trigger) return;
-      const targetId = trigger.getAttribute("commandfor");
-      const target = targetId ? document.getElementById(targetId) : null;
-      if (!(target instanceof HTMLDialogElement)) return;
-      const command = trigger.getAttribute("command");
-      if (command === "show-modal" && !target.open) target.showModal();
-      else if (command === "close" && target.open) target.close();
-    });
-  }
+const FOUC_THEME_SCRIPT =
+  'try{var s=localStorage.getItem("color-scheme");if(s==="dark"||s==="light"){var m=document.querySelector(\'meta[name="color-scheme"]\');if(m)m.content=s;var tc=document.querySelector(\'meta[name="theme-color"]\');if(tc)tc.content=s==="dark"?"#09090b":"#fafafa";}}catch{}';
 
-  function applyColorScheme(scheme) {
-    const meta = document.querySelector('meta[name="color-scheme"]');
-    if (meta) meta.setAttribute("content", scheme);
-    const themeColor = document.querySelector('meta[name="theme-color"]');
-    if (themeColor) themeColor.setAttribute("content", scheme === "dark" ? "#0d1016" : "#f2f2f7");
-  }
+const UI_RUNTIME_SCRIPT = [
+  "(function(){",
+  "  function applyColorScheme(scheme){",
+  "    var meta=document.querySelector('meta[name=\"color-scheme\"]');",
+  "    if(meta){meta.content=scheme;}",
+  "    var tc=document.querySelector('meta[name=\"theme-color\"]');",
+  '    if(tc){tc.content=scheme==="dark"?"#09090b":"#fafafa";}',
+  "  }",
+  '  document.addEventListener("click",function(event){',
+  "    var target=event.target;",
+  "    if(!(target instanceof Element)){return;}",
+  '    var themeBtn=target.closest("[data-theme-toggle]");',
+  "    if(themeBtn){",
+  "      var meta=document.querySelector('meta[name=\"color-scheme\"]');",
+  '      var next=meta&&meta.content==="dark"?"light":"dark";',
+  "      applyColorScheme(next);",
+  '      try{localStorage.setItem("color-scheme",next);}catch{}',
+  "      return;",
+  "    }",
+  '    var openBtn=target.closest("[commandfor]");',
+  "    if(openBtn){",
+  '      if(typeof HTMLDialogElement!=="undefined"&&"commandForElement" in HTMLButtonElement.prototype){return;}',
+  '      var dlgId=openBtn.getAttribute("commandfor");',
+  "      var dlg=dlgId?document.getElementById(dlgId):null;",
+  '      if(dlg&&typeof dlg.showModal==="function"){dlg.showModal();}',
+  "      return;",
+  "    }",
+  '    var closeBtn=target.closest("[data-dialog-close]");',
+  "    if(closeBtn){",
+  '      var parentDlg=closeBtn.closest("dialog");',
+  '      if(parentDlg&&typeof parentDlg.close==="function"){parentDlg.close();}',
+  "    }",
+  "  });",
+  '  window.addEventListener("storage",function(event){',
+  '    if(event.key==="color-scheme"&&(event.newValue==="dark"||event.newValue==="light")){',
+  "      applyColorScheme(event.newValue);",
+  "    }",
+  "  });",
+  "})();",
+].join("\n");
 
-  document.addEventListener("click", (event) => {
-    const button = event.target instanceof Element ? event.target.closest("[data-theme-toggle]") : null;
-    if (!button) return;
-    const meta = document.querySelector('meta[name="color-scheme"]');
-    const next = meta?.getAttribute("content") === "dark" ? "light" : "dark";
-    applyColorScheme(next);
-    try {
-      localStorage.setItem("color-scheme", next);
-    } catch {}
-  });
-
-  window.addEventListener("storage", (event) => {
-    if (event.key !== "color-scheme") return;
-    applyColorScheme(event.newValue === "dark" ? "dark" : "light");
-  });
-})();`;
-
-export function BrandIcon() {
+function BrandIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -66,46 +83,38 @@ export function BrandIcon() {
       stroke-linecap="round"
       stroke-linejoin="round"
     >
-      <path d="M12 19l7-7 3 3-7 7-3-3z" />
-      <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
-      <path d="M2 2l7.586 7.586" />
-      <circle cx="11" cy="11" r="2" />
+      <polyline points="7 8 3 12 7 16" />
+      <polyline points="17 8 21 12 17 16" />
+      <line x1="14" y1="4" x2="10" y2="20" />
     </svg>
   );
 }
 
-export function SunIcon() {
+function SunIcon() {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      stroke-width="2"
+      stroke-width="1.9"
       stroke-linecap="round"
       stroke-linejoin="round"
     >
       <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2" />
-      <path d="M12 20v2" />
-      <path d="m4.93 4.93 1.41 1.41" />
-      <path d="m17.66 17.66 1.41 1.41" />
-      <path d="M2 12h2" />
-      <path d="M20 12h2" />
-      <path d="m6.34 17.66-1.41 1.41" />
-      <path d="m19.07 4.93-1.41 1.41" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
     </svg>
   );
 }
 
-export function MoonIcon() {
+function MoonIcon() {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      stroke-width="2"
+      stroke-width="1.9"
       stroke-linecap="round"
       stroke-linejoin="round"
     >
@@ -114,22 +123,14 @@ export function MoonIcon() {
   );
 }
 
-export function GitHubIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-    </svg>
-  );
-}
-
-export function AlertIcon() {
+function AlertIcon() {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      stroke-width="2"
+      stroke-width="1.9"
       stroke-linecap="round"
       stroke-linejoin="round"
     >
@@ -140,34 +141,182 @@ export function AlertIcon() {
   );
 }
 
-/** Render a root `hono/jsx` element with a leading HTML5 doctype. */
-export function renderDocument(node: Child) {
-  return html`<!doctype html>${node}`;
+/** GitHub logo mark rendered with `aria-hidden` inside the sign-in button. */
+export function GitHubIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-.99-.01-1.95-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.27-1.68-1.27-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.75 1.18 1.75 1.18 1.02 1.75 2.68 1.24 3.33.95.1-.74.4-1.24.73-1.53-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+    </svg>
+  );
 }
 
-export interface PageShellProps {
+/**
+ * Renders a full HTML5 document string with leading `<!doctype html>`.
+ */
+export function renderDocument(node: Child): string {
+  return `<!doctype html>\n${String(node)}`;
+}
+
+/** Displays a user-facing status banner (`info`, `success`, or `error`). */
+export function StatusBanner({ notice }: { notice: NoticeBanner }) {
+  const isError = notice.tone === "error";
+  return (
+    <div
+      class={`notice notice-${notice.tone}`}
+      role={isError ? "alert" : "status"}
+      aria-live={isError ? "assertive" : "polite"}
+    >
+      <span>{notice.text}</span>
+    </div>
+  );
+}
+
+/** Button that opens a confirmation `<dialog>` using standard Invoker Commands. */
+export interface ConfirmTriggerButtonProps {
+  dialogId: string;
+  label: string;
+  variant?: "secondary" | "danger";
+}
+
+export function ConfirmTriggerButton({
+  dialogId,
+  label,
+  variant = "danger",
+}: ConfirmTriggerButtonProps) {
+  return (
+    <button
+      type="button"
+      class={`btn btn-sm btn-${variant}`}
+      commandfor={dialogId}
+      command="show-modal"
+    >
+      {label}
+    </button>
+  );
+}
+
+/** Accessible native `<dialog>` confirmation prompt backed by a POST form. */
+export interface ConfirmDialogProps {
+  id: string;
   title: string;
-  showNav?: boolean;
-  activeNav?: AdminNavSection;
-  layout?: PageLayout;
-  csrfToken?: string;
-  notice?: NoticeBanner | null;
-  headLinks?: readonly HeadLink[];
-  children?: Child;
+  description: string;
+  action: string;
+  csrfToken: string;
+  confirmLabel?: string;
+  confirmVariant?: "primary" | "danger";
+  hiddenFields?: Readonly<Record<string, string>>;
 }
 
-/** Shared server-rendered document shell with frosted sticky header, theme toggle, landmarks, and Mac-style tokens. */
+export function ConfirmDialog({
+  id,
+  title,
+  description,
+  action,
+  csrfToken,
+  confirmLabel = "Confirm",
+  confirmVariant = "danger",
+  hiddenFields,
+}: ConfirmDialogProps) {
+  const titleId = `${id}-title`;
+
+  return (
+    <dialog id={id} aria-labelledby={titleId}>
+      <h2 id={titleId}>{title}</h2>
+      <p>{description}</p>
+      <div class="actions">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          commandfor={id}
+          command="close"
+          data-dialog-close="true"
+        >
+          Cancel
+        </button>
+        <form method="post" action={action}>
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          {hiddenFields &&
+            Object.entries(hiddenFields).map(([name, value]) => (
+              <input key={name} type="hidden" name={name} value={value} />
+            ))}
+          <button type="submit" class={`btn btn-${confirmVariant}`}>
+            {confirmLabel}
+          </button>
+        </form>
+      </div>
+    </dialog>
+  );
+}
+
+/** Checkbox fieldset for selecting IndieAuth/Micropub token scopes with 44px touch targets. */
+export interface ScopeCheckboxesProps {
+  idPrefix?: string;
+  legend?: string;
+  selectedScopes: readonly string[];
+  availableScopes?: readonly string[];
+  errorMessage?: string;
+  name?: string;
+}
+
+export function ScopeCheckboxes({
+  idPrefix = "scope",
+  legend = "Token Scopes",
+  selectedScopes,
+  availableScopes = ["create", "update", "delete", "media"],
+  errorMessage,
+  name = "scope",
+}: ScopeCheckboxesProps) {
+  const selected = new Set(selectedScopes);
+  const errorId = `${idPrefix}-${name}-error`;
+
+  return (
+    <fieldset class="checkbox-list" aria-describedby={errorMessage ? errorId : undefined}>
+      <legend>{legend}</legend>
+      {availableScopes.map((scope) => {
+        const inputId = `${idPrefix}-scope-${scope}`;
+        return (
+          <label key={scope} class="checkbox-row" for={inputId}>
+            <input
+              id={inputId}
+              type="checkbox"
+              name={name}
+              value={scope}
+              checked={selected.has(scope)}
+              aria-invalid={errorMessage ? "true" : undefined}
+            />
+            <span>{scope}</span>
+          </label>
+        );
+      })}
+      {errorMessage && (
+        <output id={errorId} class="field-error">
+          {errorMessage}
+        </output>
+      )}
+    </fieldset>
+  );
+}
+
+/** Full HTML document wrapper with skip link, sticky header bar, theme toggle, and main container. */
 export function PageShell({
   title,
-  showNav = false,
   activeNav,
-  layout,
+  showNav,
+  authenticated = false,
   csrfToken,
   notice,
   headLinks,
+  layout,
   children,
 }: PageShellProps) {
-  const resolvedLayout: PageLayout = layout ?? (showNav ? "wide" : "centered");
+  const navItems: ReadonlyArray<{ key: AdminNavSection; href: string; label: string }> = [
+    { key: "overview", href: "/admin", label: "Overview" },
+    { key: "sites", href: "/admin/sites", label: "Sites" },
+    { key: "tokens", href: "/admin/tokens", label: "Tokens" },
+  ];
+  const hasNav = Boolean(showNav ?? authenticated);
+  const resolvedLayout: PageLayout = layout ?? (hasNav ? "wide" : "centered");
+
   return (
     <html lang="en">
       <head>
@@ -175,9 +324,9 @@ export function PageShell({
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light" />
         <script>{raw(FOUC_THEME_SCRIPT)}</script>
-        <meta name="theme-color" content="#f2f2f7" />
+        <meta name="theme-color" content="#fafafa" />
         {headLinks?.map((link) => (
-          <link rel={link.rel} href={link.href} />
+          <link key={`${link.rel}:${link.href}`} rel={link.rel} href={link.href} />
         ))}
         <title>{title}</title>
         <style>{raw(UI_STYLESHEET)}</style>
@@ -188,43 +337,48 @@ export function PageShell({
         </a>
         <header class="topbar">
           <div class="topbar-inner">
-            <a href={showNav ? "/admin" : "/"} class="brand-link">
-              <span class="brand-badge">
-                <BrandIcon />
-              </span>
-              <span>Micropub CMS</span>
-            </a>
-            {showNav && (
-              <nav aria-label="Primary" class="nav-segmented">
-                <a href="/admin" aria-current={activeNav === "overview" ? "page" : undefined}>
-                  Overview
-                </a>
-                <a href="/admin/sites" aria-current={activeNav === "sites" ? "page" : undefined}>
-                  Sites
-                </a>
-                <a href="/admin/tokens" aria-current={activeNav === "tokens" ? "page" : undefined}>
-                  Tokens
-                </a>
-              </nav>
-            )}
+            <div class="topbar-left">
+              <a href={hasNav ? "/admin" : "/"} class="brand-link">
+                <span class="brand-mark">
+                  <BrandIcon />
+                </span>
+                <span>Micropub CMS</span>
+              </a>
+              {hasNav && (
+                <nav aria-label="Primary" class="nav-tabs">
+                  {navItems.map((item) => (
+                    <a
+                      key={item.key}
+                      href={item.href}
+                      aria-current={activeNav === item.key ? "page" : undefined}
+                    >
+                      {item.label}
+                    </a>
+                  ))}
+                </nav>
+              )}
+            </div>
             <div class="topbar-actions">
-              <button type="button" class="theme-toggle" data-theme-toggle>
-                <span class="theme-option theme-option-dark">
+              <button
+                type="button"
+                class="theme-toggle"
+                data-theme-toggle="true"
+                aria-label="Toggle color theme"
+              >
+                <span class="theme-option-dark">
                   <MoonIcon />
                   <span>Dark</span>
-                  <span class="visually-hidden"> mode (switch to dark)</span>
                 </span>
-                <span class="theme-option theme-option-light">
+                <span class="theme-option-light">
                   <SunIcon />
                   <span>Light</span>
-                  <span class="visually-hidden"> mode (switch to light)</span>
                 </span>
               </button>
-              {showNav && csrfToken && (
-                <form method="post" action="/admin/logout">
+              {hasNav && csrfToken && (
+                <form method="post" action="/auth/logout">
                   <input type="hidden" name="csrf_token" value={csrfToken} />
-                  <button type="submit" class="btn-secondary">
-                    Log out
+                  <button type="submit" class="btn btn-sm btn-secondary">
+                    Sign out
                   </button>
                 </form>
               )}
@@ -236,8 +390,10 @@ export function PageShell({
           tabindex={-1}
           class={resolvedLayout === "wide" ? "main-wide" : "main-centered"}
         >
-          {notice && <StatusBanner notice={notice} />}
-          {children}
+          <div class="stack">
+            {notice && <StatusBanner notice={notice} />}
+            {children}
+          </div>
         </main>
         <script>{raw(UI_RUNTIME_SCRIPT)}</script>
       </body>
@@ -245,173 +401,57 @@ export function PageShell({
   );
 }
 
-/** Accessible live status/error banner driven by allowlisted notice state or form errors. */
-export function StatusBanner({ notice }: { notice: NoticeBanner }) {
-  const isError = notice.tone === "error";
-  return (
-    <div
-      class={`banner banner-${notice.tone}`}
-      role={isError ? "alert" : "status"}
-      aria-live={isError ? "assertive" : "polite"}
-    >
-      {notice.text}
-    </div>
-  );
-}
-
-export interface ConfirmTriggerButtonProps {
-  dialogId: string;
-  label: string;
-  danger?: boolean;
-}
-
-/** Declarative button that opens a modal `<ConfirmDialog>` via `command="show-modal"`. */
-export function ConfirmTriggerButton({
-  dialogId,
-  label,
-  danger = true,
-}: ConfirmTriggerButtonProps) {
-  return (
-    <button
-      type="button"
-      class={danger ? "btn btn-danger" : "btn btn-secondary"}
-      {...({ command: "show-modal", commandfor: dialogId } as Record<string, string>)}
-    >
-      {label}
-    </button>
-  );
-}
-
-export interface ConfirmDialogProps {
-  id: string;
-  title: string;
-  description: string;
-  action: string;
-  csrfToken: string;
-  confirmLabel: string;
-  danger?: boolean;
-}
-
-/** Native modal `<dialog>` confirmation box with Cancel and CSRF-protected POST action. */
-export function ConfirmDialog({
-  id,
-  title,
-  description,
-  action,
-  csrfToken,
-  confirmLabel,
-  danger = true,
-}: ConfirmDialogProps) {
-  const titleId = `${id}-title`;
-  return (
-    <dialog id={id} aria-labelledby={titleId}>
-      <h1 id={titleId}>{title}</h1>
-      <p>{description}</p>
-      <div class="actions-row">
-        <form method="dialog">
-          <button type="submit" value="cancel" class="btn btn-secondary">
-            Cancel
-          </button>
-        </form>
-        <form method="post" action={action}>
-          <input type="hidden" name="csrf_token" value={csrfToken} />
-          <button type="submit" class={danger ? "btn btn-danger" : "btn btn-primary"}>
-            {confirmLabel}
-          </button>
-        </form>
-      </div>
-    </dialog>
-  );
-}
-
-export interface ScopeCheckboxesProps {
-  idPrefix: string;
-  fieldName?: string;
-  legend?: string;
-  selectedScopes?: readonly string[];
-  error?: string | null;
-}
-
-/** Accessible `TOKEN_SCOPES` checkbox group with full-row 44px labels and explicit `for`/`id`. */
-export function ScopeCheckboxes({
-  idPrefix,
-  fieldName = "scopes",
-  legend = "Scopes",
-  selectedScopes = ["create"],
-  error,
-}: ScopeCheckboxesProps) {
-  const selected = new Set(selectedScopes);
-  const errorId = `${idPrefix}-scopes-error`;
-  return (
-    <fieldset
-      class="scope-group"
-      aria-describedby={errorId}
-      aria-invalid={error ? "true" : undefined}
-    >
-      <legend>{legend}</legend>
-      {TOKEN_SCOPES.map((scope) => {
-        const inputId = `${idPrefix}-scope-${scope.value}`;
-        return (
-          <label class="checkbox-row" for={inputId}>
-            <input
-              type="checkbox"
-              id={inputId}
-              name={fieldName}
-              value={scope.value}
-              checked={selected.has(scope.value)}
-            />
-            <span>
-              <code translate="no">{scope.value}</code> — {scope.description}
-            </span>
-          </label>
-        );
-      })}
-      <output id={errorId} class="field-error">
-        {error ?? ""}
-      </output>
-    </fieldset>
-  );
-}
-
+/** Props for shared HTML error pages (OAuth errors, forbidden/not-found browser pages). */
 export interface ErrorPageProps {
   title?: string;
   heading: string;
   message: string;
-  backHref: string;
-  backLabel: string;
+  backHref?: string;
+  backLabel?: string;
   showNav?: boolean;
   csrfToken?: string;
+  layout?: PageLayout;
 }
 
-/** Styled HTML error and recovery screen for browser requests. */
+/** Styled developer-console error panel rendered inside `PageShell`. */
 export function ErrorPage({
   title,
   heading,
   message,
-  backHref,
-  backLabel,
+  backHref = "/",
+  backLabel = "Back to home",
   showNav = false,
   csrfToken,
+  layout,
 }: ErrorPageProps) {
   return (
     <PageShell
       title={title ?? `${heading} — Micropub CMS`}
       showNav={showNav}
-      layout={showNav ? "wide" : "centered"}
       csrfToken={csrfToken}
+      layout={layout}
     >
-      <div class="card auth-card">
-        <span class="hero-mark hero-mark-danger">
-          <AlertIcon />
-        </span>
-        <h1>{heading}</h1>
-        <p class="muted">{message}</p>
-        <div class="actions-row actions-row-center">
+      <section class="panel auth-panel">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-icon">
+              <AlertIcon />
+            </span>
+            <h2>Request Error</h2>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="auth-copy">
+            <h1>{heading}</h1>
+            <p>{message}</p>
+          </div>
+        </div>
+        <div class="panel-footer">
           <a href={backHref} class="btn btn-primary">
             {backLabel}
           </a>
         </div>
-      </div>
+      </section>
     </PageShell>
   );
 }

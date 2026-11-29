@@ -256,7 +256,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     );
 
     expect(rendered).toContain('class="main-wide"');
-    expect(rendered).toContain('class="nav-segmented"');
+    expect(rendered).toContain('class="nav-tabs"');
     expect(rendered).toContain('aria-current="page"');
     expect(rendered).toContain('for="mint-scope-create"');
     expect(rendered).toContain('id="mint-scope-create"');
