@@ -1,13 +1,24 @@
 {
   "name": "micropub-cms",
-  "private": true,
   "version": "0.0.1",
+  "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev": "pnpm --filter @micropub-cms/server dev",
     "db:migrate:local": "pnpm --filter @micropub-cms/server db:migrate:local",
-    "test": "pnpm --filter @micropub-cms/server exec vitest run",
-    "typecheck": "pnpm -r typecheck"
-  }
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "oxlint",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@12.23.0"
 }

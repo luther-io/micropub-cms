@@ -125,7 +125,7 @@ In a second terminal:
    curl -s http://localhost:8787/.well-known/oauth-authorization-server | jq .
    ```
 
-   *(If you don't have `jq`, omit `| jq .`.)*  
+   _(If you don't have `jq`, omit `| jq .`.)_  
    **Expected:** JSON containing `issuer`, `authorization_endpoint`, `token_endpoint`, and `scopes_supported`.
 
 ---

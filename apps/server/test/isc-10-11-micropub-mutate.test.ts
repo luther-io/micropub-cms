@@ -21,7 +21,11 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
     await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
-        headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
         body: JSON.stringify({ name: "Main", site_url: "https://main.example.com" }),
       }),
       testEnv,
@@ -32,7 +36,11 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "OutPost", scopes: "create update delete read draft" }),
           }),
           testEnv,
@@ -45,7 +53,11 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "CreateOnly", scopes: "create read" }),
           }),
           testEnv,
@@ -153,7 +165,9 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
     expect(after.properties["post-status"]).toEqual(["published"]);
     expect(after.properties.category).toEqual(["beta", "gamma"]);
     expect(after.properties.summary).toBeUndefined();
-    expect(Date.parse(String(after.properties.updated![0]))).toBeGreaterThan(Date.parse(initialUpdated));
+    expect(Date.parse(String(after.properties.updated![0]))).toBeGreaterThan(
+      Date.parse(initialUpdated),
+    );
 
     // Now visible in default published q=source list
     const listRes = await app.fetch(

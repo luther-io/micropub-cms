@@ -93,7 +93,9 @@ const TOKEN_COLS = `id, user_id, site_id, name, scopes, client_id, created_at, l
 export class D1TokenRepository implements TokenRepository {
   constructor(private readonly db: D1Database) {}
 
-  async mintToken(input: MintTokenInput): Promise<{ record: AccessTokenRecord; plaintext: string }> {
+  async mintToken(
+    input: MintTokenInput,
+  ): Promise<{ record: AccessTokenRecord; plaintext: string }> {
     const name = input.name.trim();
     if (!name) {
       throw new Error("Token name is required");
@@ -152,7 +154,9 @@ export class D1TokenRepository implements TokenRepository {
   async findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null> {
     const tokenHash = await sha256Hex(plaintext);
     const row = await this.db
-      .prepare(`SELECT ${TOKEN_COLS} FROM access_tokens WHERE token_hash = ? AND revoked_at IS NULL`)
+      .prepare(
+        `SELECT ${TOKEN_COLS} FROM access_tokens WHERE token_hash = ? AND revoked_at IS NULL`,
+      )
       .bind(tokenHash)
       .first<AccessTokenRow>();
     return row ? mapTokenRow(row) : null;
@@ -161,7 +165,9 @@ export class D1TokenRepository implements TokenRepository {
   async revoke(id: string, userId: string): Promise<boolean> {
     const now = new Date().toISOString();
     const res = await this.db
-      .prepare("UPDATE access_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+      .prepare(
+        "UPDATE access_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+      )
       .bind(now, id, userId)
       .run();
     return (res.meta.changes ?? 0) > 0;
@@ -171,7 +177,9 @@ export class D1TokenRepository implements TokenRepository {
     const tokenHash = await sha256Hex(plaintext);
     const now = new Date().toISOString();
     const res = await this.db
-      .prepare("UPDATE access_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL")
+      .prepare(
+        "UPDATE access_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+      )
       .bind(now, tokenHash)
       .run();
     return (res.meta.changes ?? 0) > 0;

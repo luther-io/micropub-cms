@@ -1,4 +1,11 @@
-import type { ContentFormat, PhotoItem, PostRecord, PostStatus, PostType, UpdatePostInput } from "./types";
+import type {
+  ContentFormat,
+  PhotoItem,
+  PostRecord,
+  PostStatus,
+  PostType,
+  UpdatePostInput,
+} from "./types";
 
 export interface MicroformatsEntry {
   type: ["h-entry"];
@@ -22,8 +29,7 @@ export function toMicroformatsEntry(post: PostRecord): MicroformatsEntry {
     properties.summary = [post.summary];
   }
   if (post.content !== "") {
-    properties.content =
-      post.contentFormat === "html" ? [{ html: post.content }] : [post.content];
+    properties.content = post.contentFormat === "html" ? [{ html: post.content }] : [post.content];
   }
   if (post.photos.length > 0) {
     properties.photo = post.photos.map((p) => (p.alt ? { value: p.value, alt: p.alt } : p.value));
@@ -115,7 +121,10 @@ function assertHttpUrl(raw: string, fieldName: string): string {
   return raw;
 }
 
-export function extractContentValue(values: unknown[]): { content: string; contentFormat: ContentFormat } {
+export function extractContentValue(values: unknown[]): {
+  content: string;
+  contentFormat: ContentFormat;
+} {
   const first = values[0];
   if (typeof first === "string") {
     return { content: first, contentFormat: "markdown" };
@@ -137,7 +146,10 @@ export function extractPhotos(values: unknown[], photoAlts: unknown[] = []): Pho
   values.forEach((entry, idx) => {
     if (typeof entry === "string" && entry.trim()) {
       const url = assertHttpUrl(entry.trim(), "photo");
-      const alt = typeof photoAlts[idx] === "string" && photoAlts[idx]!.trim() ? photoAlts[idx]!.trim() : undefined;
+      const alt =
+        typeof photoAlts[idx] === "string" && photoAlts[idx]!.trim()
+          ? photoAlts[idx]!.trim()
+          : undefined;
       photos.push(alt ? { value: url, alt } : { value: url });
     } else if (entry && typeof entry === "object") {
       const obj = entry as { value?: unknown; alt?: unknown };
@@ -201,7 +213,11 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
   if (rawPublished !== null) {
     const parsedDate = new Date(rawPublished);
     if (Number.isNaN(parsedDate.valueOf())) {
-      throw new MicropubError(400, "invalid_request", `Invalid published timestamp: ${rawPublished}`);
+      throw new MicropubError(
+        400,
+        "invalid_request",
+        `Invalid published timestamp: ${rawPublished}`,
+      );
     }
     publishedAt = parsedDate.toISOString();
   }
@@ -335,7 +351,11 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
     return { kind: "create", data: classifyAndValidateProperties(props) };
   }
 
-  throw new MicropubError(400, "invalid_request", `Unsupported Content-Type: ${contentType || "none"}`);
+  throw new MicropubError(
+    400,
+    "invalid_request",
+    `Unsupported Content-Type: ${contentType || "none"}`,
+  );
 }
 
 function normalizeUpdateSection(raw: unknown, sectionName: string): Record<string, unknown[]> {
@@ -349,7 +369,10 @@ function normalizeUpdateSection(raw: unknown, sectionName: string): Record<strin
   return normalized;
 }
 
-export function applyMicropubUpdate(post: PostRecord, raw: Record<string, unknown>): UpdatePostInput {
+export function applyMicropubUpdate(
+  post: PostRecord,
+  raw: Record<string, unknown>,
+): UpdatePostInput {
   const nextTimeMs = Math.max(Date.now(), Date.parse(post.updatedAt) + 1);
   const patch: UpdatePostInput = {
     updatedAt: new Date(nextTimeMs).toISOString(),
@@ -399,7 +422,11 @@ export function applyMicropubUpdate(post: PostRecord, raw: Record<string, unknow
       if (rawDate) {
         const parsed = new Date(rawDate);
         if (Number.isNaN(parsed.valueOf())) {
-          throw new MicropubError(400, "invalid_request", `Invalid published timestamp: ${rawDate}`);
+          throw new MicropubError(
+            400,
+            "invalid_request",
+            `Invalid published timestamp: ${rawDate}`,
+          );
         }
         patch.publishedAt = parsed.toISOString();
       }
@@ -472,7 +499,10 @@ export function applyMicropubUpdate(post: PostRecord, raw: Record<string, unknow
           del.photo.map((v) =>
             typeof v === "string"
               ? v.trim()
-              : v && typeof v === "object" && "value" in v && typeof (v as { value?: unknown }).value === "string"
+              : v &&
+                  typeof v === "object" &&
+                  "value" in v &&
+                  typeof (v as { value?: unknown }).value === "string"
                 ? (v as { value: string }).value.trim()
                 : "",
           ),

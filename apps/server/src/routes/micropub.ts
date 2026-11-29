@@ -58,7 +58,10 @@ export function createMicropubRoutes(): Hono<{
         mpDestination: c.req.query("mp-destination"),
       });
       if (!resolved.ok) {
-        return c.json({ error: resolved.error, error_description: resolved.errorDescription }, resolved.status);
+        return c.json(
+          { error: resolved.error, error_description: resolved.errorDescription },
+          resolved.status,
+        );
       }
 
       const categories = await postRepo.listDistinctTags(resolved.site.id);
@@ -72,7 +75,10 @@ export function createMicropubRoutes(): Hono<{
         mpDestination: c.req.query("mp-destination"),
       });
       if (!resolved.ok) {
-        return c.json({ error: resolved.error, error_description: resolved.errorDescription }, resolved.status);
+        return c.json(
+          { error: resolved.error, error_description: resolved.errorDescription },
+          resolved.status,
+        );
       }
 
       const targetUrl = c.req.query("url")?.trim();
@@ -104,7 +110,10 @@ export function createMicropubRoutes(): Hono<{
         postStatusParam === "all" ||
         postStatusParam === "draft";
 
-      if (wantsDrafts && !hasRequiredScopes(authToken.scopes, ["draft", "create", "update"], "any")) {
+      if (
+        wantsDrafts &&
+        !hasRequiredScopes(authToken.scopes, ["draft", "create", "update"], "any")
+      ) {
         return c.json(
           {
             error: "insufficient_scope",
@@ -141,7 +150,10 @@ export function createMicropubRoutes(): Hono<{
     }
 
     return c.json(
-      { error: "invalid_request", error_description: `Unsupported or missing query parameter q=${q ?? ""}` },
+      {
+        error: "invalid_request",
+        error_description: `Unsupported or missing query parameter q=${q ?? ""}`,
+      },
       400,
     );
   });
@@ -164,7 +176,10 @@ export function createMicropubRoutes(): Hono<{
     if (payload.kind === "action") {
       const targetUrl = typeof payload.raw.url === "string" ? payload.raw.url.trim() : "";
       if (!targetUrl) {
-        return c.json({ error: "invalid_request", error_description: "Action requires a url" }, 400);
+        return c.json(
+          { error: "invalid_request", error_description: "Action requires a url" },
+          400,
+        );
       }
 
       const resolved = await resolveTargetSite(siteRepo, {
@@ -173,13 +188,20 @@ export function createMicropubRoutes(): Hono<{
         mpDestination: payload.mpDestination ?? c.req.query("mp-destination"),
       });
       if (!resolved.ok) {
-        return c.json({ error: resolved.error, error_description: resolved.errorDescription }, resolved.status);
+        return c.json(
+          { error: resolved.error, error_description: resolved.errorDescription },
+          resolved.status,
+        );
       }
 
       if (payload.action === "update") {
         if (!hasRequiredScopes(authToken.scopes, ["update"], "all")) {
           return c.json(
-            { error: "insufficient_scope", error_description: "Missing required scope: update", scope: "update" },
+            {
+              error: "insufficient_scope",
+              error_description: "Missing required scope: update",
+              scope: "update",
+            },
             403,
           );
         }
@@ -203,7 +225,11 @@ export function createMicropubRoutes(): Hono<{
       if (payload.action === "delete") {
         if (!hasRequiredScopes(authToken.scopes, ["delete"], "all")) {
           return c.json(
-            { error: "insufficient_scope", error_description: "Missing required scope: delete", scope: "delete" },
+            {
+              error: "insufficient_scope",
+              error_description: "Missing required scope: delete",
+              scope: "delete",
+            },
             403,
           );
         }
@@ -218,7 +244,11 @@ export function createMicropubRoutes(): Hono<{
       if (payload.action === "undelete") {
         if (!hasRequiredScopes(authToken.scopes, ["delete"], "all")) {
           return c.json(
-            { error: "insufficient_scope", error_description: "Missing required scope: delete", scope: "delete" },
+            {
+              error: "insufficient_scope",
+              error_description: "Missing required scope: delete",
+              scope: "delete",
+            },
             403,
           );
         }
@@ -241,7 +271,11 @@ export function createMicropubRoutes(): Hono<{
 
     if (!hasRequiredScopes(authToken.scopes, ["create"], "all")) {
       return c.json(
-        { error: "insufficient_scope", error_description: "Missing required scope: create", scope: "create" },
+        {
+          error: "insufficient_scope",
+          error_description: "Missing required scope: create",
+          scope: "create",
+        },
         403,
       );
     }
@@ -252,7 +286,10 @@ export function createMicropubRoutes(): Hono<{
       mpDestination: payload.data.mpDestination ?? c.req.query("mp-destination"),
     });
     if (!resolved.ok) {
-      return c.json({ error: resolved.error, error_description: resolved.errorDescription }, resolved.status);
+      return c.json(
+        { error: resolved.error, error_description: resolved.errorDescription },
+        resolved.status,
+      );
     }
 
     const baseSlug = deriveBaseSlug({

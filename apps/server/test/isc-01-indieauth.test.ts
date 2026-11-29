@@ -45,9 +45,12 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
     const ghState = new URL(startGitHubRes.headers.get("location")!).searchParams.get("state")!;
 
     const cbRes = await app.fetch(
-      new Request(`http://localhost:8787/auth/github/callback?code=owner-code&state=${encodeURIComponent(ghState)}`, {
-        headers: { Cookie: formatCookieHeader(jar) },
-      }),
+      new Request(
+        `http://localhost:8787/auth/github/callback?code=owner-code&state=${encodeURIComponent(ghState)}`,
+        {
+          headers: { Cookie: formatCookieHeader(jar) },
+        },
+      ),
       testEnv,
     );
     parseCookieJar(cbRes, jar);
@@ -166,7 +169,11 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
       testEnv,
     );
     expect(tokenRes.status).toBe(200);
-    const tokenJson = (await tokenRes.json()) as { access_token: string; token_type: string; scope: string };
+    const tokenJson = (await tokenRes.json()) as {
+      access_token: string;
+      token_type: string;
+      scope: string;
+    };
     expect(tokenJson.access_token).toMatch(/^mp_/);
     expect(tokenJson.token_type).toBe("Bearer");
     expect(tokenJson.scope).toContain("create");

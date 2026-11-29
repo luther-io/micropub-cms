@@ -4,11 +4,9 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const migrationsDir = path.join(__dirname, "migrations");
-const migrations = fs.existsSync(migrationsDir)
-  ? await readD1Migrations(migrationsDir)
-  : [];
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const migrationsDir = path.join(currentDir, "migrations");
+const migrations = fs.existsSync(migrationsDir) ? await readD1Migrations(migrationsDir) : [];
 
 export default defineConfig({
   plugins: [

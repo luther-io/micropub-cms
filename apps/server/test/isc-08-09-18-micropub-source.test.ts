@@ -23,7 +23,11 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
         await app.fetch(
           new Request("http://localhost:8787/admin/sites", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "Main", site_url: "https://main.example.com" }),
           }),
           testEnv,
@@ -36,7 +40,11 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
         await app.fetch(
           new Request("http://localhost:8787/admin/sites", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "Other", site_url: "https://other.example.com" }),
           }),
           testEnv,
@@ -49,7 +57,11 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "OutPost", scopes: "create update delete read draft" }),
           }),
           testEnv,
@@ -62,7 +74,11 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "SSG Read", scopes: "read" }),
           }),
           testEnv,
@@ -75,7 +91,11 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "SSG Preview", scopes: "read draft" }),
           }),
           testEnv,
@@ -214,13 +234,19 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
     const { app, writeToken, urls } = await seedPosts();
 
     const fullRes = await app.fetch(
-      new Request(`http://localhost:8787/micropub?q=source&url=${encodeURIComponent(urls.articleUrl)}`, {
-        headers: { Authorization: `Bearer ${writeToken}` },
-      }),
+      new Request(
+        `http://localhost:8787/micropub?q=source&url=${encodeURIComponent(urls.articleUrl)}`,
+        {
+          headers: { Authorization: `Bearer ${writeToken}` },
+        },
+      ),
       testEnv,
     );
     expect(fullRes.status).toBe(200);
-    const full = (await fullRes.json()) as { type: string[]; properties: Record<string, unknown[]> };
+    const full = (await fullRes.json()) as {
+      type: string[];
+      properties: Record<string, unknown[]>;
+    };
     expect(full.type).toEqual(["h-entry"]);
     expect(full.properties.name).toEqual(["First Article"]);
     expect(full.properties.content).toEqual(["# Heading\n\nLossless **markdown** body."]);
@@ -244,9 +270,12 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
 
     // Missing URL returns 404
     const missingRes = await app.fetch(
-      new Request("http://localhost:8787/micropub?q=source&url=https://main.example.com/articles/nope/", {
-        headers: { Authorization: `Bearer ${writeToken}` },
-      }),
+      new Request(
+        "http://localhost:8787/micropub?q=source&url=https://main.example.com/articles/nope/",
+        {
+          headers: { Authorization: `Bearer ${writeToken}` },
+        },
+      ),
       testEnv,
     );
     expect(missingRes.status).toBe(404);

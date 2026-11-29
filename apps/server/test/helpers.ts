@@ -46,9 +46,16 @@ export function createMockGitHubClient(
   };
 }
 
-export function parseCookieJar(res: Response, jar: Map<string, string> = new Map()): Map<string, string> {
-  const headers = (res.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
-  const rawList = headers.length > 0 ? headers : [res.headers.get("set-cookie")].filter((v): v is string => Boolean(v));
+export function parseCookieJar(
+  res: Response,
+  jar: Map<string, string> = new Map(),
+): Map<string, string> {
+  const headers =
+    (res.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+  const rawList =
+    headers.length > 0
+      ? headers
+      : [res.headers.get("set-cookie")].filter((v): v is string => Boolean(v));
   for (const line of rawList) {
     const firstPart = line.split(";")[0];
     if (!firstPart) continue;
@@ -84,7 +91,9 @@ export async function loginViaMockGitHub(
   );
   const jar = parseCookieJar(startRes);
   const authorizeLocation = startRes.headers.get("location");
-  const state = authorizeLocation ? new URL(authorizeLocation).searchParams.get("state") ?? "" : "";
+  const state = authorizeLocation
+    ? (new URL(authorizeLocation).searchParams.get("state") ?? "")
+    : "";
 
   const callbackRes = await app.fetch(
     new Request(

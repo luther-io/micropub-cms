@@ -14,7 +14,12 @@ import {
   setSessionCookie,
   type SessionVariables,
 } from "../auth/session";
-import { D1TokenRepository, normalizeScopes, SUPPORTED_TOKEN_SCOPES, TOKEN_SCOPES } from "../auth/token-repo";
+import {
+  D1TokenRepository,
+  normalizeScopes,
+  SUPPORTED_TOKEN_SCOPES,
+  TOKEN_SCOPES,
+} from "../auth/token-repo";
 import { D1UserRepository } from "../auth/user-repo";
 import { D1SiteRepository } from "../sites/site-repo";
 import { escapeHtml, renderHtmlPage } from "../ui/html";
@@ -71,7 +76,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
 
     if (!code || !state || !storedState || !timingSafeEqual(state, storedState.state)) {
       return c.html(
-        renderHtmlPage("Login failed", "<h1>Login failed</h1><p>Invalid or expired OAuth state.</p>"),
+        renderHtmlPage(
+          "Login failed",
+          "<h1>Login failed</h1><p>Invalid or expired OAuth state.</p>",
+        ),
         400,
       );
     }
@@ -96,10 +104,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     }
 
     const loginLower = profile.login.toLowerCase();
-    if (
-      config.allowedGitHubUsers.length > 0 &&
-      !config.allowedGitHubUsers.includes(loginLower)
-    ) {
+    if (config.allowedGitHubUsers.length > 0 && !config.allowedGitHubUsers.includes(loginLower)) {
       return c.html(
         renderHtmlPage(
           "Access denied",
@@ -271,7 +276,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
             : typeof body.deployWebhookUrl === "string"
               ? body.deployWebhookUrl
               : null,
-        isDefault: body.is_default === true || body.is_default === "true" || body.isDefault === true,
+        isDefault:
+          body.is_default === true || body.is_default === "true" || body.isDefault === true,
       });
 
       if (isJsonBody || prefersJson(c)) {
@@ -283,7 +289,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       if (isJsonBody || prefersJson(c)) {
         return c.json({ error: "invalid_request", error_description: message }, 400);
       }
-      return c.html(renderHtmlPage("Site error", `<h1>Invalid site</h1><p>${escapeHtml(message)}</p>`), 400);
+      return c.html(
+        renderHtmlPage("Site error", `<h1>Invalid site</h1><p>${escapeHtml(message)}</p>`),
+        400,
+      );
     }
   });
 
@@ -319,7 +328,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
             }
           : {}),
         ...(body.is_default !== undefined || body.isDefault !== undefined
-          ? { isDefault: body.is_default === true || body.is_default === "true" || body.isDefault === true }
+          ? {
+              isDefault:
+                body.is_default === true || body.is_default === "true" || body.isDefault === true,
+            }
           : {}),
       });
 
@@ -349,7 +361,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     return c.redirect("/admin/sites", 303);
   });
 
-  const handleDeleteSite = async (c: Context<{ Bindings: Bindings; Variables: SessionVariables }>) => {
+  const handleDeleteSite = async (
+    c: Context<{ Bindings: Bindings; Variables: SessionVariables }>,
+  ) => {
     const user = c.get("sessionUser");
     const siteRepo = new D1SiteRepository(c.env.DB);
     const deleted = await siteRepo.delete(c.req.param("id") ?? "", user.id);
@@ -384,7 +398,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     const siteNameById = new Map(sites.map((s) => [s.id, s.name]));
     const rows = tokens
       .map((t) => {
-        const siteLabel = t.siteId ? siteNameById.get(t.siteId) ?? t.siteId : "All sites";
+        const siteLabel = t.siteId ? (siteNameById.get(t.siteId) ?? t.siteId) : "All sites";
         const statusHtml = t.revokedAt ? `Revoked (${formatTimeTag(t.revokedAt)})` : "Active";
         const lastSeenHtml = t.lastUsedAt ? formatTimeTag(t.lastUsedAt) : "Never";
         return `<div class="card">
@@ -405,7 +419,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
 
     const siteOptions = [
       `<option value="">All sites (use default / mp-destination)</option>`,
-      ...sites.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.siteUrl)})</option>`),
+      ...sites.map(
+        (s) =>
+          `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.siteUrl)})</option>`,
+      ),
     ].join("");
 
     const scopeCheckboxes = TOKEN_SCOPES.map(
@@ -656,7 +673,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     return c.redirect("/admin/tokens", 303);
   });
 
-  const handleDeleteToken = async (c: Context<{ Bindings: Bindings; Variables: SessionVariables }>) => {
+  const handleDeleteToken = async (
+    c: Context<{ Bindings: Bindings; Variables: SessionVariables }>,
+  ) => {
     const user = c.get("sessionUser");
     const tokenRepo = new D1TokenRepository(c.env.DB);
     const deleted = await tokenRepo.delete(c.req.param("id") ?? "", user.id);

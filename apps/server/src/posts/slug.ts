@@ -27,7 +27,10 @@ export function slugifyText(raw: string): string {
 }
 
 function stripTags(raw: string): string {
-  return raw.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return raw
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function deriveBaseSlug(input: {

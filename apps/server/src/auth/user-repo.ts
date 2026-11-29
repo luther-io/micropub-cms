@@ -61,7 +61,9 @@ export class D1UserRepository implements UserRepository {
 
   async findById(id: string): Promise<UserRecord | null> {
     const row = await this.db
-      .prepare("SELECT id, username, display_name, email, me_url, created_at, updated_at FROM users WHERE id = ?")
+      .prepare(
+        "SELECT id, username, display_name, email, me_url, created_at, updated_at FROM users WHERE id = ?",
+      )
       .bind(id)
       .first<UserRow>();
     return row ? mapUserRow(row) : null;

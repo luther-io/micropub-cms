@@ -21,7 +21,11 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const siteARes = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
-        headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
         body: JSON.stringify({ name: "Site A", site_url: "https://site-a.example.com" }),
       }),
       testEnv,
@@ -31,7 +35,11 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const siteBRes = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
-        headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
         body: JSON.stringify({ name: "Site B", site_url: "https://site-b.example.com" }),
       }),
       testEnv,
@@ -43,8 +51,15 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ name: "OutPost", scopes: "create update delete media read draft" }),
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              name: "OutPost",
+              scopes: "create update delete media read draft",
+            }),
           }),
           testEnv,
         )
@@ -56,7 +71,11 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "Pinned A", scopes: "create read", site_id: siteA.id }),
           }),
           testEnv,
@@ -88,7 +107,13 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       { uid: "https://site-a.example.com", name: "Site A" },
       { uid: "https://site-b.example.com", name: "Site B" },
     ]);
-    expect(cfg["post-types"].map((p) => p.type)).toEqual(["article", "note", "photo", "bookmark", "reply"]);
+    expect(cfg["post-types"].map((p) => p.type)).toEqual([
+      "article",
+      "note",
+      "photo",
+      "bookmark",
+      "reply",
+    ]);
     expect(cfg["syndicate-to"]).toEqual([]);
 
     const synRes = await app.fetch(
@@ -123,7 +148,9 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       testEnv,
     );
     expect(articleRes.status).toBe(201);
-    expect(articleRes.headers.get("location")).toBe("https://site-a.example.com/articles/ai-model-distillation/");
+    expect(articleRes.headers.get("location")).toBe(
+      "https://site-a.example.com/articles/ai-model-distillation/",
+    );
 
     // 2. Collision appends -2
     const article2Res = await app.fetch(
@@ -141,7 +168,9 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       testEnv,
     );
     expect(article2Res.status).toBe(201);
-    expect(article2Res.headers.get("location")).toBe("https://site-a.example.com/articles/ai-model-distillation-2/");
+    expect(article2Res.headers.get("location")).toBe(
+      "https://site-a.example.com/articles/ai-model-distillation-2/",
+    );
 
     // 3. Note via form-urlencoded with form-body access_token (non-dated auto-slug)
     const noteRes = await app.fetch(
@@ -178,7 +207,9 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       testEnv,
     );
     expect(photoRes.status).toBe(201);
-    expect(photoRes.headers.get("location")).toBe("https://site-a.example.com/photos/evening-walk/");
+    expect(photoRes.headers.get("location")).toBe(
+      "https://site-a.example.com/photos/evening-walk/",
+    );
 
     // 5. Bookmark via multipart/form-data text fields
     const fd = new FormData();
@@ -195,7 +226,9 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       testEnv,
     );
     expect(bookmarkRes.status).toBe(201);
-    expect(bookmarkRes.headers.get("location")).toBe("https://site-a.example.com/bookmarks/great-essay/");
+    expect(bookmarkRes.headers.get("location")).toBe(
+      "https://site-a.example.com/bookmarks/great-essay/",
+    );
 
     // 6. Reply (in-reply-to)
     const replyRes = await app.fetch(
@@ -239,7 +272,9 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       expect(res.status).toBe(400);
     }
 
-    const row = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM posts").first<{ count: number }>();
+    const row = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM posts").first<{
+      count: number;
+    }>();
     expect(Number(row?.count)).toBe(0);
   });
 
@@ -286,17 +321,23 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
 
     // Category queries are strictly isolated per site
     const catARes = await app.fetch(
-      new Request(`http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteA.siteUrl)}`, {
-        headers: { Authorization: `Bearer ${allSitesToken}` },
-      }),
+      new Request(
+        `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteA.siteUrl)}`,
+        {
+          headers: { Authorization: `Bearer ${allSitesToken}` },
+        },
+      ),
       testEnv,
     );
     expect(await catARes.json()).toEqual({ categories: ["alpha"] });
 
     const catBRes = await app.fetch(
-      new Request(`http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteB.siteUrl)}`, {
-        headers: { Authorization: `Bearer ${allSitesToken}` },
-      }),
+      new Request(
+        `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteB.siteUrl)}`,
+        {
+          headers: { Authorization: `Bearer ${allSitesToken}` },
+        },
+      ),
       testEnv,
     );
     expect(await catBRes.json()).toEqual({ categories: ["beta"] });

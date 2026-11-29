@@ -11,7 +11,10 @@ import healthSource from "../src/routes/health.ts?raw";
 describe("ISC-20: local Worker harness and config portability", () => {
   it("GET /health returns 200 ok with valid local Worker bindings", async () => {
     const app = createApp();
-    const res = await app.fetch(new Request("http://localhost:8787/health"), env as unknown as Bindings);
+    const res = await app.fetch(
+      new Request("http://localhost:8787/health"),
+      env as unknown as Bindings,
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "ok" });
   });

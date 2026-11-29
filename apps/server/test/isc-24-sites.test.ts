@@ -40,7 +40,13 @@ describe("ISC-24: multi-site management in /admin", () => {
     );
     expect(createMainRes.status).toBe(201);
     const mainJson = (await createMainRes.json()) as {
-      site: { id: string; siteUrl: string; mediaBaseUrl: string; deployWebhookUrl: string; isDefault: boolean };
+      site: {
+        id: string;
+        siteUrl: string;
+        mediaBaseUrl: string;
+        deployWebhookUrl: string;
+        isDefault: boolean;
+      };
     };
     expect(mainJson.site.siteUrl).toBe("https://blog.example.com");
     expect(mainJson.site.mediaBaseUrl).toBe("https://media.example.com");
@@ -65,7 +71,9 @@ describe("ISC-24: multi-site management in /admin", () => {
       testEnv,
     );
     expect(createStagingRes.status).toBe(201);
-    const stagingJson = (await createStagingRes.json()) as { site: { id: string; isDefault: boolean } };
+    const stagingJson = (await createStagingRes.json()) as {
+      site: { id: string; isDefault: boolean };
+    };
     expect(stagingJson.site.isDefault).toBe(true);
 
     // Update Main Blog fields and flip default back
@@ -123,7 +131,11 @@ describe("ISC-24: multi-site management in /admin", () => {
       await app.fetch(
         new Request("http://localhost:8787/admin/sites", {
           method: "POST",
-          headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+          headers: {
+            Cookie: cookieHeader,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
           body: JSON.stringify({ name: "One", site_url: "https://one.example.com" }),
         }),
         testEnv,
@@ -134,7 +146,11 @@ describe("ISC-24: multi-site management in /admin", () => {
       await app.fetch(
         new Request("http://localhost:8787/admin/sites", {
           method: "POST",
-          headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+          headers: {
+            Cookie: cookieHeader,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
           body: JSON.stringify({ name: "Two", site_url: "https://two.example.com" }),
         }),
         testEnv,
@@ -182,13 +198,18 @@ describe("ISC-24: multi-site management in /admin", () => {
       const res = await app.fetch(
         new Request("http://localhost:8787/admin/sites", {
           method: "POST",
-          headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+          headers: {
+            Cookie: cookieHeader,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
           body: JSON.stringify({ name, site_url: siteUrl }),
         }),
         testEnv,
       );
       expect(res.status).toBe(201);
-      return ((await res.json()) as { site: { id: string; siteUrl: string; isDefault: boolean } }).site;
+      return ((await res.json()) as { site: { id: string; siteUrl: string; isDefault: boolean } })
+        .site;
     };
 
     const site1 = await createSite("Site One", "https://one.example.com");
@@ -207,7 +228,9 @@ describe("ISC-24: multi-site management in /admin", () => {
     expect(sitesHtml).toContain(
       `<button type="button" class="danger" command="show-modal" commandfor="delete-site-${site2.id}">Delete Site</button>`,
     );
-    expect(sitesHtml).toContain(`<dialog id="delete-site-${site2.id}" aria-labelledby="delete-site-title-${site2.id}">`);
+    expect(sitesHtml).toContain(
+      `<dialog id="delete-site-${site2.id}" aria-labelledby="delete-site-title-${site2.id}">`,
+    );
     expect(sitesHtml).toContain("autofocus>Cancel</button>");
     expect(sitesHtml).toContain(`/admin/sites/${site2.id}/delete`);
     expect(sitesHtml).not.toContain('role="dialog"');
@@ -219,7 +242,11 @@ describe("ISC-24: multi-site management in /admin", () => {
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ name: "All Sites", scopes: "create read" }),
           }),
           testEnv,
@@ -232,8 +259,16 @@ describe("ISC-24: multi-site management in /admin", () => {
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
             method: "POST",
-            headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ name: "Pinned Site Two", scopes: "create read", site_id: site2.id }),
+            headers: {
+              Cookie: cookieHeader,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              name: "Pinned Site Two",
+              scopes: "create read",
+              site_id: site2.id,
+            }),
           }),
           testEnv,
         )
@@ -292,7 +327,9 @@ describe("ISC-24: multi-site management in /admin", () => {
     ).json()) as { items: Array<unknown> };
     expect(sourceAfterDelete.items).toHaveLength(1);
 
-    const site2PostCount = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM posts WHERE site_id = ?")
+    const site2PostCount = await testEnv.DB.prepare(
+      "SELECT COUNT(*) AS count FROM posts WHERE site_id = ?",
+    )
       .bind(site2.id)
       .first<{ count: number }>();
     expect(Number(site2PostCount?.count)).toBe(0);

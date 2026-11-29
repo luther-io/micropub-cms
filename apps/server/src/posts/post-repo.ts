@@ -19,7 +19,11 @@ export interface ListPostsOptions {
 export interface PostRepository {
   create(input: CreatePostInput): Promise<PostRecord>;
   findBySlug(siteId: string, type: PostType, slug: string): Promise<PostRecord | null>;
-  findByUrl(siteId: string, canonicalUrl: string, includeDeleted?: boolean): Promise<PostRecord | null>;
+  findByUrl(
+    siteId: string,
+    canonicalUrl: string,
+    includeDeleted?: boolean,
+  ): Promise<PostRecord | null>;
   list(siteId: string, options: ListPostsOptions): Promise<{ items: PostRecord[]; total: number }>;
   listDistinctTags(siteId: string): Promise<string[]>;
   update(id: string, siteId: string, patch: UpdatePostInput): Promise<PostRecord | null>;
@@ -268,7 +272,9 @@ export class D1PostRepository implements PostRepository {
     }
 
     await this.db
-      .prepare(`UPDATE posts SET ${sets.join(", ")} WHERE id = ? AND site_id = ? AND deleted_at IS NULL`)
+      .prepare(
+        `UPDATE posts SET ${sets.join(", ")} WHERE id = ? AND site_id = ? AND deleted_at IS NULL`,
+      )
       .bind(...bindings, id, siteId)
       .run();
 

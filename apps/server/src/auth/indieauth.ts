@@ -119,7 +119,10 @@ export function createIndieAuthRoutes(): Hono<{
     const user = await getSessionUser(c, config);
     if (!user) {
       const url = new URL(c.req.url);
-      return c.redirect(`/login?return_to=${encodeURIComponent(`${url.pathname}${url.search}`)}`, 302);
+      return c.redirect(
+        `/login?return_to=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+        302,
+      );
     }
 
     const siteRepo = new D1SiteRepository(c.env.DB);
@@ -193,7 +196,10 @@ export function createIndieAuthRoutes(): Hono<{
     const decision = String(body.decision ?? "approve");
 
     if (!isValidHttpUrl(clientId) || !isValidHttpUrl(redirectUri) || !state) {
-      return c.json({ error: "invalid_request", error_description: "Invalid client_id or redirect_uri" }, 400);
+      return c.json(
+        { error: "invalid_request", error_description: "Invalid client_id or redirect_uri" },
+        400,
+      );
     }
 
     const csrf = await verifyPayload<ConsentCsrfPayload>(csrfToken, config.sessionSecret);
@@ -203,7 +209,10 @@ export function createIndieAuthRoutes(): Hono<{
       csrf.clientId !== clientId ||
       csrf.redirectUri !== redirectUri
     ) {
-      return c.json({ error: "invalid_request", error_description: "Invalid consent CSRF token" }, 403);
+      return c.json(
+        { error: "invalid_request", error_description: "Invalid consent CSRF token" },
+        403,
+      );
     }
 
     const callbackUrl = new URL(redirectUri);
@@ -222,7 +231,10 @@ export function createIndieAuthRoutes(): Hono<{
     if (siteIdRaw) {
       const site = await siteRepo.findByIdForUser(siteIdRaw, user.id);
       if (!site) {
-        return c.json({ error: "invalid_request", error_description: "Invalid site selection" }, 400);
+        return c.json(
+          { error: "invalid_request", error_description: "Invalid site selection" },
+          400,
+        );
       }
       chosenSiteId = site.id;
     }
@@ -272,7 +284,8 @@ export function createIndieAuthRoutes(): Hono<{
       return c.json(
         {
           error: "invalid_request",
-          error_description: "Expected grant_type=authorization_code, code, client_id, redirect_uri, code_verifier",
+          error_description:
+            "Expected grant_type=authorization_code, code, client_id, redirect_uri, code_verifier",
         },
         400,
       );
@@ -282,7 +295,10 @@ export function createIndieAuthRoutes(): Hono<{
     const record = await authCodeRepo.consumeCode(code);
     if (!record) {
       return c.json(
-        { error: "invalid_grant", error_description: "Invalid, expired, or already used authorization code" },
+        {
+          error: "invalid_grant",
+          error_description: "Invalid, expired, or already used authorization code",
+        },
         400,
       );
     }
@@ -296,10 +312,7 @@ export function createIndieAuthRoutes(): Hono<{
 
     const computedChallenge = await sha256Base64Url(codeVerifier);
     if (!timingSafeEqual(computedChallenge, record.codeChallenge)) {
-      return c.json(
-        { error: "invalid_grant", error_description: "PKCE verification failed" },
-        400,
-      );
+      return c.json({ error: "invalid_grant", error_description: "PKCE verification failed" }, 400);
     }
 
     const clientHost = new URL(clientId).hostname;

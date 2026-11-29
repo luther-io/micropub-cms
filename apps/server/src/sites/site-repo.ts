@@ -111,7 +111,9 @@ export class D1SiteRepository implements SiteRepository {
 
   async listByUser(userId: string): Promise<SiteRecord[]> {
     const { results } = await this.db
-      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE user_id = ? ORDER BY is_default DESC, created_at ASC`)
+      .prepare(
+        `SELECT ${SITE_COLS} FROM sites WHERE user_id = ? ORDER BY is_default DESC, created_at ASC`,
+      )
       .bind(userId)
       .all<SiteRow>();
     return results.map(mapSiteRow);
@@ -144,7 +146,9 @@ export class D1SiteRepository implements SiteRepository {
 
   async findDefaultForUser(userId: string): Promise<SiteRecord | null> {
     const row = await this.db
-      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE user_id = ? ORDER BY is_default DESC, created_at ASC LIMIT 1`)
+      .prepare(
+        `SELECT ${SITE_COLS} FROM sites WHERE user_id = ? ORDER BY is_default DESC, created_at ASC LIMIT 1`,
+      )
       .bind(userId)
       .first<SiteRow>();
     return row ? mapSiteRow(row) : null;
@@ -175,7 +179,9 @@ export class D1SiteRepository implements SiteRepository {
 
     if (shouldBeDefault && existing.length > 0) {
       statements.push(
-        this.db.prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?").bind(now, userId),
+        this.db
+          .prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?")
+          .bind(now, userId),
       );
     }
 
@@ -223,7 +229,8 @@ export class D1SiteRepository implements SiteRepository {
     if (!name) {
       throw new Error("Site name is required");
     }
-    const siteUrl = patch.siteUrl !== undefined ? normalizeSiteUrl(patch.siteUrl) : existing.siteUrl;
+    const siteUrl =
+      patch.siteUrl !== undefined ? normalizeSiteUrl(patch.siteUrl) : existing.siteUrl;
     const mediaBaseUrl =
       patch.mediaBaseUrl !== undefined
         ? normalizeOptionalHttpUrl(patch.mediaBaseUrl, true)
@@ -240,7 +247,9 @@ export class D1SiteRepository implements SiteRepository {
     if (patch.isDefault === true) {
       isDefault = true;
       statements.push(
-        this.db.prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?").bind(now, userId),
+        this.db
+          .prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?")
+          .bind(now, userId),
       );
     }
 
@@ -251,16 +260,7 @@ export class D1SiteRepository implements SiteRepository {
            SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, is_default = ?, updated_at = ?
            WHERE id = ? AND user_id = ?`,
         )
-        .bind(
-          name,
-          siteUrl,
-          mediaBaseUrl,
-          deployWebhookUrl,
-          isDefault ? 1 : 0,
-          now,
-          id,
-          userId,
-        ),
+        .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, isDefault ? 1 : 0, now, id, userId),
     );
 
     await this.db.batch(statements);
@@ -279,7 +279,9 @@ export class D1SiteRepository implements SiteRepository {
     await this.db.batch([
       this.db.prepare("DELETE FROM posts WHERE site_id = ?").bind(id),
       this.db
-        .prepare("UPDATE access_tokens SET site_id = NULL, revoked_at = COALESCE(revoked_at, ?) WHERE site_id = ?")
+        .prepare(
+          "UPDATE access_tokens SET site_id = NULL, revoked_at = COALESCE(revoked_at, ?) WHERE site_id = ?",
+        )
         .bind(now, id),
       this.db.prepare("UPDATE auth_codes SET site_id = NULL WHERE site_id = ?").bind(id),
       this.db.prepare("DELETE FROM sites WHERE id = ? AND user_id = ?").bind(id, userId),

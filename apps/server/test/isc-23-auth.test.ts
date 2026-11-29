@@ -12,7 +12,9 @@ describe("ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
   });
 
   it("stores zero password columns in users table", async () => {
-    const { results } = await testEnv.DB.prepare("PRAGMA table_info(users)").all<{ name: string }>();
+    const { results } = await testEnv.DB.prepare("PRAGMA table_info(users)").all<{
+      name: string;
+    }>();
     const columnNames = results.map((col) => col.name.toLowerCase());
     expect(columnNames).not.toContain("password");
     expect(columnNames).not.toContain("password_hash");
@@ -49,7 +51,9 @@ describe("ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
     // Second different GitHub user is rejected with 403 and no user row created
     const bobLogin = await loginViaMockGitHub(app, testEnv, "bob-code");
     expect(bobLogin.status).toBe(403);
-    const countRow = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>();
+    const countRow = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM users").first<{
+      count: number;
+    }>();
     expect(Number(countRow?.count)).toBe(1);
 
     // Logout clears session cookie and blocks /admin again
@@ -80,7 +84,9 @@ describe("ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
 
     const rejected = await loginViaMockGitHub(app, restrictedEnv, "alice-code");
     expect(rejected.status).toBe(403);
-    const countAfterReject = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>();
+    const countAfterReject = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM users").first<{
+      count: number;
+    }>();
     expect(Number(countAfterReject?.count)).toBe(0);
 
     const allowed = await loginViaMockGitHub(app, restrictedEnv, "bob-code");

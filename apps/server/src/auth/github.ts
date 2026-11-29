@@ -26,7 +26,12 @@ export function createGitHubOAuthClient(fetchImpl: typeof fetch = fetch): GitHub
       return url.toString();
     },
 
-    async exchangeCodeForUser({ code, clientId, clientSecret, redirectUri }): Promise<GitHubUserProfile> {
+    async exchangeCodeForUser({
+      code,
+      clientId,
+      clientSecret,
+      redirectUri,
+    }): Promise<GitHubUserProfile> {
       const tokenRes = await fetchImpl("https://github.com/login/oauth/access_token", {
         method: "POST",
         headers: {
@@ -47,7 +52,9 @@ export function createGitHubOAuthClient(fetchImpl: typeof fetch = fetch): GitHub
 
       const tokenJson = (await tokenRes.json()) as { access_token?: string; error?: string };
       if (!tokenJson.access_token) {
-        throw new Error(`GitHub token exchange returned no access token (${tokenJson.error ?? "unknown"})`);
+        throw new Error(
+          `GitHub token exchange returned no access token (${tokenJson.error ?? "unknown"})`,
+        );
       }
 
       const userRes = await fetchImpl("https://api.github.com/user", {

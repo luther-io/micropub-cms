@@ -200,19 +200,27 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
             },
             "400": {
               description: "Invalid query parameter or unknown destination",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
             "401": {
               description: "Missing, invalid, or revoked Bearer token",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
             "403": {
               description: "Insufficient token scope or site restriction",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
             "404": {
               description: "Post not found (when querying q=source&url=...)",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
           },
         },
@@ -340,19 +348,27 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
             },
             "400": {
               description: "Unsupported post type or invalid request payload",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
             "401": {
               description: "Missing, invalid, or revoked Bearer token",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
             "403": {
               description: "Insufficient token scope or site restriction",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
             "404": {
               description: "Target post not found",
-              content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
             },
           },
         },
