@@ -1,14 +1,8 @@
 import { randomHex } from "../crypto";
 import type { PostRepository } from "./post-repo";
-import type { PhotoItem, PostType } from "./types";
+import { POST_TYPE_PATH_PREFIXES, type PhotoItem, type PostType } from "./types";
 
-export const TYPE_PATH_PREFIXES: Record<PostType, string> = {
-  article: "/articles",
-  note: "/notes",
-  photo: "/photos",
-  bookmark: "/bookmarks",
-  reply: "/replies",
-};
+export const TYPE_PATH_PREFIXES = POST_TYPE_PATH_PREFIXES;
 
 export function buildCanonicalUrl(siteUrl: string, type: PostType, slug: string): string {
   const base = siteUrl.replace(/\/+$/, "");

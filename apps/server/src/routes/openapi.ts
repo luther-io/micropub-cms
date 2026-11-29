@@ -1,6 +1,5 @@
 import { Hono } from "hono";
-import type { Bindings } from "../env";
-import { parseConfig } from "../env";
+import { getAppConfig, type AppEnv } from "../context";
 
 export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown> {
   return {
@@ -451,10 +450,10 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
   };
 }
 
-export const openapiRoute = new Hono<{ Bindings: Bindings }>();
+export const openapiRoute = new Hono<AppEnv>();
 
 openapiRoute.get("/openapi.json", (c) => {
-  const config = parseConfig(c.env);
+  const config = getAppConfig(c);
   c.header("Access-Control-Allow-Origin", "*");
   return c.json(buildOpenApiSpec(config.serverBaseUrl));
 });

@@ -1,9 +1,5 @@
 import { Hono, type Context } from "hono";
-import { randomHex, timingSafeEqual } from "../crypto";
-import type { Bindings } from "../env";
-import { parseConfig } from "../env";
 import type { GitHubOAuthClient } from "../auth/github";
-import { D1SessionRepository } from "../auth/session-repo";
 import {
   adminCsrfForbiddenResponse,
   clearSessionCookie,
@@ -20,17 +16,12 @@ import {
   setOAuthStateCookie,
   setSessionCookie,
   verifyAdminCsrfToken,
-  type SessionVariables,
+  wantsJsonResponse,
 } from "../auth/session";
-import {
-  D1TokenRepository,
-  normalizeScopes,
-  SUPPORTED_TOKEN_SCOPES,
-  TOKEN_SCOPES,
-} from "../auth/token-repo";
-import { D1UserRepository } from "../auth/user-repo";
-import { D1SiteRepository } from "../sites/site-repo";
-import { escapeHtml, renderHtmlPage } from "../ui/html";
+import { normalizeScopes, SUPPORTED_TOKEN_SCOPES, TOKEN_SCOPES } from "../auth/token-repo";
+import { getAppConfig, getAppRepos, type AppEnv } from "../context";
+import { randomHex, timingSafeEqual } from "../crypto";
+import { escapeHtml, renderErrorPage, renderHtmlPage, renderLoginPage, resolveNotice } from "../ui";
 
 export interface AdminRouteDeps {
   githubClient: GitHubOAuthClient;
@@ -49,11 +40,44 @@ function renderAdminNav(csrfToken: string): string {
         </nav>`;
 }
 
-export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
-  Bindings: Bindings;
-  Variables: SessionVariables;
-}> {
-  const app = new Hono<{ Bindings: Bindings; Variables: SessionVariables }>();
+async function adminMutationError(
+  c: Context<AppEnv>,
+  options: {
+    status: 400 | 404;
+    isJsonBody?: boolean;
+    error: string;
+    message?: string;
+    heading: string;
+    backHref: string;
+    backLabel: string;
+  },
+): Promise<Response> {
+  if (wantsJsonResponse(c, options.isJsonBody ?? false)) {
+    return c.json(
+      options.message
+        ? { error: options.error, error_description: options.message }
+        : { error: options.error },
+      options.status,
+    );
+  }
+  const config = getAppConfig(c);
+  const user = c.get("sessionUser");
+  const csrfToken = await createAdminCsrfToken(user.id, config);
+  return c.html(
+    renderErrorPage({
+      heading: options.heading,
+      message: options.message ?? "The requested item could not be found.",
+      backHref: options.backHref,
+      backLabel: options.backLabel,
+      showNav: true,
+      csrfToken,
+    }),
+    options.status,
+  );
+}
+
+export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
 
   app.use("/admin", noStoreHeaders);
   app.use("/admin/*", noStoreHeaders);
@@ -62,7 +86,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
   app.use("/auth/github/*", noStoreHeaders);
 
   app.get("/login", async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const returnTo = sanitizeReturnTo(c.req.query("return_to"));
     const existingUser = await getSessionUser(c, config);
     if (existingUser) {
@@ -70,18 +94,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     }
 
     const authorizeHref = `/auth/github?return_to=${encodeURIComponent(returnTo)}`;
-    return c.html(
-      renderHtmlPage(
-        "Sign in — Micropub CMS",
-        `<h1>Sign in</h1>
-        <p>Sign in with your GitHub account to manage sites, access tokens, and IndieAuth approvals.</p>
-        <p><a href="${escapeHtml(authorizeHref)}">Sign in with GitHub</a></p>`,
-      ),
-    );
+    const notice = resolveNotice(c.req.query("notice"));
+    return c.html(renderLoginPage({ authorizeHref, notice }));
   });
 
   app.get("/auth/github", async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const returnTo = sanitizeReturnTo(c.req.query("return_to"));
     const state = randomHex(16);
     await setOAuthStateCookie(c, state, returnTo, config);
@@ -96,17 +114,19 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
   });
 
   app.get("/auth/github/callback", async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const code = c.req.query("code");
     const state = c.req.query("state");
     const storedState = await readAndClearOAuthStateCookie(c, config);
 
     if (!code || !state || !storedState || !timingSafeEqual(state, storedState.state)) {
       return c.html(
-        renderHtmlPage(
-          "Login failed",
-          "<h1>Login failed</h1><p>Invalid or expired OAuth state.</p>",
-        ),
+        renderErrorPage({
+          heading: "Sign-in failed",
+          message: "Your sign-in session expired or was invalid. Please try again.",
+          backHref: "/login",
+          backLabel: "Back to Sign In",
+        }),
         400,
       );
     }
@@ -121,11 +141,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
         redirectUri,
       });
     } catch (error) {
+      console.error("GitHub OAuth exchange error:", error);
       return c.html(
-        renderHtmlPage(
-          "Login failed",
-          `<h1>GitHub sign-in failed</h1><p>${escapeHtml(error instanceof Error ? error.message : "OAuth error")}</p>`,
-        ),
+        renderErrorPage({
+          heading: "GitHub sign-in failed",
+          message: "Could not complete sign-in with GitHub. Please try again.",
+          backHref: "/login",
+          backLabel: "Back to Sign In",
+        }),
         401,
       );
     }
@@ -133,15 +156,17 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     const loginLower = profile.login.toLowerCase();
     if (!config.allowedGitHubUsers.includes(loginLower)) {
       return c.html(
-        renderHtmlPage(
-          "Access denied",
-          "<h1>Access denied</h1><p>This GitHub account is not authorized for this instance.</p>",
-        ),
+        renderErrorPage({
+          heading: "Access denied",
+          message: "This GitHub account is not authorized for this instance.",
+          backHref: "/login",
+          backLabel: "Back to Sign In",
+        }),
         403,
       );
     }
 
-    const userRepo = new D1UserRepository(c.env.DB);
+    const userRepo = getAppRepos(c).users;
     let user = await userRepo.findByIdentity("github", profile.id);
 
     if (!user) {
@@ -155,10 +180,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       });
       if (!user) {
         return c.html(
-          renderHtmlPage(
-            "Access denied",
-            "<h1>Access denied</h1><p>Public signups are disabled on this instance.</p>",
-          ),
+          renderErrorPage({
+            heading: "Access denied",
+            message: "Public signups are disabled on this instance.",
+            backHref: "/login",
+            backLabel: "Back to Sign In",
+          }),
           403,
         );
       }
@@ -169,7 +196,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
   });
 
   app.post("/admin/logout", async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const user = await getSessionUser(c, config);
     if (user) {
       const csrfToken = await extractAdminCsrfToken(c);
@@ -178,22 +205,22 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       }
     }
     await revokeCurrentSession(c, config);
-    return c.redirect("/login", 302);
+    return c.redirect("/login?notice=logged_out", 302);
   });
 
   app.post("/admin/logout-all", requireAdminSession, requireAdminCsrf, async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    await new D1SessionRepository(c.env.DB).revokeAllForUser(user.id);
+    await getAppRepos(c).sessions.revokeAllForUser(user.id);
     clearSessionCookie(c, config);
     if (prefersJson(c)) {
       return c.json({ revoked: true }, 200);
     }
-    return c.redirect("/login", 302);
+    return c.redirect("/login?notice=sessions_revoked", 302);
   });
 
   app.get("/admin", requireAdminSession, async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const user = c.get("sessionUser");
     const csrfToken = await createAdminCsrfToken(user.id, config);
     return c.html(
@@ -212,9 +239,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
   });
 
   app.get("/admin/sites", requireAdminSession, async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const siteRepo = getAppRepos(c).sites;
     const sites = await siteRepo.listByUser(user.id);
 
     if (prefersJson(c)) {
@@ -296,7 +323,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
 
   app.post("/admin/sites", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const siteRepo = getAppRepos(c).sites;
     const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
     const body = isJsonBody
       ? ((await c.req.json()) as Record<string, unknown>)
@@ -323,25 +350,27 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
           body.is_default === true || body.is_default === "true" || body.isDefault === true,
       });
 
-      if (isJsonBody || prefersJson(c)) {
+      if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site }, 201);
       }
-      return c.redirect("/admin/sites", 303);
+      return c.redirect("/admin/sites?notice=site_created", 303);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid site data";
-      if (isJsonBody || prefersJson(c)) {
-        return c.json({ error: "invalid_request", error_description: message }, 400);
-      }
-      return c.html(
-        renderHtmlPage("Site error", `<h1>Invalid site</h1><p>${escapeHtml(message)}</p>`),
-        400,
-      );
+      return adminMutationError(c, {
+        status: 400,
+        isJsonBody,
+        error: "invalid_request",
+        message,
+        heading: "Invalid site details",
+        backHref: "/admin/sites",
+        backLabel: "Back to Sites",
+      });
     }
   });
 
   app.post("/admin/sites/:id", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const siteRepo = getAppRepos(c).sites;
     const siteId = c.req.param("id");
     const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
     const body = isJsonBody
@@ -381,54 +410,78 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       });
 
       if (!updated) {
-        return c.json({ error: "not_found" }, 404);
+        return adminMutationError(c, {
+          status: 404,
+          isJsonBody,
+          error: "not_found",
+          heading: "Site not found",
+          backHref: "/admin/sites",
+          backLabel: "Back to Sites",
+        });
       }
-      if (isJsonBody || prefersJson(c)) {
+      if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site: updated }, 200);
       }
-      return c.redirect("/admin/sites", 303);
+      return c.redirect("/admin/sites?notice=site_updated", 303);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid site data";
-      return c.json({ error: "invalid_request", error_description: message }, 400);
+      return adminMutationError(c, {
+        status: 400,
+        isJsonBody,
+        error: "invalid_request",
+        message,
+        heading: "Invalid site details",
+        backHref: "/admin/sites",
+        backLabel: "Back to Sites",
+      });
     }
   });
 
   app.post("/admin/sites/:id/default", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const siteRepo = getAppRepos(c).sites;
     const updated = await siteRepo.setDefault(c.req.param("id"), user.id);
     if (!updated) {
-      return c.json({ error: "not_found" }, 404);
+      return adminMutationError(c, {
+        status: 404,
+        error: "not_found",
+        heading: "Site not found",
+        backHref: "/admin/sites",
+        backLabel: "Back to Sites",
+      });
     }
     if (prefersJson(c)) {
       return c.json({ site: updated }, 200);
     }
-    return c.redirect("/admin/sites", 303);
+    return c.redirect("/admin/sites?notice=site_default_updated", 303);
   });
 
-  const handleDeleteSite = async (
-    c: Context<{ Bindings: Bindings; Variables: SessionVariables }>,
-  ) => {
+  const handleDeleteSite = async (c: Context<AppEnv>) => {
     const user = c.get("sessionUser");
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const siteRepo = getAppRepos(c).sites;
     const deleted = await siteRepo.delete(c.req.param("id") ?? "", user.id);
     if (!deleted) {
-      return c.json({ error: "not_found" }, 404);
+      return adminMutationError(c, {
+        status: 404,
+        error: "not_found",
+        heading: "Site not found",
+        backHref: "/admin/sites",
+        backLabel: "Back to Sites",
+      });
     }
     if (prefersJson(c) || c.req.method === "DELETE") {
       return c.json({ deleted: true }, 200);
     }
-    return c.redirect("/admin/sites", 303);
+    return c.redirect("/admin/sites?notice=site_deleted", 303);
   };
 
   app.post("/admin/sites/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteSite);
   app.delete("/admin/sites/:id", requireAdminSession, requireAdminCsrf, handleDeleteSite);
 
   app.get("/admin/tokens", requireAdminSession, async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const tokenRepo = new D1TokenRepository(c.env.DB);
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const { tokens: tokenRepo, sites: siteRepo } = getAppRepos(c);
     const [tokens, sites] = await Promise.all([
       tokenRepo.listByUser(user.id),
       siteRepo.listByUser(user.id),
@@ -570,8 +623,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
 
   app.post("/admin/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
-    const tokenRepo = new D1TokenRepository(c.env.DB);
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const { tokens: tokenRepo, sites: siteRepo } = getAppRepos(c);
     const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
     const body = isJsonBody
       ? ((await c.req.json()) as Record<string, unknown>)
@@ -587,13 +639,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     const scopes = normalizeScopes(rawScopes);
     const unsupportedScopes = scopes.filter((scope) => !SUPPORTED_TOKEN_SCOPES.has(scope));
     if (unsupportedScopes.length > 0) {
-      return c.json(
-        {
-          error: "invalid_request",
-          error_description: `Unsupported scope(s): ${unsupportedScopes.join(", ")}`,
-        },
-        400,
-      );
+      return adminMutationError(c, {
+        status: 400,
+        isJsonBody,
+        error: "invalid_request",
+        message: `Unsupported scope(s): ${unsupportedScopes.join(", ")}`,
+        heading: "Invalid access token request",
+        backHref: "/admin/tokens",
+        backLabel: "Back to Access Tokens",
+      });
     }
 
     const rawSiteValue = firstValue(body.site_id) ?? firstValue(body.siteId);
@@ -603,7 +657,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     if (siteId) {
       const site = await siteRepo.findByIdForUser(siteId, user.id);
       if (!site) {
-        return c.json({ error: "invalid_request", error_description: "Unknown site_id" }, 400);
+        return adminMutationError(c, {
+          status: 400,
+          isJsonBody,
+          error: "invalid_request",
+          message: "Unknown site_id",
+          heading: "Invalid access token request",
+          backHref: "/admin/tokens",
+          backLabel: "Back to Access Tokens",
+        });
       }
     }
 
@@ -615,7 +677,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
         scopes,
       });
 
-      if (isJsonBody || prefersJson(c)) {
+      if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ token: plaintext, record }, 201);
       }
 
@@ -701,36 +763,54 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid token request";
-      return c.json({ error: "invalid_request", error_description: message }, 400);
+      return adminMutationError(c, {
+        status: 400,
+        isJsonBody,
+        error: "invalid_request",
+        message,
+        heading: "Invalid access token request",
+        backHref: "/admin/tokens",
+        backLabel: "Back to Access Tokens",
+      });
     }
   });
 
   app.post("/admin/tokens/:id/revoke", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
-    const tokenRepo = new D1TokenRepository(c.env.DB);
+    const tokenRepo = getAppRepos(c).tokens;
     const revoked = await tokenRepo.revoke(c.req.param("id"), user.id);
     if (!revoked) {
-      return c.json({ error: "not_found" }, 404);
+      return adminMutationError(c, {
+        status: 404,
+        error: "not_found",
+        heading: "Access token not found",
+        backHref: "/admin/tokens",
+        backLabel: "Back to Access Tokens",
+      });
     }
     if (prefersJson(c)) {
       return c.json({ revoked: true }, 200);
     }
-    return c.redirect("/admin/tokens", 303);
+    return c.redirect("/admin/tokens?notice=token_revoked", 303);
   });
 
-  const handleDeleteToken = async (
-    c: Context<{ Bindings: Bindings; Variables: SessionVariables }>,
-  ) => {
+  const handleDeleteToken = async (c: Context<AppEnv>) => {
     const user = c.get("sessionUser");
-    const tokenRepo = new D1TokenRepository(c.env.DB);
+    const tokenRepo = getAppRepos(c).tokens;
     const deleted = await tokenRepo.delete(c.req.param("id") ?? "", user.id);
     if (!deleted) {
-      return c.json({ error: "not_found" }, 404);
+      return adminMutationError(c, {
+        status: 404,
+        error: "not_found",
+        heading: "Access token not found",
+        backHref: "/admin/tokens",
+        backLabel: "Back to Access Tokens",
+      });
     }
     if (prefersJson(c) || c.req.method === "DELETE") {
       return c.json({ deleted: true }, 200);
     }
-    return c.redirect("/admin/tokens", 303);
+    return c.redirect("/admin/tokens?notice=token_deleted", 303);
   };
 
   app.post("/admin/tokens/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteToken);

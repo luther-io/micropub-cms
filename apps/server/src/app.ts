@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import type { Bindings } from "./env";
 import { requireBearerToken } from "./auth/bearer";
 import { createGitHubOAuthClient, type GitHubOAuthClient } from "./auth/github";
 import { createIndieAuthRoutes } from "./auth/indieauth";
+import { createD1Repositories, type AppEnv, type AppRepositories } from "./context";
+import { parseConfig, type Bindings } from "./env";
 import { createAdminRoutes } from "./routes/admin";
 import { healthRoute } from "./routes/health";
 import { createMicropubRoutes } from "./routes/micropub";
@@ -10,11 +11,20 @@ import { openapiRoute } from "./routes/openapi";
 
 export interface AppDeps {
   githubClient?: GitHubOAuthClient;
+  createRepos?: (db: D1Database) => Partial<AppRepositories>;
 }
 
 export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
-  const app = new Hono<{ Bindings: Bindings }>();
+  const app = new Hono<AppEnv>();
   const githubClient = deps.githubClient ?? createGitHubOAuthClient();
+
+  app.use("*", async (c, next) => {
+    c.set("repos", createD1Repositories(c.env.DB, deps.createRepos?.(c.env.DB)));
+    if (c.req.path !== "/health") {
+      c.set("config", parseConfig(c.env));
+    }
+    await next();
+  });
 
   app.route("/", healthRoute);
   app.route("/", openapiRoute);
@@ -30,5 +40,5 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
     c.json({ error: "not_implemented" }, 501),
   );
 
-  return app;
+  return app as unknown as Hono<{ Bindings: Bindings }>;
 }

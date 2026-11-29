@@ -1,20 +1,12 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { sha256Base64Url, signPayload, timingSafeEqual, verifyPayload } from "../crypto";
-import type { Bindings } from "../env";
-import { parseConfig } from "../env";
-import { D1SiteRepository, type SiteRecord } from "../sites/site-repo";
-import { escapeHtml, renderHtmlPage } from "../ui/html";
-import { D1AuthCodeRepository } from "./auth-code-repo";
-import { requireBearerToken, type AuthTokenVariables } from "./bearer";
-import {
-  getSessionUser,
-  noStoreHeaders,
-  requireAdminSession,
-  type SessionVariables,
-} from "./session";
-import { D1TokenRepository, normalizeScopes } from "./token-repo";
-
-const SUPPORTED_SCOPES = ["create", "update", "delete", "media", "read", "draft"];
+import { isHttpUrl } from "../http-url";
+import type { SiteRecord } from "../sites/site-repo";
+import { escapeHtml, renderErrorPage, renderHomePage, renderHtmlPage } from "../ui";
+import { requireBearerToken } from "./bearer";
+import { getSessionUser, noStoreHeaders, requireAdminSession, wantsJsonResponse } from "./session";
+import { DEFAULT_INDIEAUTH_SCOPE, normalizeScopes, TOKEN_SCOPE_VALUES } from "./token-repo";
 
 interface ConsentCsrfPayload {
   purpose: "indieauth_consent";
@@ -22,16 +14,6 @@ interface ConsentCsrfPayload {
   clientId: string;
   redirectUri: string;
   exp: number;
-}
-
-function isValidHttpUrl(raw: string | undefined): raw is string {
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function hasMatchingOrigin(clientId: string, redirectUri: string): boolean {
@@ -42,94 +24,91 @@ function hasMatchingOrigin(clientId: string, redirectUri: string): boolean {
   }
 }
 
-export function createIndieAuthRoutes(): Hono<{
-  Bindings: Bindings;
-  Variables: SessionVariables & AuthTokenVariables;
-}> {
-  const app = new Hono<{
-    Bindings: Bindings;
-    Variables: SessionVariables & AuthTokenVariables;
-  }>();
+function indieAuthErrorResponse(
+  c: Context,
+  status: 400 | 403,
+  error: string,
+  description: string,
+  heading = "Authorization failed",
+): Response | Promise<Response> {
+  if (wantsJsonResponse(c)) {
+    return c.json({ error, error_description: description }, status);
+  }
+  return c.html(
+    renderErrorPage({
+      heading,
+      message: description,
+      backHref: "/admin",
+      backLabel: "Return to Admin",
+    }),
+    status,
+  );
+}
+
+export function createIndieAuthRoutes(): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
 
   app.use("/auth", noStoreHeaders);
   app.use("/token", noStoreHeaders);
 
   app.get("/.well-known/oauth-authorization-server", (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     return c.json({
       issuer: config.serverBaseUrl,
       authorization_endpoint: `${config.serverBaseUrl}/auth`,
       token_endpoint: `${config.serverBaseUrl}/token`,
       revocation_endpoint: `${config.serverBaseUrl}/token`,
       code_challenge_methods_supported: ["S256"],
-      scopes_supported: SUPPORTED_SCOPES,
+      scopes_supported: TOKEN_SCOPE_VALUES,
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code"],
     });
   });
 
   app.get("/", (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const metadataUrl = `${config.serverBaseUrl}/.well-known/oauth-authorization-server`;
     const authUrl = `${config.serverBaseUrl}/auth`;
     const tokenUrl = `${config.serverBaseUrl}/token`;
     const micropubUrl = `${config.serverBaseUrl}/micropub`;
 
-    c.header(
-      "Link",
-      [
-        `<${metadataUrl}>; rel="indieauth-metadata"`,
-        `<${authUrl}>; rel="authorization_endpoint"`,
-        `<${tokenUrl}>; rel="token_endpoint"`,
-        `<${micropubUrl}>; rel="micropub"`,
-      ].join(", "),
-    );
+    const headLinks = [
+      { rel: "indieauth-metadata", href: metadataUrl },
+      { rel: "authorization_endpoint", href: authUrl },
+      { rel: "token_endpoint", href: tokenUrl },
+      { rel: "micropub", href: micropubUrl },
+    ] as const;
 
-    return c.html(
-      `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>Micropub CMS</title>
-  <link rel="indieauth-metadata" href="${escapeHtml(metadataUrl)}" />
-  <link rel="authorization_endpoint" href="${escapeHtml(authUrl)}" />
-  <link rel="token_endpoint" href="${escapeHtml(tokenUrl)}" />
-  <link rel="micropub" href="${escapeHtml(micropubUrl)}" />
-</head>
-<body>
-  <h1>Micropub CMS</h1>
-  <p>This server supports IndieAuth 1.1 and W3C Micropub. <a href="/admin">Admin</a></p>
-</body>
-</html>`,
-    );
+    c.header("Link", headLinks.map((link) => `<${link.href}>; rel="${link.rel}"`).join(", "));
+
+    return c.html(renderHomePage({ serverBaseUrl: config.serverBaseUrl, headLinks }));
   });
 
   app.get("/auth", async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
     const responseType = c.req.query("response_type");
     const clientId = c.req.query("client_id");
     const redirectUri = c.req.query("redirect_uri");
     const state = c.req.query("state");
     const codeChallenge = c.req.query("code_challenge");
     const codeChallengeMethod = c.req.query("code_challenge_method");
-    const scope = c.req.query("scope")?.trim() || "create";
+    const scope = c.req.query("scope")?.trim() || DEFAULT_INDIEAUTH_SCOPE;
 
     if (
       responseType !== "code" ||
-      !isValidHttpUrl(clientId) ||
-      !isValidHttpUrl(redirectUri) ||
+      !isHttpUrl(clientId) ||
+      !isHttpUrl(redirectUri) ||
       !hasMatchingOrigin(clientId, redirectUri) ||
       !state ||
       !codeChallenge ||
       codeChallengeMethod !== "S256"
     ) {
-      return c.json(
-        {
-          error: "invalid_request",
-          error_description:
-            "Expected IndieAuth 1.1 PKCE parameters: response_type=code, client_id, redirect_uri, state, code_challenge, code_challenge_method=S256",
-        },
+      return indieAuthErrorResponse(
+        c,
         400,
+        "invalid_request",
+        "Expected IndieAuth 1.1 PKCE parameters: response_type=code, client_id, redirect_uri, state, code_challenge, code_challenge_method=S256",
+        "Invalid authorization request",
       );
     }
 
@@ -142,7 +121,7 @@ export function createIndieAuthRoutes(): Hono<{
       );
     }
 
-    const siteRepo = new D1SiteRepository(c.env.DB);
+    const siteRepo = getAppRepos(c).sites;
     const sites = await siteRepo.listByUser(user.id);
     const csrfToken = await signPayload<ConsentCsrfPayload>(
       {
@@ -197,7 +176,8 @@ export function createIndieAuthRoutes(): Hono<{
   });
 
   app.post("/auth", requireAdminSession, async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
+    const { sites: siteRepo, authCodes: authCodeRepo } = getAppRepos(c);
     const user = c.get("sessionUser");
     const body = (await c.req.parseBody()) as Record<string, unknown>;
 
@@ -207,20 +187,17 @@ export function createIndieAuthRoutes(): Hono<{
     const state = String(body.state ?? "");
     const codeChallenge = String(body.code_challenge ?? "");
     const codeChallengeMethod = String(body.code_challenge_method ?? "");
-    const scope = String(body.scope ?? "").trim() || "create";
+    const scope = String(body.scope ?? "").trim() || DEFAULT_INDIEAUTH_SCOPE;
     const siteIdRaw = String(body.site_id ?? "").trim();
     const decision = String(body.decision ?? "approve");
 
     if (
-      !isValidHttpUrl(clientId) ||
-      !isValidHttpUrl(redirectUri) ||
+      !isHttpUrl(clientId) ||
+      !isHttpUrl(redirectUri) ||
       !hasMatchingOrigin(clientId, redirectUri) ||
       !state
     ) {
-      return c.json(
-        { error: "invalid_request", error_description: "Invalid client_id or redirect_uri" },
-        400,
-      );
+      return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid client_id or redirect_uri");
     }
 
     const csrf = await verifyPayload<ConsentCsrfPayload>(csrfToken, config.sessionSecret);
@@ -231,9 +208,11 @@ export function createIndieAuthRoutes(): Hono<{
       csrf.clientId !== clientId ||
       csrf.redirectUri !== redirectUri
     ) {
-      return c.json(
-        { error: "invalid_request", error_description: "Invalid consent CSRF token" },
+      return indieAuthErrorResponse(
+        c,
         403,
+        "invalid_request",
+        "Invalid or expired authorization consent CSRF token",
       );
     }
 
@@ -245,18 +224,14 @@ export function createIndieAuthRoutes(): Hono<{
     }
 
     if (!codeChallenge || codeChallengeMethod !== "S256") {
-      return c.json({ error: "invalid_request", error_description: "PKCE S256 is required" }, 400);
+      return indieAuthErrorResponse(c, 400, "invalid_request", "PKCE S256 is required");
     }
 
-    const siteRepo = new D1SiteRepository(c.env.DB);
     let chosenSite: SiteRecord | null = null;
     if (siteIdRaw) {
       const site = await siteRepo.findByIdForUser(siteIdRaw, user.id);
       if (!site) {
-        return c.json(
-          { error: "invalid_request", error_description: "Invalid site selection" },
-          400,
-        );
+        return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid site selection");
       }
       chosenSite = site;
     }
@@ -264,7 +239,6 @@ export function createIndieAuthRoutes(): Hono<{
     const activeSite = chosenSite ?? (await siteRepo.findDefaultForUser(user.id));
     const me = activeSite?.siteUrl ?? config.serverBaseUrl;
 
-    const authCodeRepo = new D1AuthCodeRepository(c.env.DB);
     const { code } = await authCodeRepo.createCode({
       userId: user.id,
       siteId: chosenSite?.id ?? null,
@@ -289,7 +263,7 @@ export function createIndieAuthRoutes(): Hono<{
       : ((await c.req.parseBody()) as Record<string, unknown>);
 
     const action = typeof body.action === "string" ? body.action.trim() : "";
-    const tokenRepo = new D1TokenRepository(c.env.DB);
+    const { tokens: tokenRepo, authCodes: authCodeRepo } = getAppRepos(c);
 
     if (action === "revoke" && typeof body.token === "string") {
       await tokenRepo.revokeByPlaintext(body.token.trim());
@@ -313,7 +287,6 @@ export function createIndieAuthRoutes(): Hono<{
       );
     }
 
-    const authCodeRepo = new D1AuthCodeRepository(c.env.DB);
     const record = await authCodeRepo.consumeCode(code);
     if (!record) {
       return c.json(
@@ -343,7 +316,7 @@ export function createIndieAuthRoutes(): Hono<{
       userId: record.userId,
       siteId: record.siteId,
       name: `IndieAuth (${clientHost})`,
-      scopes: scopes.length > 0 ? scopes : ["create"],
+      scopes: scopes.length > 0 ? scopes : [DEFAULT_INDIEAUTH_SCOPE],
       clientId: record.clientId,
     });
 
@@ -359,9 +332,9 @@ export function createIndieAuthRoutes(): Hono<{
   });
 
   app.get("/token", requireBearerToken([]), async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
+    const siteRepo = getAppRepos(c).sites;
     const authToken = c.get("authToken");
-    const siteRepo = new D1SiteRepository(c.env.DB);
     const site = authToken.siteId
       ? await siteRepo.findByIdForUser(authToken.siteId, authToken.userId)
       : await siteRepo.findDefaultForUser(authToken.userId);
