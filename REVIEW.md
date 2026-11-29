@@ -12,6 +12,24 @@ Read these short documents before flagging design or terminology issues:
 - [docs/adr/0002-hono-jsx-and-token-css-admin-ui.md](./docs/adr/0002-hono-jsx-and-token-css-admin-ui.md) — `hono/jsx` + zero-build CSS design-token UI architecture.
 - [DEVELOPMENT.md](./DEVELOPMENT.md) — Local setup, D1 migrations, and manual testing.
 
+## Severity
+
+- **Important:** Findings that would break behavior, leak data, or lose content — incorrect logic, a query not scoped by `site_id`, a missing scope or CSRF check, plaintext **Access Tokens** in D1 or logs, unescaped user input in HTML, a changed **Canonical URL** on a published **Post**, a hard delete where a soft delete is required, or a D1 migration that is not backward compatible.
+- **Nit:** Everything else — style, naming, refactoring, documentation polish, and accessibility or UI refinements that do not block a task.
+
+Cite `file:line` for every finding. Only report an Important finding when the failing input or request can be stated concretely.
+
+## Nit Cap
+
+Report at most five Nits per review. If there are more, keep the five most useful and drop the rest.
+
+## Do Not Report
+
+- Anything CI already enforces: formatting (`oxfmt`), lint (`oxlint`), type errors, failing tests, the Worker bundle dry run, and the `ISC-20` personal-domain grep.
+- `pnpm-lock.yaml`, `node_modules/`, and `.pnpm-store/`.
+- Pre-existing issues in code the pull request does not change.
+- Test-only code that intentionally violates production rules (e.g. plaintext `mp_*` tokens in fixtures under `apps/server/test/`).
+
 ## High-Signal Review Checks
 
 ### 1. Security & Multi-Site Isolation
