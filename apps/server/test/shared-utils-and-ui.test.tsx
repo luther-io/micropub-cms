@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { GitHubOAuthClient } from "../src/auth/github";
+import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
 import {
   isHttpUrl,
@@ -258,6 +259,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(rendered).toContain('class="main-wide"');
     expect(rendered).toContain('class="nav-tabs"');
     expect(rendered).toContain('aria-current="page"');
+    expect(rendered).toContain('action="/admin/logout"');
     expect(rendered).toContain('for="mint-scope-create"');
     expect(rendered).toContain('id="mint-scope-create"');
     expect(rendered).toContain('command="show-modal"');
@@ -266,5 +268,252 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(rendered).not.toContain('role="dialog"');
     expect(rendered).not.toContain("aria-modal");
     expect(rendered).toContain('aria-live="polite"');
+  });
+});
+
+describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent views", () => {
+  beforeEach(async () => {
+    await resetDb(testEnv.DB);
+  });
+
+  it("renders #17 /admin overview with site/token counts, default site, copyable discovery tags, and /admin/logout", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Main Site", site_url: "https://site.example.com" }),
+      }),
+      testEnv,
+    );
+
+    const overviewHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin", {
+          headers: { Cookie: cookieHeader },
+        }),
+        testEnv,
+      )
+    ).text();
+
+    expect(overviewHtml).toContain("Signed in as owner");
+    expect(overviewHtml).toContain("Configured Sites");
+    expect(overviewHtml).toContain("Main Site");
+    expect(overviewHtml).toContain("http://localhost:8787/micropub");
+    expect(overviewHtml).toContain("http://localhost:8787/.well-known/oauth-authorization-server");
+    expect(overviewHtml).toContain('id="overview-discovery-tags"');
+    expect(overviewHtml).toContain('action="/admin/logout"');
+  });
+
+  it("renders #18 /admin/sites with <details> edit drawers, Deploy Hook URL labels, inline 400 validation errors, and notices", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const invalidCreate = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Draft Preserved Name",
+          site_url: "ftp://invalid.example.com",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(invalidCreate.status).toBe(400);
+    const invalidHtml = await invalidCreate.text();
+    expect(invalidHtml).toContain("Draft Preserved Name");
+    expect(invalidHtml).toContain("ftp://invalid.example.com");
+    expect(invalidHtml).toContain("Deploy Hook URL (optional)");
+
+    await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Docs Site", site_url: "https://docs.example.com" }),
+      }),
+      testEnv,
+    );
+
+    const sitesHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/sites?notice=site_created", {
+          headers: { Cookie: cookieHeader },
+        }),
+        testEnv,
+      )
+    ).text();
+    expect(sitesHtml).toContain("Site created.");
+    expect(sitesHtml).toContain('<details class="edit-drawer"');
+    expect(sitesHtml).toContain('data-warn-unsaved="true"');
+  });
+
+  it("renders #19 /admin/tokens with presets, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const badMintRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Preserved Token Name",
+          scopes: "bogus",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(badMintRes.status).toBe(400);
+    const badMintHtml = await badMintRes.text();
+    expect(badMintHtml).toContain("Preserved Token Name");
+    expect(badMintHtml).toContain("Unsupported scope(s)");
+    expect(badMintHtml).toContain('data-scope-preset="create update delete media read draft"');
+
+    const mintedRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "CLI Consumer",
+          scopes: "read",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(mintedRes.status).toBe(201);
+    const mintedHtml = await mintedRes.text();
+    expect(mintedHtml).toContain("Access Token Minted");
+    expect(mintedHtml).toContain("CLI Consumer");
+    expect(mintedHtml).not.toContain("offsetWidth");
+
+    const activeFilterHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/tokens?status=active", {
+          headers: { Cookie: cookieHeader },
+        }),
+        testEnv,
+      )
+    ).text();
+    expect(activeFilterHtml).toContain('href="/admin/tokens?status=active"');
+    expect(activeFilterHtml).toContain("Revoke CLI Consumer?");
+    expect(activeFilterHtml).toContain("Delete CLI Consumer?");
+  });
+
+  it("renders #20 /auth consent with 0-site notice, editable scope checkboxes, and multi-checkbox approval", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const challenge = await sha256Base64Url("consent-pkce-verifier-string-123456");
+    const authRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth?${new URLSearchParams({
+          response_type: "code",
+          client_id: "https://quill.example.test/",
+          redirect_uri: "https://quill.example.test/auth/callback",
+          state: "s1",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          scope: "create media",
+        }).toString()}`,
+        { headers: { Cookie: cookieHeader } },
+      ),
+      testEnv,
+    );
+    expect(authRes.status).toBe(200);
+    const html = await authRes.text();
+    expect(html).toContain("quill.example.test");
+    expect(html).toContain("Configure a site");
+    expect(html).toContain('id="consent-scope-create"');
+    expect(html).toContain("Authorize Application");
+
+    const csrfToken = html.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
+    const params = new URLSearchParams({
+      csrf_token: csrfToken,
+      scope_submitted: "1",
+      client_id: "https://quill.example.test/",
+      redirect_uri: "https://quill.example.test/auth/callback",
+      state: "s1",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      decision: "approve",
+    });
+    params.append("scope", "create");
+    params.append("scope", "media");
+
+    const approveRes = await app.fetch(
+      new Request("http://localhost:8787/auth", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: params.toString(),
+      }),
+      testEnv,
+    );
+    expect(approveRes.status).toBe(302);
+    expect(approveRes.headers.get("location")).toContain("code=");
+
+    const emptyParams = new URLSearchParams({
+      csrf_token: csrfToken,
+      scope_submitted: "1",
+      client_id: "https://quill.example.test/",
+      redirect_uri: "https://quill.example.test/auth/callback",
+      state: "s1",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      decision: "approve",
+    });
+    const emptyScopeRes = await app.fetch(
+      new Request("http://localhost:8787/auth", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: emptyParams.toString(),
+      }),
+      testEnv,
+    );
+    expect(emptyScopeRes.status).toBe(400);
   });
 });

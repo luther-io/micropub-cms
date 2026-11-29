@@ -261,8 +261,10 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     expect(pageHtml).toContain('<fieldset class="scope-group"');
     expect(pageHtml).toContain("<legend>Scopes</legend>");
     for (const scope of ["create", "update", "delete", "media", "read", "draft"]) {
-      expect(pageHtml).toContain(
-        `<input type="checkbox" id="scope-${scope}" name="scopes" value="${scope}" checked />`,
+      expect(pageHtml).toMatch(
+        new RegExp(
+          `<input(?=[^>]*type="checkbox")(?=[^>]*id="scope-${scope}")(?=[^>]*name="scopes")(?=[^>]*value="${scope}")(?=[^>]*checked(?:="")?)[^>]*>`,
+        ),
       );
     }
 
@@ -411,8 +413,10 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
         testEnv,
       )
     ).text();
-    expect(afterHtml).toContain(
-      `Last seen: <time data-relative datetime="${trackedAfterUse!.lastUsedAt}"`,
+    expect(afterHtml).toMatch(
+      new RegExp(
+        `Last seen: <time data-relative(?:="")? datetime="${trackedAfterUse!.lastUsedAt}"`,
+      ),
     );
 
     // Revoke token 1: stays visible with Delete form (no Revoke form), then Delete removes it from D1

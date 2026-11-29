@@ -1,5 +1,6 @@
 import type { Child } from "hono/jsx";
 import { raw } from "hono/html";
+import { TOKEN_SCOPES, type TokenScopeDefinition } from "../auth/token-repo";
 import type { NoticeBanner } from "./notices";
 import { UI_STYLESHEET } from "./styles";
 
@@ -28,8 +29,10 @@ export interface PageShellProps {
   children?: Child;
 }
 
+const STATUS_ROLE = "status" as const;
+
 const FOUC_THEME_SCRIPT =
-  'try{var s=localStorage.getItem("color-scheme");if(s==="dark"||s==="light"){var m=document.querySelector(\'meta[name="color-scheme"]\');if(m)m.content=s;var tc=document.querySelector(\'meta[name="theme-color"]\');if(tc)tc.content=s==="dark"?"#09090b":"#fafafa";}}catch{}';
+  'try{var s=localStorage.getItem("color-scheme");if(s==="dark"||s==="light"){var m=document.querySelector(\'meta[name="color-scheme"]\');if(m)m.content=s;var tc=document.querySelector(\'meta[name="theme-color"]\');if(tc)tc.content=s==="dark"?"#090a0f":"#f4f6fb";}}catch{}';
 
 const UI_RUNTIME_SCRIPT = [
   "(function(){",
@@ -37,7 +40,44 @@ const UI_RUNTIME_SCRIPT = [
   "    var meta=document.querySelector('meta[name=\"color-scheme\"]');",
   "    if(meta){meta.content=scheme;}",
   "    var tc=document.querySelector('meta[name=\"theme-color\"]');",
-  '    if(tc){tc.content=scheme==="dark"?"#09090b":"#fafafa";}',
+  '    if(tc){tc.content=scheme==="dark"?"#090a0f":"#f4f6fb";}',
+  "  }",
+  "  var copyTimers=new WeakMap();",
+  '  var lastCopyMsg="";',
+  "  function reportCopy(btn,ok){",
+  '    var tip=btn.parentElement?btn.parentElement.querySelector(".tip"):null;',
+  "    if(!tip){return;}",
+  "    clearTimeout(copyTimers.get(btn));",
+  '    btn.removeAttribute("data-copied");',
+  '    btn.removeAttribute("data-failed");',
+  '    var msg=ok?"Copied":"Copy failed";',
+  '    if(msg===lastCopyMsg){msg+="\\u00A0";}',
+  "    lastCopyMsg=msg;",
+  '    tip.textContent="";',
+  '    btn.setAttribute(ok?"data-copied":"data-failed","");',
+  "    requestAnimationFrame(function(){tip.textContent=msg;});",
+  "    copyTimers.set(btn,setTimeout(function(){",
+  '      btn.removeAttribute("data-copied");',
+  '      btn.removeAttribute("data-failed");',
+  '      tip.textContent="";',
+  "    },2000));",
+  "  }",
+  "  async function copyTargetText(btn,target){",
+  '    var text=target.matches("input, textarea")?target.value:(target.textContent||"").trim();',
+  "    if(!text){return;}",
+  "    try{",
+  "      await navigator.clipboard.writeText(text);",
+  "      reportCopy(btn,true);",
+  "    }catch{",
+  "      reportCopy(btn,false);",
+  "    }",
+  "  }",
+  '  if("CommandEvent" in window){',
+  '    document.addEventListener("command",function(event){',
+  '      if(event.command==="--copy"&&event.source&&event.target){',
+  "        copyTargetText(event.source,event.target);",
+  "      }",
+  "    },true);",
   "  }",
   '  document.addEventListener("click",function(event){',
   "    var target=event.target;",
@@ -50,7 +90,30 @@ const UI_RUNTIME_SCRIPT = [
   '      try{localStorage.setItem("color-scheme",next);}catch{}',
   "      return;",
   "    }",
-  '    var openBtn=target.closest("[commandfor]");',
+  '    var presetBtn=target.closest("[data-scope-preset]");',
+  "    if(presetBtn){",
+  '      var rawScopes=(presetBtn.getAttribute("data-scope-preset")||"").split(/\\s+/).filter(Boolean);',
+  "      var desired=new Set(rawScopes);",
+  '      var form=presetBtn.closest("form");',
+  "      if(form){",
+  '        form.querySelectorAll(\'input[type="checkbox"][name="scopes"],input[type="checkbox"][name="scope"]\').forEach(function(box){',
+  "          box.checked=desired.has(box.value);",
+  "        });",
+  '        var scopeGroup=form.querySelector("fieldset.scope-group");',
+  '        var scopeErr=scopeGroup?scopeGroup.querySelector(".field-error"):null;',
+  '        if(scopeErr){scopeErr.textContent="";}',
+  '        if(scopeGroup){scopeGroup.removeAttribute("aria-invalid");}',
+  "      }",
+  "      return;",
+  "    }",
+  "    var copyBtn=target.closest('button[command=\"--copy\"]');",
+  '    if(copyBtn&&!("CommandEvent" in window)){',
+  '      var copyId=copyBtn.getAttribute("commandfor");',
+  "      var copyEl=copyId?document.getElementById(copyId):null;",
+  "      if(copyEl){copyTargetText(copyBtn,copyEl);}",
+  "      return;",
+  "    }",
+  "    var openBtn=target.closest('[command=\"show-modal\"][commandfor]');",
   "    if(openBtn){",
   '      if(typeof HTMLDialogElement!=="undefined"&&"commandForElement" in HTMLButtonElement.prototype){return;}',
   '      var dlgId=openBtn.getAttribute("commandfor");',
@@ -63,6 +126,61 @@ const UI_RUNTIME_SCRIPT = [
   '      var parentDlg=closeBtn.closest("dialog");',
   '      if(parentDlg&&typeof parentDlg.close==="function"){parentDlg.close();}',
   "    }",
+  "  });",
+  '  document.querySelectorAll("form[data-require-scopes]").forEach(function(form){',
+  '    var group=form.querySelector("fieldset.scope-group");',
+  '    var errorEl=group?group.querySelector(".field-error"):null;',
+  '    var boxes=Array.from(form.querySelectorAll(\'input[type="checkbox"][name="scopes"],input[type="checkbox"][name="scope"]\'));',
+  "    if(!group||!errorEl||boxes.length===0){return;}",
+  '    form.addEventListener("submit",function(event){',
+  "      var submitter=event.submitter;",
+  '      if(submitter&&(submitter.hasAttribute("formnovalidate")||submitter.getAttribute("value")==="deny")){return;}',
+  "      if(!boxes.some(function(b){return b.checked;})){",
+  "        event.preventDefault();",
+  '        errorEl.textContent="Select at least one scope.";',
+  '        group.setAttribute("aria-invalid","true");',
+  "        if(boxes[0]){boxes[0].focus();}",
+  "      }",
+  "    });",
+  '    group.addEventListener("change",function(){',
+  "      if(boxes.some(function(b){return b.checked;})){",
+  '        errorEl.textContent="";',
+  '        group.removeAttribute("aria-invalid");',
+  "      }",
+  "    });",
+  "  });",
+  "  var hasDirtyForm=false;",
+  '  document.querySelectorAll("form[data-warn-unsaved]").forEach(function(form){',
+  "    var markDirty=function(){hasDirtyForm=true;};",
+  '    form.addEventListener("input",markDirty);',
+  '    form.addEventListener("change",markDirty);',
+  '    form.addEventListener("submit",function(){hasDirtyForm=false;});',
+  "  });",
+  '  window.addEventListener("beforeunload",function(event){',
+  "    if(hasDirtyForm){event.preventDefault();}",
+  "  });",
+  '  var rtf=typeof Intl!=="undefined"&&typeof Intl.RelativeTimeFormat==="function"?new Intl.RelativeTimeFormat(undefined,{numeric:"auto"}):null;',
+  '  var dtf=typeof Intl!=="undefined"&&typeof Intl.DateTimeFormat==="function"?new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"}):null;',
+  "  function formatRelativeTime(iso){",
+  "    var d=new Date(iso);",
+  "    if(Number.isNaN(d.getTime())||!dtf){return iso;}",
+  "    var formatted=dtf.format(d);",
+  "    if(!rtf){return formatted;}",
+  "    try{",
+  "      var diff=Math.round((d.getTime()-Date.now())/1000);",
+  "      var abs=Math.abs(diff);",
+  "      var rel;",
+  '      if(abs<60){rel=rtf.format(diff,"second");}',
+  '      else if(abs<3600){rel=rtf.format(Math.round(diff/60),"minute");}',
+  '      else if(abs<86400){rel=rtf.format(Math.round(diff/3600),"hour");}',
+  '      else if(abs<2592000){rel=rtf.format(Math.round(diff/86400),"day");}',
+  '      else{rel=rtf.format(Math.round(diff/2592000),"month");}',
+  '      return rel+" ("+formatted+")";',
+  "    }catch{return formatted;}",
+  "  }",
+  '  document.querySelectorAll("time[data-relative][datetime]").forEach(function(el){',
+  '    var iso=el.getAttribute("datetime");',
+  "    if(iso){el.textContent=formatRelativeTime(iso);}",
   "  });",
   '  window.addEventListener("storage",function(event){',
   '    if(event.key==="color-scheme"&&(event.newValue==="dark"||event.newValue==="light")){',
@@ -150,9 +268,7 @@ export function GitHubIcon() {
   );
 }
 
-/**
- * Renders a full HTML5 document string with leading `<!doctype html>`.
- */
+/** Renders a full HTML5 document string with leading `<!doctype html>`. */
 export function renderDocument(node: Child): string {
   return `<!doctype html>\n${String(node)}`;
 }
@@ -171,24 +287,48 @@ export function StatusBanner({ notice }: { notice: NoticeBanner }) {
   );
 }
 
+/** Accessible copy button paired with a polite live status tip. */
+export interface CopyButtonProps {
+  targetId: string;
+  label?: string;
+  className?: string;
+}
+
+export function CopyButton({
+  targetId,
+  label = "Copy",
+  className = "copy-button",
+}: CopyButtonProps) {
+  return (
+    <span class="copy">
+      <button type="button" class={className} command="--copy" commandfor={targetId}>
+        {label}
+      </button>
+      <span class="tip" role={STATUS_ROLE}></span>
+    </span>
+  );
+}
+
 /** Button that opens a confirmation `<dialog>` using standard Invoker Commands. */
 export interface ConfirmTriggerButtonProps {
   dialogId: string;
   label: string;
   variant?: "secondary" | "danger";
+  className?: string;
 }
 
 export function ConfirmTriggerButton({
   dialogId,
   label,
   variant = "danger",
+  className,
 }: ConfirmTriggerButtonProps) {
   return (
     <button
       type="button"
-      class={`btn btn-sm btn-${variant}`}
-      commandfor={dialogId}
+      class={className ?? `btn btn-sm btn-${variant}`}
       command="show-modal"
+      commandfor={dialogId}
     >
       {label}
     </button>
@@ -198,6 +338,7 @@ export function ConfirmTriggerButton({
 /** Accessible native `<dialog>` confirmation prompt backed by a POST form. */
 export interface ConfirmDialogProps {
   id: string;
+  titleId?: string;
   title: string;
   description: string;
   action: string;
@@ -209,6 +350,7 @@ export interface ConfirmDialogProps {
 
 export function ConfirmDialog({
   id,
+  titleId,
   title,
   description,
   action,
@@ -217,11 +359,11 @@ export function ConfirmDialog({
   confirmVariant = "danger",
   hiddenFields,
 }: ConfirmDialogProps) {
-  const titleId = `${id}-title`;
+  const resolvedTitleId = titleId ?? `${id}-title`;
 
   return (
-    <dialog id={id} aria-labelledby={titleId}>
-      <h2 id={titleId}>{title}</h2>
+    <dialog id={id} aria-labelledby={resolvedTitleId}>
+      <h2 id={resolvedTitleId}>{title}</h2>
       <p>{description}</p>
       <div class="actions">
         <button
@@ -230,6 +372,7 @@ export function ConfirmDialog({
           commandfor={id}
           command="close"
           data-dialog-close="true"
+          autofocus
         >
           Cancel
         </button>
@@ -248,56 +391,83 @@ export function ConfirmDialog({
   );
 }
 
+const SCOPE_PRESETS: ReadonlyArray<{ label: string; scopes: string }> = [
+  { label: "Authoring Client", scopes: "create update delete media read draft" },
+  { label: "Site Consumer", scopes: "read" },
+  { label: "Media Importer", scopes: "create media read" },
+];
+
 /** Checkbox fieldset for selecting IndieAuth/Micropub token scopes with 44px touch targets. */
 export interface ScopeCheckboxesProps {
   idPrefix?: string;
   legend?: string;
   selectedScopes: readonly string[];
-  availableScopes?: readonly string[];
+  availableScopes?: readonly TokenScopeDefinition[];
   errorMessage?: string;
+  errorId?: string;
   name?: string;
+  showPresets?: boolean;
 }
 
 export function ScopeCheckboxes({
-  idPrefix = "scope",
-  legend = "Token Scopes",
+  idPrefix = "",
+  legend = "Scopes",
   selectedScopes,
-  availableScopes = ["create", "update", "delete", "media"],
+  availableScopes = TOKEN_SCOPES,
   errorMessage,
-  name = "scope",
+  errorId,
+  name = "scopes",
+  showPresets = false,
 }: ScopeCheckboxesProps) {
   const selected = new Set(selectedScopes);
-  const errorId = `${idPrefix}-${name}-error`;
+  const resolvedErrorId = errorId ?? (idPrefix ? `${idPrefix}-scopes-error` : "scopes-error");
 
   return (
-    <fieldset class="checkbox-list" aria-describedby={errorMessage ? errorId : undefined}>
+    <fieldset class="scope-group" aria-describedby={resolvedErrorId}>
       <legend>{legend}</legend>
+      {showPresets && (
+        <div class="preset-row" aria-label="Scope presets">
+          {SCOPE_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              class="preset-btn"
+              data-scope-preset={preset.scopes}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      )}
       {availableScopes.map((scope) => {
-        const inputId = `${idPrefix}-scope-${scope}`;
+        const inputId = idPrefix ? `${idPrefix}-scope-${scope.value}` : `scope-${scope.value}`;
         return (
-          <label key={scope} class="checkbox-row" for={inputId}>
+          <label key={scope.value} class="checkbox-row" for={inputId}>
             <input
               id={inputId}
               type="checkbox"
               name={name}
-              value={scope}
-              checked={selected.has(scope)}
+              value={scope.value}
+              checked={selected.has(scope.value)}
               aria-invalid={errorMessage ? "true" : undefined}
             />
-            <span>{scope}</span>
+            <span>
+              <span translate="no">
+                <code>{scope.value}</code>
+              </span>{" "}
+              — {scope.description}
+            </span>
           </label>
         );
       })}
-      {errorMessage && (
-        <output id={errorId} class="field-error">
-          {errorMessage}
-        </output>
-      )}
+      <output id={resolvedErrorId} class="field-error">
+        {errorMessage ?? ""}
+      </output>
     </fieldset>
   );
 }
 
-/** Full HTML document wrapper with skip link, sticky header bar, theme toggle, and main container. */
+/** Full HTML document wrapper with skip link, sticky Liquid Glass header bar, theme toggle, and main container. */
 export function PageShell({
   title,
   activeNav,
@@ -324,7 +494,7 @@ export function PageShell({
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light" />
         <script>{raw(FOUC_THEME_SCRIPT)}</script>
-        <meta name="theme-color" content="#fafafa" />
+        <meta name="theme-color" content="#f4f6fb" />
         {headLinks?.map((link) => (
           <link key={`${link.rel}:${link.href}`} rel={link.rel} href={link.href} />
         ))}
@@ -375,10 +545,10 @@ export function PageShell({
                 </span>
               </button>
               {hasNav && csrfToken && (
-                <form method="post" action="/auth/logout">
+                <form method="post" action="/admin/logout">
                   <input type="hidden" name="csrf_token" value={csrfToken} />
                   <button type="submit" class="btn btn-sm btn-secondary">
-                    Sign out
+                    Sign Out
                   </button>
                 </form>
               )}
@@ -413,7 +583,7 @@ export interface ErrorPageProps {
   layout?: PageLayout;
 }
 
-/** Styled developer-console error panel rendered inside `PageShell`. */
+/** Styled Liquid Glass error panel rendered inside `PageShell`. */
 export function ErrorPage({
   title,
   heading,

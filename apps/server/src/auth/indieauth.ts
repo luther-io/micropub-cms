@@ -3,10 +3,15 @@ import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { sha256Base64Url, signPayload, timingSafeEqual, verifyPayload } from "../crypto";
 import { isHttpUrl } from "../http-url";
 import type { SiteRecord } from "../sites/site-repo";
-import { escapeHtml, renderErrorPage, renderHomePage, renderHtmlPage } from "../ui";
+import { renderErrorPage, renderHomePage, renderIndieAuthConsentPage } from "../ui";
 import { requireBearerToken } from "./bearer";
 import { getSessionUser, noStoreHeaders, requireAdminSession, wantsJsonResponse } from "./session";
-import { DEFAULT_INDIEAUTH_SCOPE, normalizeScopes, TOKEN_SCOPE_VALUES } from "./token-repo";
+import {
+  DEFAULT_INDIEAUTH_SCOPE,
+  normalizeScopes,
+  SUPPORTED_TOKEN_SCOPES,
+  TOKEN_SCOPE_VALUES,
+} from "./token-repo";
 
 interface ConsentCsrfPayload {
   purpose: "indieauth_consent";
@@ -134,44 +139,20 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       config.sessionSecret,
     );
 
-    const siteField =
-      sites.length > 0
-        ? `<label>Site
-            <select name="site_id">
-              <option value="">Default site (or use mp-destination)</option>
-              ${sites
-                .map(
-                  (s) =>
-                    `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.siteUrl)})</option>`,
-                )
-                .join("")}
-            </select>
-          </label>`
-        : "";
+    const requestedScopes = normalizeScopes(scope).filter((s) => SUPPORTED_TOKEN_SCOPES.has(s));
 
     return c.html(
-      renderHtmlPage(
-        "Authorize Application — Micropub CMS",
-        `<h1>Authorize Application</h1>
-        <p>Signed in as <strong>${escapeHtml(user.username)}</strong>.</p>
-        <div class="card">
-          <p><strong>Client:</strong> <code>${escapeHtml(clientId)}</code></p>
-          <p><strong>Redirect URI:</strong> <code>${escapeHtml(redirectUri)}</code></p>
-          <p><strong>Requested Scopes:</strong> <code>${escapeHtml(scope)}</code></p>
-          <form method="post" action="/auth">
-            <input type="hidden" name="csrf_token" value="${escapeHtml(csrfToken)}" />
-            <input type="hidden" name="client_id" value="${escapeHtml(clientId)}" />
-            <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}" />
-            <input type="hidden" name="state" value="${escapeHtml(state)}" />
-            <input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}" />
-            <input type="hidden" name="code_challenge_method" value="${escapeHtml(codeChallengeMethod)}" />
-            <input type="hidden" name="scope" value="${escapeHtml(scope)}" />
-            ${siteField}
-            <button type="submit" name="decision" value="approve">Approve</button>
-            <button type="submit" name="decision" value="deny">Deny</button>
-          </form>
-        </div>`,
-      ),
+      renderIndieAuthConsentPage({
+        username: user.username,
+        clientId,
+        redirectUri,
+        state,
+        codeChallenge,
+        codeChallengeMethod,
+        requestedScopes: requestedScopes.length > 0 ? requestedScopes : [DEFAULT_INDIEAUTH_SCOPE],
+        sites,
+        consentCsrfToken: csrfToken,
+      }),
     );
   });
 
@@ -179,17 +160,26 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     const config = getAppConfig(c);
     const { sites: siteRepo, authCodes: authCodeRepo } = getAppRepos(c);
     const user = c.get("sessionUser");
-    const body = (await c.req.parseBody()) as Record<string, unknown>;
+    const body = (await c.req.parseBody({ all: true })) as Record<string, unknown>;
 
-    const csrfToken = String(body.csrf_token ?? "");
-    const clientId = String(body.client_id ?? "");
-    const redirectUri = String(body.redirect_uri ?? "");
-    const state = String(body.state ?? "");
-    const codeChallenge = String(body.code_challenge ?? "");
-    const codeChallengeMethod = String(body.code_challenge_method ?? "");
-    const scope = String(body.scope ?? "").trim() || DEFAULT_INDIEAUTH_SCOPE;
-    const siteIdRaw = String(body.site_id ?? "").trim();
-    const decision = String(body.decision ?? "approve");
+    const firstValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
+    const csrfToken = String(firstValue(body.csrf_token) ?? "");
+    const clientId = String(firstValue(body.client_id) ?? "");
+    const redirectUri = String(firstValue(body.redirect_uri) ?? "");
+    const state = String(firstValue(body.state) ?? "");
+    const codeChallenge = String(firstValue(body.code_challenge) ?? "");
+    const codeChallengeMethod = String(firstValue(body.code_challenge_method) ?? "");
+    const rawScopes = Array.isArray(body.scope)
+      ? body.scope.map(String)
+      : typeof body.scope === "string"
+        ? body.scope
+        : "";
+    const hasExplicitScopeField = body.scope !== undefined || body.scope_submitted === "1";
+    const parsedScopes = hasExplicitScopeField
+      ? normalizeScopes(rawScopes)
+      : [DEFAULT_INDIEAUTH_SCOPE];
+    const siteIdRaw = String(firstValue(body.site_id) ?? "").trim();
+    const decision = String(firstValue(body.decision) ?? "approve");
 
     if (
       !isHttpUrl(clientId) ||
@@ -226,6 +216,20 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     if (!codeChallenge || codeChallengeMethod !== "S256") {
       return indieAuthErrorResponse(c, 400, "invalid_request", "PKCE S256 is required");
     }
+
+    const unsupportedScopes = parsedScopes.filter((s) => !SUPPORTED_TOKEN_SCOPES.has(s));
+    if (parsedScopes.length === 0 || unsupportedScopes.length > 0) {
+      return indieAuthErrorResponse(
+        c,
+        400,
+        "invalid_scope",
+        parsedScopes.length === 0
+          ? "Select at least one scope to authorize."
+          : `Unsupported scope(s): ${unsupportedScopes.join(", ")}`,
+        "Invalid scope selection",
+      );
+    }
+    const scope = parsedScopes.join(" ");
 
     let chosenSite: SiteRecord | null = null;
     if (siteIdRaw) {
