@@ -26,10 +26,24 @@ export interface SessionVariables {
 }
 
 export function sanitizeReturnTo(raw: string | undefined): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+  if (
+    !raw ||
+    raw.trim() !== raw ||
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw.includes("\\")
+  ) {
     return "/admin";
   }
-  return raw;
+  try {
+    const parsed = new URL(raw, "https://local.invalid");
+    if (parsed.origin !== "https://local.invalid") {
+      return "/admin";
+    }
+    return raw;
+  } catch {
+    return "/admin";
+  }
 }
 
 export async function setSessionCookie(

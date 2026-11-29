@@ -216,4 +216,119 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
     );
     expect(afterRevokeRes.status).toBe(401);
   });
+
+  it("rejects cross-origin redirect_uri and ignores unverified client-supplied me", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const challenge = await sha256Base64Url("another-pkce-verifier-for-indieauth-tests");
+
+    // Cross-origin redirect_uri is rejected with 400 before showing consent
+    const crossOriginRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth?${new URLSearchParams({
+          response_type: "code",
+          client_id: "https://trusted.example.test/",
+          redirect_uri: "https://attacker.example.test/callback",
+          state: "s1",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        }).toString()}`,
+      ),
+      testEnv,
+    );
+    expect(crossOriginRes.status).toBe(400);
+
+    // Sign in and create a real Site, then pass an untrusted ?me=https://victim.example
+    const startGitHubRes = await app.fetch(
+      new Request("http://localhost:8787/auth/github?return_to=%2Fadmin"),
+      testEnv,
+    );
+    const jar = parseCookieJar(startGitHubRes);
+    const ghState = new URL(startGitHubRes.headers.get("location")!).searchParams.get("state")!;
+    const cbRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth/github/callback?code=owner-code&state=${encodeURIComponent(ghState)}`,
+        { headers: { Cookie: formatCookieHeader(jar) } },
+      ),
+      testEnv,
+    );
+    parseCookieJar(cbRes, jar);
+    const cookieHeader = formatCookieHeader(jar);
+
+    await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Real Site", site_url: "https://real-owner.example.com" }),
+      }),
+      testEnv,
+    );
+
+    const consentRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth?${new URLSearchParams({
+          response_type: "code",
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          state: "s2",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          me: "https://victim.example.com",
+        }).toString()}`,
+        { headers: { Cookie: cookieHeader } },
+      ),
+      testEnv,
+    );
+    expect(consentRes.status).toBe(200);
+    const consentHtml = await consentRes.text();
+    const csrfToken = consentHtml.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
+
+    const approveRes = await app.fetch(
+      new Request("http://localhost:8787/auth", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          state: "s2",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          scope: "create read",
+          me: "https://victim.example.com",
+          decision: "approve",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(approveRes.status).toBe(302);
+    const code = new URL(approveRes.headers.get("location")!).searchParams.get("code")!;
+
+    const tokenRes = await app.fetch(
+      new Request("http://localhost:8787/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          code_verifier: "another-pkce-verifier-for-indieauth-tests",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(tokenRes.status).toBe(200);
+    const tokenJson = (await tokenRes.json()) as { me: string };
+    expect(tokenJson.me).toBe("https://real-owner.example.com");
+  });
 });

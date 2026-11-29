@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { sanitizeReturnTo } from "../src/auth/session";
+import { D1UserRepository } from "../src/auth/user-repo";
 import type { Bindings } from "../src/env";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
@@ -92,5 +94,28 @@ describe("ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
     const allowed = await loginViaMockGitHub(app, restrictedEnv, "bob-code");
     expect(allowed.status).toBe(302);
     expect(allowed.location).toBe("/admin");
+  });
+
+  it("blocks backslash open redirects in return_to and enforces atomic single-owner creation", async () => {
+    expect(sanitizeReturnTo("/\\evil.com")).toBe("/admin");
+    expect(sanitizeReturnTo("//evil.com")).toBe("/admin");
+    expect(sanitizeReturnTo("/admin/tokens?status=active")).toBe("/admin/tokens?status=active");
+
+    const githubClient = createMockGitHubClient({
+      "alice-code": { id: "1001", login: "alice" },
+      "bob-code": { id: "2002", login: "bob" },
+    });
+    const app = createApp({ githubClient });
+    const maliciousLogin = await loginViaMockGitHub(app, testEnv, "alice-code", "/\\evil.com");
+    expect(maliciousLogin.status).toBe(302);
+    expect(maliciousLogin.location).toBe("/admin");
+
+    const userRepo = new D1UserRepository(testEnv.DB);
+    const second = await userRepo.createInitialUserWithIdentity({
+      username: "bob",
+      provider: "github",
+      providerUserId: "2002",
+    });
+    expect(second).toBeNull();
   });
 });

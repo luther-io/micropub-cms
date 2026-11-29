@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
 import { resolveTargetSite } from "../src/sites/resolve-site";
 import { D1SiteRepository } from "../src/sites/site-repo";
@@ -368,5 +369,100 @@ describe("ISC-24: multi-site management in /admin", () => {
       testEnv,
     );
     expect(missingRes.status).toBe(404);
+  });
+
+  it("invalidates pending site-pinned auth codes when that site is deleted", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const createSite = async (name: string, siteUrl: string) => {
+      const res = await app.fetch(
+        new Request("http://localhost:8787/admin/sites", {
+          method: "POST",
+          headers: {
+            Cookie: cookieHeader,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ name, site_url: siteUrl }),
+        }),
+        testEnv,
+      );
+      return ((await res.json()) as { site: { id: string } }).site;
+    };
+
+    await createSite("Site One", "https://one.example.com");
+    const site2 = await createSite("Site Two", "https://two.example.com");
+
+    const verifier = "pkce-verifier-for-site-deletion-test";
+    const challenge = await sha256Base64Url(verifier);
+    const consentRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth?${new URLSearchParams({
+          response_type: "code",
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          state: "site-del",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        }).toString()}`,
+        { headers: { Cookie: cookieHeader } },
+      ),
+      testEnv,
+    );
+    const csrfToken = (await consentRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
+
+    const approveRes = await app.fetch(
+      new Request("http://localhost:8787/auth", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          state: "site-del",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          scope: "create read",
+          site_id: site2.id,
+          decision: "approve",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    const code = new URL(approveRes.headers.get("location")!).searchParams.get("code")!;
+
+    // Delete site2 before the code is exchanged
+    const delRes = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${site2.id}/delete`, {
+        method: "POST",
+        headers: { Cookie: cookieHeader, Accept: "application/json" },
+      }),
+      testEnv,
+    );
+    expect(delRes.status).toBe(200);
+
+    // Exchanging the pending code must fail instead of issuing an unpinned token
+    const tokenRes = await app.fetch(
+      new Request("http://localhost:8787/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          code_verifier: verifier,
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(tokenRes.status).toBe(400);
   });
 });

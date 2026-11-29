@@ -283,7 +283,7 @@ export class D1SiteRepository implements SiteRepository {
           "UPDATE access_tokens SET site_id = NULL, revoked_at = COALESCE(revoked_at, ?) WHERE site_id = ?",
         )
         .bind(now, id),
-      this.db.prepare("UPDATE auth_codes SET site_id = NULL WHERE site_id = ?").bind(id),
+      this.db.prepare("DELETE FROM auth_codes WHERE site_id = ?").bind(id),
       this.db.prepare("DELETE FROM sites WHERE id = ? AND user_id = ?").bind(id, userId),
     ]);
 

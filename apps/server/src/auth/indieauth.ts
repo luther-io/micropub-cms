@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { sha256Base64Url, signPayload, timingSafeEqual, verifyPayload } from "../crypto";
 import type { Bindings } from "../env";
 import { parseConfig } from "../env";
-import { D1SiteRepository } from "../sites/site-repo";
+import { D1SiteRepository, type SiteRecord } from "../sites/site-repo";
 import { escapeHtml, renderHtmlPage } from "../ui/html";
 import { D1AuthCodeRepository } from "./auth-code-repo";
 import { requireBearerToken, type AuthTokenVariables } from "./bearer";
@@ -23,6 +23,14 @@ function isValidHttpUrl(raw: string | undefined): raw is string {
   try {
     const parsed = new URL(raw);
     return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function hasMatchingOrigin(clientId: string, redirectUri: string): boolean {
+  try {
+    return new URL(clientId).origin === new URL(redirectUri).origin;
   } catch {
     return false;
   }
@@ -96,12 +104,12 @@ export function createIndieAuthRoutes(): Hono<{
     const codeChallenge = c.req.query("code_challenge");
     const codeChallengeMethod = c.req.query("code_challenge_method");
     const scope = c.req.query("scope")?.trim() || "create update delete media read";
-    const me = c.req.query("me")?.trim() || "";
 
     if (
       responseType !== "code" ||
       !isValidHttpUrl(clientId) ||
       !isValidHttpUrl(redirectUri) ||
+      !hasMatchingOrigin(clientId, redirectUri) ||
       !state ||
       !codeChallenge ||
       codeChallengeMethod !== "S256"
@@ -169,7 +177,6 @@ export function createIndieAuthRoutes(): Hono<{
             <input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}" />
             <input type="hidden" name="code_challenge_method" value="${escapeHtml(codeChallengeMethod)}" />
             <input type="hidden" name="scope" value="${escapeHtml(scope)}" />
-            <input type="hidden" name="me" value="${escapeHtml(me)}" />
             ${siteField}
             <button type="submit" name="decision" value="approve">Approve</button>
             <button type="submit" name="decision" value="deny">Deny</button>
@@ -191,11 +198,15 @@ export function createIndieAuthRoutes(): Hono<{
     const codeChallenge = String(body.code_challenge ?? "");
     const codeChallengeMethod = String(body.code_challenge_method ?? "");
     const scope = String(body.scope ?? "create update delete media read");
-    const requestedMe = String(body.me ?? "").trim();
     const siteIdRaw = String(body.site_id ?? "").trim();
     const decision = String(body.decision ?? "approve");
 
-    if (!isValidHttpUrl(clientId) || !isValidHttpUrl(redirectUri) || !state) {
+    if (
+      !isValidHttpUrl(clientId) ||
+      !isValidHttpUrl(redirectUri) ||
+      !hasMatchingOrigin(clientId, redirectUri) ||
+      !state
+    ) {
       return c.json(
         { error: "invalid_request", error_description: "Invalid client_id or redirect_uri" },
         400,
@@ -227,7 +238,7 @@ export function createIndieAuthRoutes(): Hono<{
     }
 
     const siteRepo = new D1SiteRepository(c.env.DB);
-    let chosenSiteId: string | null = null;
+    let chosenSite: SiteRecord | null = null;
     if (siteIdRaw) {
       const site = await siteRepo.findByIdForUser(siteIdRaw, user.id);
       if (!site) {
@@ -236,16 +247,16 @@ export function createIndieAuthRoutes(): Hono<{
           400,
         );
       }
-      chosenSiteId = site.id;
+      chosenSite = site;
     }
 
-    const defaultSite = await siteRepo.findDefaultForUser(user.id);
-    const me = requestedMe || defaultSite?.siteUrl || config.serverBaseUrl;
+    const activeSite = chosenSite ?? (await siteRepo.findDefaultForUser(user.id));
+    const me = activeSite?.siteUrl ?? config.serverBaseUrl;
 
     const authCodeRepo = new D1AuthCodeRepository(c.env.DB);
     const { code } = await authCodeRepo.createCode({
       userId: user.id,
-      siteId: chosenSiteId,
+      siteId: chosenSite?.id ?? null,
       clientId,
       redirectUri,
       scope: normalizeScopes(scope).join(" "),

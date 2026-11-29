@@ -118,8 +118,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     let user = await userRepo.findByIdentity("github", profile.id);
 
     if (!user) {
-      const userCount = await userRepo.countUsers();
-      if (userCount > 0) {
+      user = await userRepo.createInitialUserWithIdentity({
+        username: profile.login,
+        displayName: profile.name ?? null,
+        email: profile.email ?? null,
+        provider: "github",
+        providerUserId: profile.id,
+        providerUsername: profile.login,
+      });
+      if (!user) {
         return c.html(
           renderHtmlPage(
             "Access denied",
@@ -128,15 +135,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
           403,
         );
       }
-
-      user = await userRepo.createUserWithIdentity({
-        username: profile.login,
-        displayName: profile.name ?? null,
-        email: profile.email ?? null,
-        provider: "github",
-        providerUserId: profile.id,
-        providerUsername: profile.login,
-      });
     }
 
     await setSessionCookie(c, user.id, config);
