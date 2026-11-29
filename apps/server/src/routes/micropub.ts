@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { hasRequiredScopes, requireBearerToken, type AuthTokenVariables } from "../auth/bearer";
-import type { Bindings } from "../env";
-import { parseConfig } from "../env";
+import { requireBearerToken } from "../auth/bearer";
+import { assertTokenScopes, hasRequiredScopes, resolveTargetSiteOrError } from "../auth/guards";
+import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import {
   applyMicropubUpdate,
   filterProperties,
@@ -9,27 +9,21 @@ import {
   parseMicropubPostRequest,
   toMicroformatsEntry,
 } from "../posts/mf2";
-import { D1PostRepository } from "../posts/post-repo";
 import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/slug";
-import { resolveTargetSite } from "../sites/resolve-site";
-import { D1SiteRepository } from "../sites/site-repo";
+import { nextMonotonicTimestamp, POST_TYPE_DEFINITIONS } from "../posts/types";
 
 function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Error && /unique constraint failed/i.test(error.message);
 }
 
-export function createMicropubRoutes(): Hono<{
-  Bindings: Bindings;
-  Variables: AuthTokenVariables;
-}> {
-  const app = new Hono<{ Bindings: Bindings; Variables: AuthTokenVariables }>();
+export function createMicropubRoutes(): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
 
   app.get("/micropub", requireBearerToken(["read", "create", "update"], "any"), async (c) => {
-    const config = parseConfig(c.env);
+    const config = getAppConfig(c);
+    const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
     const authToken = c.get("authToken");
     const q = c.req.query("q");
-    const siteRepo = new D1SiteRepository(c.env.DB);
-    const postRepo = new D1PostRepository(c.env.DB);
 
     if (q === "config") {
       const allSites = await siteRepo.listByUser(authToken.userId);
@@ -40,13 +34,7 @@ export function createMicropubRoutes(): Hono<{
       return c.json({
         "media-endpoint": `${config.serverBaseUrl}/media`,
         destination: visibleSites.map((s) => ({ uid: s.siteUrl, name: s.name })),
-        "post-types": [
-          { type: "article", name: "Article" },
-          { type: "note", name: "Note" },
-          { type: "photo", name: "Photo" },
-          { type: "bookmark", name: "Bookmark" },
-          { type: "reply", name: "Reply" },
-        ],
+        "post-types": POST_TYPE_DEFINITIONS.map(({ type, name }) => ({ type, name })),
         "syndicate-to": [],
       });
     }
@@ -58,34 +46,24 @@ export function createMicropubRoutes(): Hono<{
     const canReadDrafts = hasRequiredScopes(authToken.scopes, ["draft", "create", "update"], "any");
 
     if (q === "category") {
-      const resolved = await resolveTargetSite(siteRepo, {
+      const resolved = await resolveTargetSiteOrError(c, siteRepo, {
         userId: authToken.userId,
         tokenSiteId: authToken.siteId,
         mpDestination: c.req.query("mp-destination"),
       });
-      if (!resolved.ok) {
-        return c.json(
-          { error: resolved.error, error_description: resolved.errorDescription },
-          resolved.status,
-        );
-      }
+      if (!resolved.ok) return resolved.response;
 
       const categories = await postRepo.listDistinctTags(resolved.site.id, canReadDrafts);
       return c.json({ categories });
     }
 
     if (q === "source") {
-      const resolved = await resolveTargetSite(siteRepo, {
+      const resolved = await resolveTargetSiteOrError(c, siteRepo, {
         userId: authToken.userId,
         tokenSiteId: authToken.siteId,
         mpDestination: c.req.query("mp-destination"),
       });
-      if (!resolved.ok) {
-        return c.json(
-          { error: resolved.error, error_description: resolved.errorDescription },
-          resolved.status,
-        );
-      }
+      if (!resolved.ok) return resolved.response;
 
       const targetUrl = c.req.query("url")?.trim();
       if (targetUrl) {
@@ -94,14 +72,14 @@ export function createMicropubRoutes(): Hono<{
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
         }
         if (post.status === "draft" && !canReadDrafts) {
-          return c.json(
-            {
-              error: "insufficient_scope",
-              error_description: "Draft access requires draft, create, or update scope",
-              scope: "draft",
-            },
-            403,
+          const denied = assertTokenScopes(
+            c,
+            authToken,
+            ["draft"],
+            "all",
+            "Draft access requires draft, create, or update scope",
           );
+          if (denied) return denied;
         }
         const entry = toMicroformatsEntry(post);
         const requestedProps = [
@@ -127,14 +105,14 @@ export function createMicropubRoutes(): Hono<{
         postStatusParam === "draft";
 
       if (wantsDrafts && !canReadDrafts) {
-        return c.json(
-          {
-            error: "insufficient_scope",
-            error_description: "Draft access requires draft, create, or update scope",
-            scope: "draft",
-          },
-          403,
+        const denied = assertTokenScopes(
+          c,
+          authToken,
+          ["draft"],
+          "all",
+          "Draft access requires draft, create, or update scope",
         );
+        if (denied) return denied;
       }
 
       const statusOnly =
@@ -173,8 +151,7 @@ export function createMicropubRoutes(): Hono<{
 
   app.post("/micropub", requireBearerToken(["create", "update", "delete"], "any"), async (c) => {
     const authToken = c.get("authToken");
-    const siteRepo = new D1SiteRepository(c.env.DB);
-    const postRepo = new D1PostRepository(c.env.DB);
+    const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
 
     let payload;
     try {
@@ -195,29 +172,16 @@ export function createMicropubRoutes(): Hono<{
         );
       }
 
-      const resolved = await resolveTargetSite(siteRepo, {
+      const resolved = await resolveTargetSiteOrError(c, siteRepo, {
         userId: authToken.userId,
         tokenSiteId: authToken.siteId,
         mpDestination: payload.mpDestination ?? c.req.query("mp-destination"),
       });
-      if (!resolved.ok) {
-        return c.json(
-          { error: resolved.error, error_description: resolved.errorDescription },
-          resolved.status,
-        );
-      }
+      if (!resolved.ok) return resolved.response;
 
       if (payload.action === "update") {
-        if (!hasRequiredScopes(authToken.scopes, ["update"], "all")) {
-          return c.json(
-            {
-              error: "insufficient_scope",
-              error_description: "Missing required scope: update",
-              scope: "update",
-            },
-            403,
-          );
-        }
+        const denied = assertTokenScopes(c, authToken, ["update"]);
+        if (denied) return denied;
 
         const maxUpdateAttempts = 5;
         for (let attempt = 0; attempt < maxUpdateAttempts; attempt++) {
@@ -247,16 +211,9 @@ export function createMicropubRoutes(): Hono<{
       }
 
       if (payload.action === "delete") {
-        if (!hasRequiredScopes(authToken.scopes, ["delete"], "all")) {
-          return c.json(
-            {
-              error: "insufficient_scope",
-              error_description: "Missing required scope: delete",
-              scope: "delete",
-            },
-            403,
-          );
-        }
+        const denied = assertTokenScopes(c, authToken, ["delete"]);
+        if (denied) return denied;
+
         const post = await postRepo.findByUrl(resolved.site.id, targetUrl, false);
         if (!post) {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
@@ -266,23 +223,19 @@ export function createMicropubRoutes(): Hono<{
       }
 
       if (payload.action === "undelete") {
-        if (!hasRequiredScopes(authToken.scopes, ["delete"], "all")) {
-          return c.json(
-            {
-              error: "insufficient_scope",
-              error_description: "Missing required scope: delete",
-              scope: "delete",
-            },
-            403,
-          );
-        }
+        const denied = assertTokenScopes(c, authToken, ["delete"]);
+        if (denied) return denied;
+
         const post = await postRepo.findByUrl(resolved.site.id, targetUrl, true);
         if (!post) {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
         }
         if (post.deletedAt) {
-          const nextTimeMs = Math.max(Date.now(), Date.parse(post.updatedAt) + 1);
-          await postRepo.undelete(post.id, resolved.site.id, new Date(nextTimeMs).toISOString());
+          await postRepo.undelete(
+            post.id,
+            resolved.site.id,
+            nextMonotonicTimestamp(post.updatedAt),
+          );
         }
         return c.json({ url: post.canonicalUrl }, 200);
       }
@@ -293,28 +246,15 @@ export function createMicropubRoutes(): Hono<{
       );
     }
 
-    if (!hasRequiredScopes(authToken.scopes, ["create"], "all")) {
-      return c.json(
-        {
-          error: "insufficient_scope",
-          error_description: "Missing required scope: create",
-          scope: "create",
-        },
-        403,
-      );
-    }
+    const denied = assertTokenScopes(c, authToken, ["create"]);
+    if (denied) return denied;
 
-    const resolved = await resolveTargetSite(siteRepo, {
+    const resolved = await resolveTargetSiteOrError(c, siteRepo, {
       userId: authToken.userId,
       tokenSiteId: authToken.siteId,
       mpDestination: payload.data.mpDestination ?? c.req.query("mp-destination"),
     });
-    if (!resolved.ok) {
-      return c.json(
-        { error: resolved.error, error_description: resolved.errorDescription },
-        resolved.status,
-      );
-    }
+    if (!resolved.ok) return resolved.response;
 
     const baseSlug = deriveBaseSlug({
       mpSlug: payload.data.mpSlug,

@@ -56,9 +56,11 @@ export const TOKEN_SCOPES: readonly TokenScopeDefinition[] = [
   { value: "draft", description: "Read and save draft posts" },
 ] as const;
 
-export const SUPPORTED_TOKEN_SCOPES: ReadonlySet<string> = new Set(
-  TOKEN_SCOPES.map((scope) => scope.value),
-);
+export const TOKEN_SCOPE_VALUES: readonly string[] = TOKEN_SCOPES.map((scope) => scope.value);
+
+export const DEFAULT_INDIEAUTH_SCOPE = "create";
+
+export const SUPPORTED_TOKEN_SCOPES: ReadonlySet<string> = new Set(TOKEN_SCOPE_VALUES);
 
 export function normalizeScopes(raw: string | string[]): string[] {
   const tokens = Array.isArray(raw) ? raw : raw.split(/[\s,]+/);

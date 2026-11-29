@@ -1,0 +1,522 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import type { GitHubOAuthClient } from "../src/auth/github";
+import { sha256Base64Url } from "../src/crypto";
+import type { Bindings } from "../src/env";
+import {
+  isHttpUrl,
+  normalizeHttpUrl,
+  normalizeOptionalHttpUrl,
+  parseHttpUrl,
+} from "../src/http-url";
+import { nextMonotonicTimestamp } from "../src/posts/types";
+import { deriveSiteSlug } from "../src/sites/site-repo";
+import {
+  ConfirmDialog,
+  ConfirmTriggerButton,
+  PageShell,
+  ScopeCheckboxes,
+  renderDocument,
+} from "../src/ui";
+import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
+
+const testEnv = env as unknown as Bindings;
+
+describe("Issue #15: shared URL/slug/post helpers and request-scoped repositories", () => {
+  beforeEach(async () => {
+    await resetDb(testEnv.DB);
+  });
+
+  it("strips diacritics in deriveSiteSlug and normalizes HTTP URLs consistently", () => {
+    expect(deriveSiteSlug("Café Journal", "https://cafe.example.com")).toBe("cafe-journal");
+    expect(deriveSiteSlug("   ", "https://notes.example.com")).toBe("notes-example-com");
+
+    expect(parseHttpUrl("https://example.com/path")?.hostname).toBe("example.com");
+    expect(parseHttpUrl("javascript:alert(1)")).toBeNull();
+    expect(isHttpUrl("http://localhost:8787")).toBe(true);
+    expect(isHttpUrl("ftp://example.com")).toBe(false);
+
+    expect(normalizeHttpUrl("https://example.com/blog/", { stripTrailingSlash: true })).toBe(
+      "https://example.com/blog",
+    );
+    expect(normalizeOptionalHttpUrl("https://hooks.example.com/deploy/?token=abc", false)).toBe(
+      "https://hooks.example.com/deploy/?token=abc",
+    );
+    expect(normalizeOptionalHttpUrl("   ", true)).toBeNull();
+
+    const futureIso = new Date(Date.now() + 60_000).toISOString();
+    expect(Date.parse(nextMonotonicTimestamp(futureIso))).toBeGreaterThan(Date.parse(futureIso));
+  });
+
+  it("supports overriding request-scoped repositories via AppDeps.createRepos", async () => {
+    let customRepoCalled = false;
+    const app = createApp({
+      createRepos: () => ({
+        users: {
+          async countUsers() {
+            return 0;
+          },
+          async findById() {
+            return null;
+          },
+          async findByIdentity() {
+            customRepoCalled = true;
+            return null;
+          },
+          async createUserWithIdentity() {
+            throw new Error("not used");
+          },
+          async createInitialUserWithIdentity() {
+            return null;
+          },
+        },
+      }),
+      githubClient: createMockGitHubClient({
+        "owner-code": { id: "1001", login: "owner" },
+      }),
+    });
+
+    const res = await loginViaMockGitHub(app, testEnv, "owner-code");
+    expect(customRepoCalled).toBe(true);
+    expect(res.status).toBe(403);
+  });
+});
+
+describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors", () => {
+  beforeEach(async () => {
+    await resetDb(testEnv.DB);
+  });
+
+  it("renders GET / and GET /login inside PageShell with dark-mode meta, allowlisted notices, and discovery links", async () => {
+    const app = createApp({
+      githubClient: createMockGitHubClient({
+        "owner-code": { id: "1001", login: "owner" },
+      }),
+    });
+
+    const rootRes = await app.fetch(new Request("http://localhost:8787/"), testEnv);
+    expect(rootRes.status).toBe(200);
+    expect(rootRes.headers.get("link")).toContain('rel="indieauth-metadata"');
+    const rootHtml = await rootRes.text();
+    expect(rootHtml).toMatch(/^<!doctype html>/i);
+    expect(rootHtml).toContain('<meta name="viewport"');
+    expect(rootHtml).toContain('<meta name="color-scheme" content="light"');
+    expect(rootHtml).toContain('localStorage.getItem("color-scheme")');
+    expect(rootHtml).toContain('class="topbar"');
+    expect(rootHtml).toContain("data-theme-toggle");
+    expect(rootHtml).toContain('href="#main"');
+    expect(rootHtml).toContain('<main id="main"');
+    expect(rootHtml).toContain('class="main-centered"');
+    expect(rootHtml).toContain('rel="micropub"');
+    expect(rootHtml).toContain('rel="indieauth-metadata"');
+
+    const loginRes = await app.fetch(
+      new Request("http://localhost:8787/login?notice=logged_out"),
+      testEnv,
+    );
+    expect(loginRes.status).toBe(200);
+    const loginHtml = await loginRes.text();
+    expect(loginHtml).toContain("Sign in with GitHub");
+    expect(loginHtml).toContain("Signed out of this session.");
+    expect(loginHtml).toContain('role="status"');
+
+    const ignoredNoticeRes = await app.fetch(
+      new Request("http://localhost:8787/login?notice=injected%3Cscript%3E"),
+      testEnv,
+    );
+    const ignoredNoticeHtml = await ignoredNoticeRes.text();
+    expect(ignoredNoticeHtml).not.toContain("injected<script>");
+    expect(ignoredNoticeHtml).not.toContain('banner-info"');
+  });
+
+  it("renders friendly HTML recovery pages for OAuth errors and browser form errors while keeping JSON for API callers", async () => {
+    const failingGitHubClient: GitHubOAuthClient = {
+      buildAuthorizeUrl: ({ clientId, redirectUri, state }) =>
+        `https://github.example.test/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&state=${state}`,
+      async exchangeCodeForUser() {
+        throw new Error("internal upstream secret details");
+      },
+    };
+    const appWithOAuthFailure = createApp({ githubClient: failingGitHubClient });
+
+    const startRes = await appWithOAuthFailure.fetch(
+      new Request("http://localhost:8787/auth/github"),
+      testEnv,
+    );
+    const state = new URL(startRes.headers.get("location")!).searchParams.get("state")!;
+    const setCookie = startRes.headers.get("set-cookie") ?? "";
+    const oauthErrRes = await appWithOAuthFailure.fetch(
+      new Request(
+        `http://localhost:8787/auth/github/callback?code=bad&state=${encodeURIComponent(state)}`,
+        { headers: { Cookie: setCookie.split(";")[0]! } },
+      ),
+      testEnv,
+    );
+    expect(oauthErrRes.status).toBe(401);
+    const oauthErrHtml = await oauthErrRes.text();
+    expect(oauthErrHtml).toContain('href="/login"');
+    expect(oauthErrHtml).not.toContain("internal upstream secret details");
+
+    const app = createApp({
+      githubClient: createMockGitHubClient({
+        "owner-code": { id: "1001", login: "owner" },
+      }),
+    });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    // Browser form submission error on POST /admin/sites/:id returns HTML instead of JSON
+    const siteFormErrRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites/missing-site", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ csrf_token: csrfToken, name: "Edited" }).toString(),
+      }),
+      testEnv,
+    );
+    expect(siteFormErrRes.status).toBe(404);
+    expect(siteFormErrRes.headers.get("content-type")).toContain("text/html");
+    const siteFormErrHtml = await siteFormErrRes.text();
+    expect(siteFormErrHtml).toContain("Site not found");
+    expect(siteFormErrHtml).toContain('href="/admin/sites"');
+
+    // Browser form submission error on POST /admin/tokens returns HTML instead of JSON
+    const tokenFormErrRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Bad Scope",
+          scopes: "bogus",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(tokenFormErrRes.status).toBe(400);
+    expect(tokenFormErrRes.headers.get("content-type")).toContain("text/html");
+    const tokenFormErrHtml = await tokenFormErrRes.text();
+    expect(tokenFormErrHtml).toContain("Unsupported scope(s): bogus");
+    expect(tokenFormErrHtml).toContain('href="/admin/tokens"');
+
+    // JSON callers continue receiving JSON
+    const tokenJsonErrRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Bad Scope", scopes: "bogus" }),
+      }),
+      testEnv,
+    );
+    expect(tokenJsonErrRes.status).toBe(400);
+    expect(tokenJsonErrRes.headers.get("content-type")).toContain("application/json");
+
+    // Browser GET /auth with invalid PKCE params returns HTML error page
+    const authErrRes = await app.fetch(
+      new Request("http://localhost:8787/auth?response_type=code"),
+      testEnv,
+    );
+    expect(authErrRes.status).toBe(400);
+    expect(authErrRes.headers.get("content-type")).toContain("text/html");
+    expect(await authErrRes.text()).toContain("Invalid authorization request");
+  });
+
+  it("renders PageShell nav, ScopeCheckboxes, and native ConfirmDialog without redundant modal ARIA", () => {
+    const rendered = String(
+      renderDocument(
+        <PageShell
+          title="Sites — Micropub CMS"
+          showNav
+          activeNav="sites"
+          csrfToken="csrf-123"
+          notice={{ tone: "success", text: "Site created." }}
+        >
+          <ScopeCheckboxes idPrefix="mint" selectedScopes={["create", "read"]} />
+          <ConfirmTriggerButton dialogId="del-1" label="Delete Site" />
+          <ConfirmDialog
+            id="del-1"
+            title="Delete Main Blog?"
+            description="Removes this site."
+            action="/admin/sites/1/delete"
+            csrfToken="csrf-123"
+            confirmLabel="Delete Site"
+          />
+        </PageShell>,
+      ),
+    );
+
+    expect(rendered).toContain('class="main-wide"');
+    expect(rendered).toContain('class="nav-tabs"');
+    expect(rendered).toContain('aria-current="page"');
+    expect(rendered).toContain('action="/admin/logout"');
+    expect(rendered).toContain('<footer class="site-footer">');
+    expect(rendered.split('<footer class="site-footer">')[1]).toContain("data-theme-toggle");
+    expect(rendered.split("</header>")[0]).not.toContain("data-theme-toggle");
+    expect(rendered).toContain('for="mint-scope-create"');
+    expect(rendered).toContain('id="mint-scope-create"');
+    expect(rendered).toContain('command="show-modal"');
+    expect(rendered).toContain('commandfor="del-1"');
+    expect(rendered).toContain('<dialog id="del-1" aria-labelledby="del-1-title">');
+    expect(rendered).not.toContain('role="dialog"');
+    expect(rendered).not.toContain("aria-modal");
+    expect(rendered).toContain('aria-live="polite"');
+  });
+});
+
+describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent views", () => {
+  beforeEach(async () => {
+    await resetDb(testEnv.DB);
+  });
+
+  it("renders #17 /admin overview with site/token counts, default site, copyable discovery tags, and /admin/logout", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Main Site", site_url: "https://site.example.com" }),
+      }),
+      testEnv,
+    );
+
+    const overviewHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin", {
+          headers: { Cookie: cookieHeader },
+        }),
+        testEnv,
+      )
+    ).text();
+
+    expect(overviewHtml).toContain("Signed in as owner");
+    expect(overviewHtml).toContain("Configured Sites");
+    expect(overviewHtml).toContain("Main Site");
+    expect(overviewHtml).toContain("http://localhost:8787/micropub");
+    expect(overviewHtml).toContain("http://localhost:8787/.well-known/oauth-authorization-server");
+    expect(overviewHtml).toContain('id="overview-discovery-tags"');
+    expect(overviewHtml).toContain('action="/admin/logout"');
+  });
+
+  it("renders #18 /admin/sites with <details> edit drawers, Deploy Hook URL labels, inline 400 validation errors, and notices", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const invalidCreate = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Draft Preserved Name",
+          site_url: "ftp://invalid.example.com",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(invalidCreate.status).toBe(400);
+    const invalidHtml = await invalidCreate.text();
+    expect(invalidHtml).toContain("Draft Preserved Name");
+    expect(invalidHtml).toContain("ftp://invalid.example.com");
+    expect(invalidHtml).toContain("Deploy Hook URL (optional)");
+
+    await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Docs Site", site_url: "https://docs.example.com" }),
+      }),
+      testEnv,
+    );
+
+    const sitesHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/sites?notice=site_created", {
+          headers: { Cookie: cookieHeader },
+        }),
+        testEnv,
+      )
+    ).text();
+    expect(sitesHtml).toContain("Site created.");
+    expect(sitesHtml).toContain('<details class="edit-drawer"');
+    expect(sitesHtml).toContain('data-warn-unsaved="true"');
+  });
+
+  it("renders #19 /admin/tokens with presets, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const badMintRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Preserved Token Name",
+          scopes: "bogus",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(badMintRes.status).toBe(400);
+    const badMintHtml = await badMintRes.text();
+    expect(badMintHtml).toContain("Preserved Token Name");
+    expect(badMintHtml).toContain("Unsupported scope(s)");
+    expect(badMintHtml).toContain('data-scope-preset="create update delete media read draft"');
+
+    const mintedRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "CLI Consumer",
+          scopes: "read",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(mintedRes.status).toBe(201);
+    const mintedHtml = await mintedRes.text();
+    expect(mintedHtml).toContain("Access Token Minted");
+    expect(mintedHtml).toContain("CLI Consumer");
+    expect(mintedHtml).not.toContain("offsetWidth");
+
+    const activeFilterHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/tokens?status=active", {
+          headers: { Cookie: cookieHeader },
+        }),
+        testEnv,
+      )
+    ).text();
+    expect(activeFilterHtml).toContain('href="/admin/tokens?status=active"');
+    expect(activeFilterHtml).toContain("Revoke CLI Consumer?");
+    expect(activeFilterHtml).toContain("Delete CLI Consumer?");
+  });
+
+  it("renders #20 /auth consent with 0-site notice, editable scope checkboxes, and multi-checkbox approval", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const challenge = await sha256Base64Url("consent-pkce-verifier-string-123456");
+    const authRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth?${new URLSearchParams({
+          response_type: "code",
+          client_id: "https://quill.example.test/",
+          redirect_uri: "https://quill.example.test/auth/callback",
+          state: "s1",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          scope: "create media",
+        }).toString()}`,
+        { headers: { Cookie: cookieHeader } },
+      ),
+      testEnv,
+    );
+    expect(authRes.status).toBe(200);
+    const html = await authRes.text();
+    expect(html).toContain("quill.example.test");
+    expect(html).toContain("Configure a site");
+    expect(html).toContain('id="consent-scope-create"');
+    expect(html).toContain("Authorize Application");
+
+    const csrfToken = html.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
+    const params = new URLSearchParams({
+      csrf_token: csrfToken,
+      scope_submitted: "1",
+      client_id: "https://quill.example.test/",
+      redirect_uri: "https://quill.example.test/auth/callback",
+      state: "s1",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      decision: "approve",
+    });
+    params.append("scope", "create");
+    params.append("scope", "media");
+
+    const approveRes = await app.fetch(
+      new Request("http://localhost:8787/auth", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: params.toString(),
+      }),
+      testEnv,
+    );
+    expect(approveRes.status).toBe(302);
+    expect(approveRes.headers.get("location")).toContain("code=");
+
+    const emptyParams = new URLSearchParams({
+      csrf_token: csrfToken,
+      scope_submitted: "1",
+      client_id: "https://quill.example.test/",
+      redirect_uri: "https://quill.example.test/auth/callback",
+      state: "s1",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      decision: "approve",
+    });
+    const emptyScopeRes = await app.fetch(
+      new Request("http://localhost:8787/auth", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: emptyParams.toString(),
+      }),
+      testEnv,
+    );
+    expect(emptyScopeRes.status).toBe(400);
+  });
+});

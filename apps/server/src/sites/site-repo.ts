@@ -1,4 +1,6 @@
 import { randomHex } from "../crypto";
+import { normalizeHttpUrl, normalizeOptionalHttpUrl } from "../http-url";
+import { slugifyText } from "../posts/slug";
 
 export interface SiteRecord {
   id: string;
@@ -70,38 +72,18 @@ function mapSiteRow(row: SiteRow): SiteRecord {
   };
 }
 
-export function normalizeSiteUrl(raw: string): string {
-  const trimmed = raw.trim();
-  const parsed = new URL(trimmed);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Site URL must use http:// or https://");
-  }
-  return parsed.toString().replace(/\/+$/, "");
-}
+export { normalizeOptionalHttpUrl };
 
-export function normalizeOptionalHttpUrl(
-  raw: string | null | undefined,
-  stripTrailingSlash: boolean,
-): string | null {
-  if (raw === undefined || raw === null) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = new URL(trimmed);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("URL must use http:// or https://");
-  }
-  const formatted = parsed.toString();
-  return stripTrailingSlash ? formatted.replace(/\/+$/, "") : formatted;
+export function normalizeSiteUrl(raw: string): string {
+  return normalizeHttpUrl(raw, {
+    stripTrailingSlash: true,
+    protocolError: "Site URL must use http:// or https://",
+  });
 }
 
 export function deriveSiteSlug(name: string, siteUrl: string, explicit?: string): string {
   const candidate = explicit?.trim() || name.trim() || new URL(siteUrl).hostname;
-  const slug = candidate
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || `site-${randomHex(4)}`;
+  return slugifyText(candidate) || `site-${randomHex(4)}`;
 }
 
 const SITE_COLS = `id, user_id, slug, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;

@@ -253,7 +253,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     expect(sitesHtml).toContain(
       `<dialog id="delete-site-${site2.id}" aria-labelledby="delete-site-title-${site2.id}">`,
     );
-    expect(sitesHtml).toContain("autofocus>Cancel</button>");
+    expect(sitesHtml).toMatch(/autofocus(?:="")?>Cancel<\/button>/);
     expect(sitesHtml).toContain(`/admin/sites/${site2.id}/delete`);
     expect(sitesHtml).not.toContain('role="dialog"');
     expect(sitesHtml).not.toContain("aria-modal");

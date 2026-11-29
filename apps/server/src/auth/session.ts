@@ -1,11 +1,12 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { getAppConfig, getAppRepos, type AppEnv, type SessionVariables } from "../context";
 import { signPayload, verifyPayload } from "../crypto";
 import type { AppConfig, Bindings } from "../env";
-import { parseConfig } from "../env";
-import { D1SessionRepository } from "./session-repo";
-import { D1UserRepository, type UserRecord } from "./user-repo";
-import { renderHtmlPage } from "../ui/html";
+import type { UserRecord } from "./user-repo";
+import { renderErrorPage } from "../ui";
+
+export type { SessionVariables };
 
 export const SESSION_COOKIE_NAME = "mpub_session";
 export const OAUTH_STATE_COOKIE_NAME = "mpub_oauth_state";
@@ -20,7 +21,7 @@ interface SessionPayload {
   exp: number;
 }
 
-interface OAuthStatePayload {
+export interface OAuthStatePayload {
   purpose: "oauth_state";
   state: string;
   returnTo: string;
@@ -31,10 +32,6 @@ interface AdminCsrfPayload {
   purpose: "admin_csrf";
   userId: string;
   exp: number;
-}
-
-export interface SessionVariables {
-  sessionUser: UserRecord;
 }
 
 export function sanitizeReturnTo(raw: string | undefined): string {
@@ -63,7 +60,7 @@ export async function setSessionCookie<E extends { Bindings: Bindings }>(
   userId: string,
   config: AppConfig,
 ): Promise<void> {
-  const sessionRepo = new D1SessionRepository(c.env.DB);
+  const sessionRepo = getAppRepos(c).sessions;
   const { token: sessionToken } = await sessionRepo.createSession({
     userId,
     ttlSeconds: SESSION_TTL_SECONDS,
@@ -102,7 +99,7 @@ export async function revokeCurrentSession<E extends { Bindings: Bindings }>(
   if (raw) {
     const payload = await verifyPayload<SessionPayload>(raw, config.sessionSecret);
     if (payload?.purpose === "admin_session" && payload.sessionToken) {
-      await new D1SessionRepository(c.env.DB).revokeByToken(payload.sessionToken);
+      await getAppRepos(c).sessions.revokeByToken(payload.sessionToken);
     }
   }
   clearSessionCookie(c, config);
@@ -159,12 +156,11 @@ export async function getSessionUser<E extends { Bindings: Bindings }>(
     return null;
   }
 
-  const sessionRepo = new D1SessionRepository(c.env.DB);
-  const session = await sessionRepo.findActiveByToken(payload.sessionToken);
+  const repos = getAppRepos(c);
+  const session = await repos.sessions.findActiveByToken(payload.sessionToken);
   if (!session || session.userId !== payload.userId) return null;
 
-  const repo = new D1UserRepository(c.env.DB);
-  return repo.findById(session.userId);
+  return repos.users.findById(session.userId);
 }
 
 export function prefersJson(c: Context): boolean {
@@ -172,11 +168,18 @@ export function prefersJson(c: Context): boolean {
   return accept.includes("application/json");
 }
 
-export const requireAdminSession: MiddlewareHandler<{
-  Bindings: Bindings;
-  Variables: SessionVariables;
-}> = async (c, next) => {
-  const config = parseConfig(c.env);
+export function wantsJsonResponse(c: Context, isJsonBody = false): boolean {
+  const contentType = (c.req.header("Content-Type") ?? "").toLowerCase();
+  return (
+    isJsonBody ||
+    prefersJson(c) ||
+    contentType.includes("application/json") ||
+    c.req.method === "DELETE"
+  );
+}
+
+export const requireAdminSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const config = getAppConfig(c);
   const user = await getSessionUser(c, config);
   if (!user) {
     if (prefersJson(c)) {
@@ -237,19 +240,20 @@ export async function extractAdminCsrfToken(c: Context): Promise<string | undefi
   return undefined;
 }
 
-export function adminCsrfForbiddenResponse(c: Context): Response {
-  const contentType = (c.req.header("Content-Type") ?? "").toLowerCase();
-  if (prefersJson(c) || contentType.includes("application/json") || c.req.method === "DELETE") {
+export function adminCsrfForbiddenResponse(c: Context): Response | Promise<Response> {
+  if (wantsJsonResponse(c)) {
     return c.json(
       { error: "invalid_request", error_description: "Invalid or missing CSRF token" },
       403,
     );
   }
   return c.html(
-    renderHtmlPage(
-      "Forbidden",
-      '<h1>Forbidden</h1><p>Invalid or expired CSRF token. Return to <a href="/admin">Admin</a> and try again.</p>',
-    ),
+    renderErrorPage({
+      heading: "Forbidden",
+      message: "Invalid or expired CSRF token. Return to Admin and try again.",
+      backHref: "/admin",
+      backLabel: "Return to Admin",
+    }),
     403,
   );
 }
@@ -260,11 +264,8 @@ export const noStoreHeaders: MiddlewareHandler = async (c, next) => {
   await next();
 };
 
-export const requireAdminCsrf: MiddlewareHandler<{
-  Bindings: Bindings;
-  Variables: SessionVariables;
-}> = async (c, next) => {
-  const config = parseConfig(c.env);
+export const requireAdminCsrf: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const config = getAppConfig(c);
   const user = c.get("sessionUser");
   const token = await extractAdminCsrfToken(c);
   if (!(await verifyAdminCsrfToken(token, user.id, config))) {

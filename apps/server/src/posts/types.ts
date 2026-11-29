@@ -1,6 +1,31 @@
 export const POST_TYPES = ["article", "note", "photo", "bookmark", "reply"] as const;
 export type PostType = (typeof POST_TYPES)[number];
 
+export interface PostTypeDefinition {
+  readonly type: PostType;
+  readonly name: string;
+  readonly pathPrefix: string;
+}
+
+export const POST_TYPE_DEFINITIONS: readonly PostTypeDefinition[] = [
+  { type: "article", name: "Article", pathPrefix: "/articles" },
+  { type: "note", name: "Note", pathPrefix: "/notes" },
+  { type: "photo", name: "Photo", pathPrefix: "/photos" },
+  { type: "bookmark", name: "Bookmark", pathPrefix: "/bookmarks" },
+  { type: "reply", name: "Reply", pathPrefix: "/replies" },
+] as const;
+
+export const POST_TYPE_PATH_PREFIXES = Object.fromEntries(
+  POST_TYPE_DEFINITIONS.map((def) => [def.type, def.pathPrefix]),
+) as Record<PostType, string>;
+
+/** Return an ISO timestamp guaranteed to sort strictly after `previousIso`. */
+export function nextMonotonicTimestamp(previousIso: string, nowMs = Date.now()): string {
+  const prevMs = Date.parse(previousIso);
+  const nextMs = Number.isFinite(prevMs) ? Math.max(nowMs, prevMs + 1) : nowMs;
+  return new Date(nextMs).toISOString();
+}
+
 export type PostStatus = "published" | "draft";
 export type ContentFormat = "markdown" | "html";
 

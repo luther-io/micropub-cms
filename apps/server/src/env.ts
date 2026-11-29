@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
 
 export interface Bindings {
   DB: D1Database;
@@ -25,10 +26,10 @@ const urlSchema = z
   .string()
   .trim()
   .url("must be a valid URL")
-  .refine((val) => val.startsWith("http://") || val.startsWith("https://"), {
+  .refine((val) => Boolean(parseHttpUrl(val)), {
     message: "must use http:// or https://",
   })
-  .transform((val) => val.replace(/\/+$/, ""));
+  .transform((val) => normalizeHttpUrl(val, { stripTrailingSlash: true }));
 
 const envSchema = z.object({
   SERVER_BASE_URL: urlSchema,

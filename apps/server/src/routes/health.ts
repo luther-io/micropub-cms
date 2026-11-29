@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import type { Bindings } from "../env";
+import type { AppEnv } from "../context";
 import { parseConfig } from "../env";
 
-export const healthRoute = new Hono<{ Bindings: Bindings }>();
+export const healthRoute = new Hono<AppEnv>();
 
 healthRoute.get("/health", (c) => {
   try {

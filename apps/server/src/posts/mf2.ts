@@ -1,10 +1,12 @@
-import type {
-  ContentFormat,
-  PhotoItem,
-  PostRecord,
-  PostStatus,
-  PostType,
-  UpdatePostInput,
+import { parseHttpUrl } from "../http-url";
+import {
+  nextMonotonicTimestamp,
+  type ContentFormat,
+  type PhotoItem,
+  type PostRecord,
+  type PostStatus,
+  type PostType,
+  type UpdatePostInput,
 } from "./types";
 
 export interface MicroformatsEntry {
@@ -109,13 +111,13 @@ function firstString(values: unknown[]): string | null {
 }
 
 function assertHttpUrl(raw: string, fieldName: string): string {
-  let parsed: URL;
+  let validUrl: URL;
   try {
-    parsed = new URL(raw);
+    validUrl = new URL(raw);
   } catch {
     throw new MicropubError(400, "invalid_request", `Invalid URL for ${fieldName}: ${raw}`);
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+  if (!parseHttpUrl(validUrl.toString())) {
     throw new MicropubError(400, "invalid_request", `${fieldName} must use http:// or https://`);
   }
   return raw;
@@ -379,9 +381,8 @@ export function applyMicropubUpdate(
   post: PostRecord,
   raw: Record<string, unknown>,
 ): UpdatePostInput {
-  const nextTimeMs = Math.max(Date.now(), Date.parse(post.updatedAt) + 1);
   const patch: UpdatePostInput = {
-    updatedAt: new Date(nextTimeMs).toISOString(),
+    updatedAt: nextMonotonicTimestamp(post.updatedAt),
   };
 
   let currentTags = [...post.tags];

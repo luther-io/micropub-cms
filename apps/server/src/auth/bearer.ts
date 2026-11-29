@@ -1,10 +1,8 @@
 import type { Context, MiddlewareHandler } from "hono";
-import type { Bindings } from "../env";
-import { D1TokenRepository, type AccessTokenRecord } from "./token-repo";
+import { getAppRepos, type AppEnv, type AuthTokenVariables } from "../context";
+import { hasRequiredScopes, insufficientScopeResponse } from "./guards";
 
-export interface AuthTokenVariables {
-  authToken: AccessTokenRecord;
-}
+export { hasRequiredScopes, type AuthTokenVariables };
 
 export async function extractBearerToken(c: Context): Promise<string | null> {
   const authHeader = c.req.header("Authorization");
@@ -32,22 +30,10 @@ export async function extractBearerToken(c: Context): Promise<string | null> {
   return null;
 }
 
-export function hasRequiredScopes(
-  grantedScopes: readonly string[],
-  requiredScopes: readonly string[],
-  mode: "all" | "any",
-): boolean {
-  if (requiredScopes.length === 0) return true;
-  const granted = new Set(grantedScopes);
-  return mode === "any"
-    ? requiredScopes.some((s) => granted.has(s))
-    : requiredScopes.every((s) => granted.has(s));
-}
-
 export function requireBearerToken(
   requiredScopes: string[],
   mode: "all" | "any" = "all",
-): MiddlewareHandler<{ Bindings: Bindings; Variables: AuthTokenVariables }> {
+): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const plaintext = await extractBearerToken(c);
     if (!plaintext) {
@@ -57,7 +43,7 @@ export function requireBearerToken(
       );
     }
 
-    const tokenRepo = new D1TokenRepository(c.env.DB);
+    const tokenRepo = getAppRepos(c).tokens;
     const record = await tokenRepo.findActiveByPlaintext(plaintext);
     if (!record) {
       return c.json(
@@ -67,14 +53,7 @@ export function requireBearerToken(
     }
 
     if (!hasRequiredScopes(record.scopes, requiredScopes, mode)) {
-      return c.json(
-        {
-          error: "insufficient_scope",
-          error_description: `Missing required scope: ${requiredScopes.join(" ")}`,
-          scope: requiredScopes.join(" "),
-        },
-        403,
-      );
+      return insufficientScopeResponse(c, requiredScopes);
     }
 
     c.set("authToken", record);
