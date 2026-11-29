@@ -528,31 +528,16 @@ export function PageShell({
                 </nav>
               )}
             </div>
-            <div class="topbar-actions">
-              <button
-                type="button"
-                class="theme-toggle"
-                data-theme-toggle="true"
-                aria-label="Toggle color theme"
-              >
-                <span class="theme-option-dark">
-                  <MoonIcon />
-                  <span>Dark</span>
-                </span>
-                <span class="theme-option-light">
-                  <SunIcon />
-                  <span>Light</span>
-                </span>
-              </button>
-              {hasNav && csrfToken && (
+            {hasNav && csrfToken && (
+              <div class="topbar-actions">
                 <form method="post" action="/admin/logout">
                   <input type="hidden" name="csrf_token" value={csrfToken} />
                   <button type="submit" class="btn btn-sm btn-secondary">
                     Sign Out
                   </button>
                 </form>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </header>
         <main
@@ -565,6 +550,26 @@ export function PageShell({
             {children}
           </div>
         </main>
+        <footer class="site-footer">
+          <div class="site-footer-inner">
+            <span class="muted">Micropub CMS</span>
+            <button
+              type="button"
+              class="theme-toggle"
+              data-theme-toggle="true"
+              aria-label="Toggle color theme"
+            >
+              <span class="theme-option-dark">
+                <MoonIcon />
+                <span>Dark</span>
+              </span>
+              <span class="theme-option-light">
+                <SunIcon />
+                <span>Light</span>
+              </span>
+            </button>
+          </div>
+        </footer>
         <script>{raw(UI_RUNTIME_SCRIPT)}</script>
       </body>
     </html>

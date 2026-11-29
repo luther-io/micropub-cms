@@ -260,6 +260,9 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(rendered).toContain('class="nav-tabs"');
     expect(rendered).toContain('aria-current="page"');
     expect(rendered).toContain('action="/admin/logout"');
+    expect(rendered).toContain('<footer class="site-footer">');
+    expect(rendered.split('<footer class="site-footer">')[1]).toContain("data-theme-toggle");
+    expect(rendered.split("</header>")[0]).not.toContain("data-theme-toggle");
     expect(rendered).toContain('for="mint-scope-create"');
     expect(rendered).toContain('id="mint-scope-create"');
     expect(rendered).toContain('command="show-modal"');

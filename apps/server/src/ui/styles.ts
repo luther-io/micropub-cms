@@ -117,6 +117,8 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   background-color: var(--bg);
   background-image:
     radial-gradient(64rem 38rem at 12% -6%, var(--wash-1), transparent 60%),
@@ -348,8 +350,27 @@ time {
 
 /* Main page containers */
 main {
+  width: 100%;
+  flex: 1 0 auto;
   margin: 0 auto;
-  padding: clamp(1.75rem, 4.5vw, 3.25rem) clamp(1rem, 3vw, 2rem) 4rem;
+  padding: clamp(1.75rem, 4.5vw, 3.25rem) clamp(1rem, 3vw, 2rem) 3.5rem;
+}
+
+.site-footer {
+  width: 100%;
+  border-top: 1px solid var(--glass-border);
+  background: var(--glass-bg-subtle);
+}
+
+.site-footer-inner {
+  max-width: 66rem;
+  margin: 0 auto;
+  padding: 0.9rem clamp(1rem, 3vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .main-centered {
