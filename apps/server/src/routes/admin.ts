@@ -3,16 +3,19 @@ import { randomHex, timingSafeEqual } from "../crypto";
 import type { Bindings } from "../env";
 import { parseConfig } from "../env";
 import type { GitHubOAuthClient } from "../auth/github";
+import { D1SessionRepository } from "../auth/session-repo";
 import {
   adminCsrfForbiddenResponse,
   clearSessionCookie,
   createAdminCsrfToken,
   extractAdminCsrfToken,
   getSessionUser,
+  noStoreHeaders,
   prefersJson,
   readAndClearOAuthStateCookie,
   requireAdminCsrf,
   requireAdminSession,
+  revokeCurrentSession,
   sanitizeReturnTo,
   setOAuthStateCookie,
   setSessionCookie,
@@ -51,6 +54,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
   Variables: SessionVariables;
 }> {
   const app = new Hono<{ Bindings: Bindings; Variables: SessionVariables }>();
+
+  app.use("/admin", noStoreHeaders);
+  app.use("/admin/*", noStoreHeaders);
+  app.use("/login", noStoreHeaders);
+  app.use("/auth/github", noStoreHeaders);
+  app.use("/auth/github/*", noStoreHeaders);
 
   app.get("/login", async (c) => {
     const config = parseConfig(c.env);
@@ -168,7 +177,18 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
         return adminCsrfForbiddenResponse(c);
       }
     }
+    await revokeCurrentSession(c, config);
+    return c.redirect("/login", 302);
+  });
+
+  app.post("/admin/logout-all", requireAdminSession, requireAdminCsrf, async (c) => {
+    const config = parseConfig(c.env);
+    const user = c.get("sessionUser");
+    await new D1SessionRepository(c.env.DB).revokeAllForUser(user.id);
     clearSessionCookie(c, config);
+    if (prefersJson(c)) {
+      return c.json({ revoked: true }, 200);
+    }
     return c.redirect("/login", 302);
   });
 
@@ -185,7 +205,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
         <ul>
           <li><a href="/admin/sites">Manage Sites</a></li>
           <li><a href="/admin/tokens">Manage Access Tokens</a></li>
-        </ul>`,
+        </ul>
+        <form method="post" action="/admin/logout-all">${csrfInput(csrfToken)}<button type="submit">Sign out all sessions</button></form>`,
       ),
     );
   });
@@ -327,26 +348,28 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       ? ((await c.req.json()) as Record<string, unknown>)
       : ((await c.req.parseBody()) as Record<string, unknown>);
 
+    const hasMediaBaseUrl = body.media_base_url !== undefined || body.mediaBaseUrl !== undefined;
+    const rawMediaBaseUrl =
+      body.media_base_url !== undefined ? body.media_base_url : body.mediaBaseUrl;
+    const hasDeployWebhookUrl =
+      body.deploy_webhook_url !== undefined || body.deployWebhookUrl !== undefined;
+    const rawDeployWebhookUrl =
+      body.deploy_webhook_url !== undefined ? body.deploy_webhook_url : body.deployWebhookUrl;
+
     try {
       const updated = await siteRepo.update(siteId, user.id, {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
         ...(body.site_url !== undefined || body.siteUrl !== undefined
           ? { siteUrl: String(body.site_url ?? body.siteUrl) }
           : {}),
-        ...(body.media_base_url !== undefined || body.mediaBaseUrl !== undefined
+        ...(hasMediaBaseUrl
           ? {
-              mediaBaseUrl:
-                (body.media_base_url ?? body.mediaBaseUrl) === null
-                  ? null
-                  : String(body.media_base_url ?? body.mediaBaseUrl),
+              mediaBaseUrl: rawMediaBaseUrl === null ? null : String(rawMediaBaseUrl),
             }
           : {}),
-        ...(body.deploy_webhook_url !== undefined || body.deployWebhookUrl !== undefined
+        ...(hasDeployWebhookUrl
           ? {
-              deployWebhookUrl:
-                (body.deploy_webhook_url ?? body.deployWebhookUrl) === null
-                  ? null
-                  : String(body.deploy_webhook_url ?? body.deployWebhookUrl),
+              deployWebhookUrl: rawDeployWebhookUrl === null ? null : String(rawDeployWebhookUrl),
             }
           : {}),
         ...(body.is_default !== undefined || body.isDefault !== undefined

@@ -63,13 +63,13 @@ Paste that output as `SESSION_SECRET`, along with your GitHub OAuth App credenti
 
 ## 5. Apply Local D1 Database Migrations
 
-Initialize Wrangler's local SQLite-backed D1 database (`0001_users.sql` through `0005_posts.sql`):
+Initialize Wrangler's local SQLite-backed D1 database (`0001_users.sql` through `0006_sessions.sql`):
 
 ```bash
 pnpm db:migrate:local
 ```
 
-When Wrangler prompts to confirm applying migrations to the local database `DB`, confirm (`y`). You should see all 5 migrations applied cleanly. (If Wrangler prints `No migrations to apply`, your local database is already up to date.)
+When Wrangler prompts to confirm applying migrations to the local database `DB`, confirm (`y`). You should see all 6 migrations applied cleanly. (If Wrangler prints `No migrations to apply`, your local database is already up to date.)
 
 ---
 
@@ -109,7 +109,7 @@ In a second terminal:
    curl -i http://localhost:8787/health
    ```
 
-   **Expected:** `HTTP/1.1 200 OK` and `{"status":"ok"}`.
+   **Expected:** `HTTP/1.1 200 OK` and `{"status":"ok"}`. If environment configuration is invalid, `/health` returns `500` with `{"status":"error","message":"Invalid configuration"}` (detailed validation errors are logged server-side only).
 
 2. **Check IndieAuth `Link` headers on root:**
 
@@ -136,6 +136,7 @@ In a second terminal:
    - You should be redirected to `/login` (not logged in yet).
 2. Click **Sign in with GitHub** and authorize the local OAuth App.
    - You should land back on **`http://localhost:8787/admin`**, showing your GitHub handle.
+   - `/admin` sessions are stored hashed in D1 (`sessions` table). Use **Log out** (`POST /admin/logout`) to revoke the current session or **Sign out all sessions** (`POST /admin/logout-all`) to invalidate every active admin session.
 3. Optional security check: if you set `ALLOWED_GITHUB_USERS` to a different username temporarily and restart `pnpm dev`, signing in with your own GitHub account should be rejected (`403`).
 
 ---
@@ -408,11 +409,12 @@ Use your full `$MPCMS_TOKEN` set in Step D:
 
 ---
 
-## 8. Running Automated Tests & Typechecking
+## 8. Running Automated Tests, Linting & Typechecking
 
-Run the automated Vitest suite (uses `@cloudflare/vitest-plugin` against isolated Workers/D1/R2 per test) and TypeScript check from the repo root:
+Run formatting/lint checks, TypeScript typechecking, and the automated Vitest suite (uses `@cloudflare/vitest-plugin` against isolated Workers/D1/R2 per test) from the repo root:
 
 ```bash
+pnpm check
 pnpm test
 pnpm typecheck
 ```

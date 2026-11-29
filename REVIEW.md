@@ -12,6 +12,24 @@ Read these short documents before flagging design or terminology issues:
 - [docs/adr/0002-hono-jsx-and-token-css-admin-ui.md](./docs/adr/0002-hono-jsx-and-token-css-admin-ui.md) — `hono/jsx` + zero-build CSS design-token UI architecture.
 - [DEVELOPMENT.md](./DEVELOPMENT.md) — Local setup, D1 migrations, and manual testing.
 
+## Severity
+
+- **Important:** Findings that would break behavior, leak data, or lose content — incorrect logic, a query not scoped by `site_id`, a missing scope or CSRF check, plaintext **Access Tokens** in D1 or logs, unescaped user input in HTML, a changed **Canonical URL** on a published **Post**, a hard delete where a soft delete is required, or a D1 migration that is not backward compatible.
+- **Nit:** Everything else — style, naming, refactoring, documentation polish, and accessibility or UI refinements that do not block a task.
+
+Cite `file:line` for every finding. Only report an Important finding when the failing input or request can be stated concretely.
+
+## Nit Cap
+
+Report at most five Nits per review. If there are more, keep the five most useful and drop the rest.
+
+## Do Not Report
+
+- Anything CI already enforces: formatting (`oxfmt`), lint (`oxlint`), type errors, failing tests, the Worker bundle dry run, and the `ISC-20` personal-domain grep.
+- `pnpm-lock.yaml`, `node_modules/`, and `.pnpm-store/`.
+- Pre-existing issues in code the pull request does not change.
+- Test-only code that intentionally violates production rules (e.g. plaintext `mp_*` tokens in fixtures under `apps/server/test/`).
+
 ## High-Signal Review Checks
 
 ### 1. Security & Multi-Site Isolation
@@ -34,7 +52,13 @@ Read these short documents before flagging design or terminology issues:
 - **Destructive actions:** **Access Token** `Revoke`/`Delete` and **Site** deletion must require confirmation (e.g., native `<dialog>`) with clear consequences, never immediate one-click loss.
 - **Web Interface Guidelines:** Check accessible `<label>` associations, `:focus-visible` outlines, native light/dark mode (`color-scheme: light dark`), `aria-live="polite"` status updates, and `prefers-reduced-motion` support.
 
-### 4. Verification
+### 4. Linked Issues
+
+- **Claimed fixes are real:** For every issue a pull request claims to resolve — `Closes #N` in the description or a `fix(#N)` / `feat(#N)` commit subject — read the issue and confirm the diff resolves what it describes. Report as Important when a claimed issue is untouched by the diff, only partly addressed, or its reported failure would still occur.
+- **Mentions are not claims:** Issues referenced only for context (e.g. `docs(#N)` commits or "see #N") need no fix in the diff.
+- **Unreadable issues:** If an issue cannot be read, say so in the review instead of assuming it is fixed.
+
+### 5. Verification
 
 - All PRs must pass `pnpm check` (`oxfmt --check`, `oxlint`, `pnpm -r typecheck`, and `pnpm -r test`).
 

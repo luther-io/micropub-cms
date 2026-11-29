@@ -337,4 +337,95 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
     const tokenJson = (await tokenRes.json()) as { me: string };
     expect(tokenJson.me).toBe("https://real-owner.example.com");
   });
+
+  it("defaults omitted IndieAuth scope to least-privilege create and sets no-store headers", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+
+    // Log in to /admin
+    const startGitHubRes = await app.fetch(
+      new Request("http://localhost:8787/auth/github?return_to=%2Fadmin"),
+      testEnv,
+    );
+    const jar = parseCookieJar(startGitHubRes);
+    const ghState = new URL(startGitHubRes.headers.get("location")!).searchParams.get("state")!;
+    const cbRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth/github/callback?code=owner-code&state=${encodeURIComponent(ghState)}`,
+        { headers: { Cookie: formatCookieHeader(jar) } },
+      ),
+      testEnv,
+    );
+    parseCookieJar(cbRes, jar);
+    const cookieHeader = formatCookieHeader(jar);
+
+    const verifier = "pkce-verifier-for-default-scope-test-12345";
+    const challenge = await sha256Base64Url(verifier);
+    const consentRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/auth?${new URLSearchParams({
+          response_type: "code",
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          state: "default-scope",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        }).toString()}`,
+        { headers: { Cookie: cookieHeader } },
+      ),
+      testEnv,
+    );
+    expect(consentRes.status).toBe(200);
+    expect(consentRes.headers.get("cache-control")).toBe("no-store");
+    expect(consentRes.headers.get("pragma")).toBe("no-cache");
+
+    const consentHtml = await consentRes.text();
+    expect(consentHtml).toContain("<code>create</code>");
+    expect(consentHtml).not.toContain("create update delete media read");
+    const csrfToken = consentHtml.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
+
+    const approveRes = await app.fetch(
+      new Request("http://localhost:8787/auth", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          state: "default-scope",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          decision: "approve",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(approveRes.status).toBe(302);
+    const code = new URL(approveRes.headers.get("location")!).searchParams.get("code")!;
+
+    const tokenRes = await app.fetch(
+      new Request("http://localhost:8787/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: "https://outpost.example.test/",
+          redirect_uri: "https://outpost.example.test/callback",
+          code_verifier: verifier,
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(tokenRes.status).toBe(200);
+    expect(tokenRes.headers.get("cache-control")).toBe("no-store");
+    expect(tokenRes.headers.get("pragma")).toBe("no-cache");
+    const tokenJson = (await tokenRes.json()) as { scope: string };
+    expect(tokenJson.scope).toBe("create");
+  });
 });

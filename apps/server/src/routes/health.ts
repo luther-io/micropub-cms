@@ -9,10 +9,11 @@ healthRoute.get("/health", (c) => {
     parseConfig(c.env);
     return c.json({ status: "ok" }, 200);
   } catch (error) {
+    console.error("Health check configuration error:", error);
     return c.json(
       {
         status: "error",
-        message: error instanceof Error ? error.message : "Invalid configuration",
+        message: "Invalid configuration",
       },
       500,
     );

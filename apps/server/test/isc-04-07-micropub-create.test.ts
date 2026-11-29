@@ -392,4 +392,43 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     expect(p2.status).toBe(201);
     expect(new Set([p1.headers.get("location"), p2.headers.get("location")]).size).toBe(2);
   });
+
+  it("returns 400 invalid_request for null, array, or primitive JSON request bodies", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const mintRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Test Token", scopes: "create" }),
+      }),
+      testEnv,
+    );
+    const { token } = (await mintRes.json()) as { token: string };
+
+    for (const rawBody of ["null", "[]", '"just-a-string"']) {
+      const res = await app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: rawBody,
+        }),
+        testEnv,
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "invalid_request" });
+    }
+  });
 });

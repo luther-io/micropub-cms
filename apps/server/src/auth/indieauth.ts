@@ -6,12 +6,18 @@ import { D1SiteRepository, type SiteRecord } from "../sites/site-repo";
 import { escapeHtml, renderHtmlPage } from "../ui/html";
 import { D1AuthCodeRepository } from "./auth-code-repo";
 import { requireBearerToken, type AuthTokenVariables } from "./bearer";
-import { getSessionUser, requireAdminSession, type SessionVariables } from "./session";
+import {
+  getSessionUser,
+  noStoreHeaders,
+  requireAdminSession,
+  type SessionVariables,
+} from "./session";
 import { D1TokenRepository, normalizeScopes } from "./token-repo";
 
 const SUPPORTED_SCOPES = ["create", "update", "delete", "media", "read", "draft"];
 
 interface ConsentCsrfPayload {
+  purpose: "indieauth_consent";
   userId: string;
   clientId: string;
   redirectUri: string;
@@ -44,6 +50,9 @@ export function createIndieAuthRoutes(): Hono<{
     Bindings: Bindings;
     Variables: SessionVariables & AuthTokenVariables;
   }>();
+
+  app.use("/auth", noStoreHeaders);
+  app.use("/token", noStoreHeaders);
 
   app.get("/.well-known/oauth-authorization-server", (c) => {
     const config = parseConfig(c.env);
@@ -103,7 +112,7 @@ export function createIndieAuthRoutes(): Hono<{
     const state = c.req.query("state");
     const codeChallenge = c.req.query("code_challenge");
     const codeChallengeMethod = c.req.query("code_challenge_method");
-    const scope = c.req.query("scope")?.trim() || "create update delete media read";
+    const scope = c.req.query("scope")?.trim() || "create";
 
     if (
       responseType !== "code" ||
@@ -137,6 +146,7 @@ export function createIndieAuthRoutes(): Hono<{
     const sites = await siteRepo.listByUser(user.id);
     const csrfToken = await signPayload<ConsentCsrfPayload>(
       {
+        purpose: "indieauth_consent",
         userId: user.id,
         clientId,
         redirectUri,
@@ -197,7 +207,7 @@ export function createIndieAuthRoutes(): Hono<{
     const state = String(body.state ?? "");
     const codeChallenge = String(body.code_challenge ?? "");
     const codeChallengeMethod = String(body.code_challenge_method ?? "");
-    const scope = String(body.scope ?? "create update delete media read");
+    const scope = String(body.scope ?? "").trim() || "create";
     const siteIdRaw = String(body.site_id ?? "").trim();
     const decision = String(body.decision ?? "approve");
 
@@ -216,6 +226,7 @@ export function createIndieAuthRoutes(): Hono<{
     const csrf = await verifyPayload<ConsentCsrfPayload>(csrfToken, config.sessionSecret);
     if (
       !csrf ||
+      csrf.purpose !== "indieauth_consent" ||
       csrf.userId !== user.id ||
       csrf.clientId !== clientId ||
       csrf.redirectUri !== redirectUri

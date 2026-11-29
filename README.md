@@ -4,7 +4,7 @@ A lightweight, open-source headless CMS built around the [W3C Micropub](https://
 
 Publish and edit posts from native IndieWeb apps like [OutPost](https://jimmitchell.dev/outpost/), host your Markdown and photos on your own domain, and build your website with any static site generator — Astro, Hugo, Eleventy, or anything else that speaks Micropub.
 
-> **Status:** Building in public — core Micropub, IndieAuth, multi-site, and token management endpoints (Issues #1–#8) are implemented and testable locally; media uploads, Markdown importer, and deploy webhooks (#9–#12) are next. See [DEVELOPMENT.md](./DEVELOPMENT.md) to run it locally.
+> **Status:** Building in public — core Micropub, IndieAuth 1.1, multi-site management, revocable D1 `/admin` sessions, scoped Bearer tokens, and CI/security hardening (Issues #1–#8, #22–#33) are implemented and tested locally; media uploads (#9), Markdown/MDX importer (#10–#11), deploy webhooks (#12), and `/admin` UI polish (#15–#21) are next. See [DEVELOPMENT.md](./DEVELOPMENT.md) to run it locally.
 
 ---
 
@@ -37,7 +37,7 @@ OutPost (Mac / iOS) or any Micropub client
         │  IndieAuth login + Micropub (create, edit, draft, delete, upload)
         ▼
 Micropub CMS (Cloudflare Worker)
-   ├── Cloudflare D1   Canonical Markdown posts, tags, media metadata, hashed tokens
+   ├── Cloudflare D1   Canonical Markdown posts, tags, media metadata, hashed sessions & tokens
    ├── Cloudflare R2   Immutable content-hashed images served on your CDN domain
    └── Deploy Hook     HTTP POST on public changes (never on draft-only saves)
         │
@@ -52,25 +52,26 @@ Your Static Site (Astro, Hugo, Eleventy, …)
 
 ### 1. Micropub, IndieAuth & Media Server
 
-- **Passwordless GitHub OAuth & IndieAuth 1.1 (PKCE):** Sign into `/admin` with GitHub OAuth (zero passwords stored, schema ready for Google SSO later), claim your instance on first login (no public signups in v1), and let apps like OutPost sign in directly against your domain.
-- **Multiple sites per user:** Manage one or more publishing destinations (`sites` in D1) from `/admin`, each with its own `site_url`, optional media CDN override, and optional deploy webhook — routed via Micropub `destination` / `mp-destination` or site-pinned tokens.
-- **Revocable, scoped access tokens:** Mint separate named tokens for your Mac, iPhone, importer scripts, and site builds in `/admin`, and revoke any one independently.
-- **Five post types with opinionated URLs:**
+- [x] **Passwordless GitHub OAuth & IndieAuth 1.1 (PKCE):** Sign into `/admin` with GitHub OAuth (zero passwords stored, fail-closed `ALLOWED_GITHUB_USERS` allowlist, hashed revocable D1 sessions with single and all-session logout, CSRF & `no-store` cache protection, schema ready for Google SSO later), claim your instance on first login (no public signups in v1), and let apps like OutPost sign in directly against your domain (defaulting omitted scope to least-privilege `create`).
+- [x] **Multiple sites per user:** Manage one or more publishing destinations (`sites` in D1) from `/admin`, each with its own `site_url`, optional media CDN override, and optional deploy webhook — routed via Micropub `destination` / `mp-destination` or site-pinned tokens.
+- [x] **Revocable, scoped access tokens:** Mint separate named tokens for your Mac, iPhone, importer scripts, and site builds in `/admin`, and revoke or delete any one independently.
+- [x] **Five post types with opinionated URLs:**
   - **Articles** (`/articles/{slug}/`) — titled long-form Markdown posts
   - **Notes** (`/notes/{slug}/`) — short untitled text posts
-  - **Photos** (`/photos/{slug}/`) — single or multi-image posts with captions and alt text
+  - **Photos** (`/photos/{slug}/`) — single or multi-image posts with captions and alt text (payload validation implemented; R2 upload endpoint tracked in #9)
   - **Bookmarks** (`/bookmarks/{slug}/`) — external links (`bookmark-of`) with optional titles and commentary
   - **Replies** (`/replies/{slug}/`) — commentary responding to external articles, tweets, or posts (`in-reply-to`)
-- **Full editing lifecycle:** drafts (`post-status: draft`), edits (`replace`, `add`, `delete` while keeping published URLs immutable for SEO), soft-deletes, and `undelete` recovery (uploaded R2 media is never lost on delete).
-- **Per-site media endpoint (`POST /media` & `GET /media?q=source`):** uploads standard web images (JPEG, PNG, WebP, GIF, AVIF up to 20 MB) to R2 under isolated per-site immutable content-hashed URLs with SHA-256 deduplication.
-- **W3C conformance:** built to pass applicable server conformance checks on [micropub.rocks](https://micropub.rocks/).
+- [x] **Full editing lifecycle:** drafts (`post-status: draft`), edits (`replace`, `add`, `delete` while keeping published URLs immutable for SEO), soft-deletes, and `undelete` recovery (uploaded R2 media is never lost on delete).
+- [ ] **Per-site media endpoint (`POST /media` & `GET /media?q=source`):** uploads standard web images (JPEG, PNG, WebP, GIF, AVIF up to 20 MB) to R2 under isolated per-site immutable content-hashed URLs with SHA-256 deduplication (#9).
+- [ ] **Automatic deploy webhooks:** triggers per-site `deploy_webhook_url` on public content mutations while suppressing draft-only saves and bulk imports (#12).
+- [ ] **W3C conformance:** pass applicable server conformance checks on [micropub.rocks](https://micropub.rocks/) (#14).
 
 ### 2. Markdown / MDX Importer CLI
 
-- Migrates existing Astro `.md` and `.mdx` articles and local images over the server's real HTTP media and Micropub endpoints.
-- Preserves existing frontmatter slugs and publish dates verbatim so SEO and existing bookmarks never break.
-- Supports `--dry-run` previews, converts Astro `<Image>` imports and legacy tags to clean Markdown/HTML, warns without aborting on missing files, and is safely idempotent on re-runs.
-- Imported articles immediately appear in OutPost ready to browse and edit.
+- [ ] Migrate existing Astro `.md` and `.mdx` articles and local images over the server's real HTTP media and Micropub endpoints (#10–#11).
+- [ ] Preserve existing frontmatter slugs and publish dates verbatim so SEO and existing bookmarks never break.
+- [ ] Support `--dry-run` previews, convert Astro `<Image>` imports and legacy tags to clean Markdown/HTML, warn without aborting on missing files, and stay safely idempotent on re-runs.
+- [ ] Imported articles immediately appear in OutPost ready to browse and edit.
 
 > **Frontend integrations:** Any static site generator can consume `GET /micropub?q=source` directly. A standalone Astro Content Layer plugin is planned in a separate repository.
 
@@ -87,7 +88,7 @@ Deployment-level bindings and secrets live in Wrangler config and secrets (see [
 | `GITHUB_CLIENT_ID`     | GitHub OAuth App client ID for `/admin` login                                       | `Ov23li...`                    |
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth App client secret                                                      | Set via `wrangler secret`      |
 | `ALLOWED_GITHUB_USERS` | Required comma-separated GitHub usernames allowed to sign in                        | `octocat`                      |
-| `SESSION_SECRET`       | Secret key signing `/admin` login cookies                                           | Set via `wrangler secret`      |
+| `SESSION_SECRET`       | Secret key signing `/admin` sessions, OAuth state, and CSRF tokens (min 16 chars)   | Set via `wrangler secret`      |
 
 ---
 
