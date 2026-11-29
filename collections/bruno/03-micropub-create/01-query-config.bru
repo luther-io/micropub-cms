@@ -1,0 +1,29 @@
+meta {
+  name: Query Config (q=config)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=config
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: config
+}
+
+assert {
+  res.status: eq 200
+  res.body.media-endpoint: isString
+  res.body.post-types.length: eq 5
+}
+
+tests {
+  test("Config includes configured siteUrl in destinations", function () {
+    const siteUrl = bru.getEnvVar("siteUrl");
+    const destinations = (res.getBody().destination || []).map(function (d) { return d.uid; });
+    expect(destinations).to.include(siteUrl);
+  });
+}

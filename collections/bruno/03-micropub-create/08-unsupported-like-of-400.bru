@@ -1,0 +1,29 @@
+meta {
+  name: Create Unsupported Post Type (like-of -> 400)
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "type": ["h-entry"],
+    "properties": {
+      "like-of": ["https://example.org/post/1"]
+    }
+  }
+}
+
+assert {
+  res.status: eq 400
+  res.body.error: isString
+}

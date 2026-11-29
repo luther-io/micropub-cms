@@ -1,0 +1,20 @@
+meta {
+  name: Verify Deleted Post Returns 404
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=source&url={{articleUrl}}
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: source
+  url: {{articleUrl}}
+}
+
+assert {
+  res.status: eq 404
+}

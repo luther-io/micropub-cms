@@ -1,0 +1,41 @@
+meta {
+  name: Create Note
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "type": ["h-entry"],
+    "properties": {
+      "content": ["Hello from my local Micropub server!"],
+      "category": ["indieweb", "testing"]
+    }
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.headers.location: isString
+  res.body.url: isString
+}
+
+tests {
+  test("Location points under siteUrl /notes/ and matches json.url", function () {
+    const body = res.getBody();
+    const location = res.getHeader("location") || "";
+    const prefix = bru.getEnvVar("siteUrl") + "/notes/";
+    expect(location).to.include(prefix);
+    expect(body.url).to.equal(location);
+  });
+}

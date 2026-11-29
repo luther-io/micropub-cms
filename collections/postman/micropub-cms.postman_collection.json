@@ -1,0 +1,789 @@
+{
+  "info": {
+    "name": "Micropub CMS Local API",
+    "_postman_id": "4e8e3f44-94a7-4b4e-8b5b-3a9d6f4e1c01",
+    "description": "Executable Postman & Bruno collection for testing Micropub CMS (Issues #1-#8). Set `mpcmsToken` (and optionally `mpcmsReadToken`) in Collection Variables from /admin/tokens before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{mpcmsToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8787",
+      "type": "string"
+    },
+    {
+      "key": "mpcmsToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "mpcmsReadToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "siteUrl",
+      "value": "https://example.com",
+      "type": "string"
+    },
+    {
+      "key": "secondSiteUrl",
+      "value": "https://notes.example.com",
+      "type": "string"
+    },
+    {
+      "key": "articleUrl",
+      "value": "https://example.com/articles/my-first-local-article/",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health & Discovery",
+      "item": [
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response confirms healthy status', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health"
+          }
+        },
+        {
+          "name": "Root IndieAuth Link Headers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Link header advertises indieauth-metadata and micropub', function () {",
+                  "  const link = pm.response.headers.get('Link') || '';",
+                  "  pm.expect(link).to.include('rel=\"indieauth-metadata\"');",
+                  "  pm.expect(link).to.include('rel=\"micropub\"');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/"
+          }
+        },
+        {
+          "name": "IndieAuth Server Metadata",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Metadata exposes IndieAuth 1.1 endpoints and S256 PKCE', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.authorization_endpoint).to.be.a('string').and.not.empty;",
+                  "  pm.expect(json.token_endpoint).to.be.a('string').and.not.empty;",
+                  "  pm.expect(json.code_challenge_methods_supported).to.include('S256');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/.well-known/oauth-authorization-server"
+          }
+        },
+        {
+          "name": "OpenAPI 3.0 Spec",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Schema declares OpenAPI 3.0.3 and /micropub path', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.openapi).to.eql('3.0.3');",
+                  "  pm.expect(json.paths).to.have.property('/micropub');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/openapi.json"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Auth Checks",
+      "item": [
+        {
+          "name": "Unauthenticated Request (Expected 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects unauthenticated request with 401', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Returns OAuth error payload', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.error).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=config"
+          }
+        },
+        {
+          "name": "Read-Only Token Create (Expected 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const readToken = (pm.collectionVariables.get('mpcmsReadToken') || '').trim();",
+                  "if (!readToken) {",
+                  "  pm.test.skip('Skipped: set an active read-only token in mpcmsReadToken to run the 403 scope check');",
+                  "} else {",
+                  "  pm.test('Rejects active read-only token with 403 insufficient_scope', function () {",
+                  "    if (pm.response.code === 401) {",
+                  "      pm.expect.fail('Got 401 Unauthorized instead of 403 — check that mpcmsReadToken is an ACTIVE (not revoked/deleted) read-only token.');",
+                  "    }",
+                  "    pm.response.to.have.status(403);",
+                  "    pm.expect(pm.response.json().error).to.eql('insufficient_scope');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{mpcmsReadToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"properties\": {\n    \"content\": [\"Should fail with 403 when using read-only token\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Micropub Capabilities & Create",
+      "item": [
+        {
+          "name": "Query Config (q=config)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Config advertises media-endpoint, 5 post-types, and siteUrl destination', function () {",
+                  "  const json = pm.response.json();",
+                  "  const siteUrl = pm.collectionVariables.get('siteUrl');",
+                  "  pm.expect(json['media-endpoint']).to.be.a('string').and.not.empty;",
+                  "  pm.expect(json['post-types']).to.be.an('array').with.lengthOf(5);",
+                  "  const destinations = (json.destination || []).map(function (d) { return d.uid; });",
+                  "  pm.expect(destinations).to.include(siteUrl);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=config"
+          }
+        },
+        {
+          "name": "Query Syndicate Targets (q=syndicate-to)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns syndicate-to array', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json['syndicate-to']).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=syndicate-to"
+          }
+        },
+        {
+          "name": "Create Note",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns Location under siteUrl /notes/ matching json.url', function () {",
+                  "  const json = pm.response.json();",
+                  "  const location = pm.response.headers.get('Location') || '';",
+                  "  const prefix = pm.collectionVariables.get('siteUrl') + '/notes/';",
+                  "  pm.expect(location).to.include(prefix);",
+                  "  pm.expect(json.url).to.eql(location);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"properties\": {\n    \"content\": [\"Hello from my local Micropub server!\"],\n    \"category\": [\"indieweb\", \"testing\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        },
+        {
+          "name": "Create Article",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns Location under siteUrl /articles/ and saves articleUrl', function () {",
+                  "  const json = pm.response.json();",
+                  "  const location = pm.response.headers.get('Location') || '';",
+                  "  const prefix = pm.collectionVariables.get('siteUrl') + '/articles/';",
+                  "  pm.expect(location).to.include(prefix);",
+                  "  pm.expect(json.url).to.eql(location);",
+                  "  pm.collectionVariables.set('articleUrl', json.url);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"properties\": {\n    \"name\": [\"My First Local Article\"],\n    \"content\": [\"Full article body goes here.\"],\n    \"category\": [\"writing\", \"indieweb\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        },
+        {
+          "name": "Create Bookmark",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns Location under siteUrl /bookmarks/ matching json.url', function () {",
+                  "  const json = pm.response.json();",
+                  "  const location = pm.response.headers.get('Location') || '';",
+                  "  const prefix = pm.collectionVariables.get('siteUrl') + '/bookmarks/';",
+                  "  pm.expect(location).to.include(prefix);",
+                  "  pm.expect(json.url).to.eql(location);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"properties\": {\n    \"name\": [\"IndieWeb Micropub Spec\"],\n    \"bookmark-of\": [\"https://micropub.spec.indieweb.org/\"],\n    \"content\": [\"Great reference for Micropub.\"],\n    \"category\": [\"indieweb\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        },
+        {
+          "name": "Create Draft (Second Site)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns Location under secondSiteUrl /notes/ matching json.url', function () {",
+                  "  const json = pm.response.json();",
+                  "  const location = pm.response.headers.get('Location') || '';",
+                  "  const prefix = pm.collectionVariables.get('secondSiteUrl') + '/notes/';",
+                  "  pm.expect(location).to.include(prefix);",
+                  "  pm.expect(json.url).to.eql(location);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"mp-destination\": \"{{secondSiteUrl}}\",\n  \"properties\": {\n    \"content\": [\"Draft note for second site\"],\n    \"post-status\": [\"draft\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        },
+        {
+          "name": "Query Categories (q=category)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Categories include indieweb, testing, and writing', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.categories).to.be.an('array');",
+                  "  pm.expect(json.categories).to.include.members(['indieweb', 'testing', 'writing']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=category"
+          }
+        },
+        {
+          "name": "Create Unsupported Post Type (like-of -> 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects unsupported like-of with 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Returns error payload', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.error).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"properties\": {\n    \"like-of\": [\"https://example.org/post/1\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Micropub Query (q=source)",
+      "item": [
+        {
+          "name": "List Published Posts (Default Site)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns published posts list including newly created articleUrl', function () {",
+                  "  const json = pm.response.json();",
+                  "  const articleUrl = pm.collectionVariables.get('articleUrl');",
+                  "  pm.expect(json.items).to.be.an('array');",
+                  "  pm.expect(json.items.length).to.be.at.least(1);",
+                  "  pm.expect(json.paging.total).to.be.at.least(3);",
+                  "  const urls = json.items.map(function (item) {",
+                  "    return item.properties && item.properties.url && item.properties.url[0];",
+                  "  });",
+                  "  pm.expect(urls).to.include(articleUrl);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=source&limit=10&offset=0"
+          }
+        },
+        {
+          "name": "List Second Site (Include Drafts)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Includes draft posts on secondSiteUrl', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.items).to.be.an('array');",
+                  "  const hasDraft = json.items.some(function (item) {",
+                  "    const statuses = item.properties && item.properties['post-status'];",
+                  "    return Array.isArray(statuses) && statuses.includes('draft');",
+                  "  });",
+                  "  pm.expect(hasDraft).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=source&mp-destination={{secondSiteUrl}}&post-status=all"
+          }
+        },
+        {
+          "name": "Get Single Post by URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns full h-entry matching articleUrl', function () {",
+                  "  const json = pm.response.json();",
+                  "  const articleUrl = pm.collectionVariables.get('articleUrl');",
+                  "  pm.expect(json.type).to.include('h-entry');",
+                  "  pm.expect(json.properties.url).to.include(articleUrl);",
+                  "  pm.expect(json.properties.name).to.include('My First Local Article');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=source&url={{articleUrl}}"
+          }
+        },
+        {
+          "name": "Get Single Post (Filtered Properties)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns only requested properties (name and category)', function () {",
+                  "  const json = pm.response.json();",
+                  "  const keys = Object.keys(json.properties || {}).sort();",
+                  "  pm.expect(keys).to.eql(['category', 'name']);",
+                  "  pm.expect(json.properties).to.not.have.property('content');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=source&url={{articleUrl}}&properties[]=name&properties[]=category"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Micropub Update, Delete & Undelete",
+      "item": [
+        {
+          "name": "Update Article",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Canonical URL remains immutable after title update', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.url).to.eql(pm.collectionVariables.get('articleUrl'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"update\",\n  \"url\": \"{{articleUrl}}\",\n  \"replace\": {\n    \"name\": [\"Updated Article Title\"],\n    \"content\": [\"Updated body content.\"]\n  },\n  \"add\": {\n    \"category\": [\"edited\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        },
+        {
+          "name": "Soft-Delete Article",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Confirms deleted: true', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.deleted).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"delete\",\n  \"url\": \"{{articleUrl}}\"\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        },
+        {
+          "name": "Verify Deleted Post Returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted post is hidden from q=source (404)', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=source&url={{articleUrl}}"
+          }
+        },
+        {
+          "name": "Restore (Undelete) Article",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns restored canonical URL', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.url).to.eql(pm.collectionVariables.get('articleUrl'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"undelete\",\n  \"url\": \"{{articleUrl}}\"\n}"
+            },
+            "url": "{{baseUrl}}/micropub"
+          }
+        },
+        {
+          "name": "Verify Restored Post Returns 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Restored post is visible again (200)', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Post reflects updated title and added edited category', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.properties.name).to.include('Updated Article Title');",
+                  "  pm.expect(json.properties.category).to.include('edited');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/micropub?q=source&url={{articleUrl}}"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+meta {
+  name: Update Article
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "action": "update",
+    "url": "{{articleUrl}}",
+    "replace": {
+      "name": ["Updated Article Title"],
+      "content": ["Updated body content."]
+    },
+    "add": {
+      "category": ["edited"]
+    }
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.url: eq {{articleUrl}}
+}

@@ -1,0 +1,42 @@
+meta {
+  name: Create Draft (Second Site)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "type": ["h-entry"],
+    "mp-destination": "{{secondSiteUrl}}",
+    "properties": {
+      "content": ["Draft note for second site"],
+      "post-status": ["draft"]
+    }
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.headers.location: isString
+  res.body.url: isString
+}
+
+tests {
+  test("Location points under secondSiteUrl /notes/ and matches json.url", function () {
+    const body = res.getBody();
+    const location = res.getHeader("location") || "";
+    const prefix = bru.getEnvVar("secondSiteUrl") + "/notes/";
+    expect(location).to.include(prefix);
+    expect(body.url).to.equal(location);
+  });
+}

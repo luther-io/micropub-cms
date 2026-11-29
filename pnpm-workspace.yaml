@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+
+# Wait 3 days before installing newly published transitive deps (matches luther-io/renovate-config)
+minimumReleaseAge: 4320

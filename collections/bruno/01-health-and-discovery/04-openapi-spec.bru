@@ -1,0 +1,22 @@
+meta {
+  name: OpenAPI 3.0 Spec
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/openapi.json
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.openapi: eq 3.0.3
+}
+
+tests {
+  test("Schema documents /micropub path", function () {
+    expect(res.getBody().paths).to.have.property("/micropub");
+  });
+}

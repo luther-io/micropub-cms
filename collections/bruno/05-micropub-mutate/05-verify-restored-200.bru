@@ -1,0 +1,28 @@
+meta {
+  name: Verify Restored Post Returns 200
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=source&url={{articleUrl}}
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: source
+  url: {{articleUrl}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Restored post reflects updated title and edited tag", function () {
+    const props = res.getBody().properties;
+    expect(props.name).to.include("Updated Article Title");
+    expect(props.category).to.include("edited");
+  });
+}

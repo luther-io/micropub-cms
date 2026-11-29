@@ -1,0 +1,30 @@
+meta {
+  name: Get Single Post by URL
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=source&url={{articleUrl}}
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: source
+  url: {{articleUrl}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Returns full h-entry matching articleUrl", function () {
+    const body = res.getBody();
+    const articleUrl = bru.getEnvVar("articleUrl");
+    expect(body.type).to.include("h-entry");
+    expect(body.properties.url).to.include(articleUrl);
+    expect(body.properties.name).to.include("My First Local Article");
+  });
+}

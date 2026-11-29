@@ -1,0 +1,26 @@
+meta {
+  name: Query Categories (q=category)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=category
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: category
+}
+
+assert {
+  res.status: eq 200
+  res.body.categories: isArray
+}
+
+tests {
+  test("Categories include indieweb, testing, and writing", function () {
+    expect(res.getBody().categories).to.include.members(["indieweb", "testing", "writing"]);
+  });
+}

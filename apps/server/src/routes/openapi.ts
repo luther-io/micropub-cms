@@ -1,0 +1,460 @@
+import { Hono } from "hono";
+import type { Bindings } from "../env";
+import { parseConfig } from "../env";
+
+export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown> {
+  return {
+    openapi: "3.0.3",
+    info: {
+      title: "Micropub CMS API",
+      version: "0.1.0",
+      description:
+        "Self-hosted Micropub & IndieAuth CMS running on Cloudflare Workers. Mint a Bearer token in /admin/tokens to authenticate protected endpoints.",
+    },
+    servers: [
+      {
+        url: serverBaseUrl,
+        description: "Configured server base URL",
+      },
+    ],
+    tags: [
+      { name: "Discovery", description: "Health check and IndieAuth 1.1 metadata endpoints" },
+      { name: "IndieAuth", description: "Token verification, exchange, and revocation" },
+      { name: "Micropub", description: "Micropub queries and post mutations" },
+      { name: "Media", description: "Media endpoint (upcoming in Issue #9)" },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          description: "Scoped access token minted in /admin/tokens (prefix mp_)",
+        },
+      },
+      schemas: {
+        ErrorResponse: {
+          type: "object",
+          properties: {
+            error: { type: "string" },
+            error_description: { type: "string" },
+            scope: { type: "string" },
+          },
+          required: ["error"],
+        },
+        MicroformatsEntry: {
+          type: "object",
+          properties: {
+            type: {
+              type: "array",
+              items: { type: "string" },
+              example: ["h-entry"],
+            },
+            properties: {
+              type: "object",
+              additionalProperties: {
+                type: "array",
+                items: { type: "string" },
+              },
+            },
+            "mp-destination": {
+              type: "string",
+              format: "uri",
+            },
+          },
+        },
+      },
+    },
+    paths: {
+      "/health": {
+        get: {
+          tags: ["Discovery"],
+          summary: "Health check",
+          description: "Validates required Worker environment configuration.",
+          responses: {
+            "200": {
+              description: "Server is healthy",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { status: { type: "string", example: "ok" } },
+                    required: ["status"],
+                  },
+                },
+              },
+            },
+            "500": { description: "Missing or invalid server configuration" },
+          },
+        },
+      },
+      "/.well-known/oauth-authorization-server": {
+        get: {
+          tags: ["Discovery"],
+          summary: "IndieAuth 1.1 authorization server metadata",
+          responses: {
+            "200": {
+              description: "IndieAuth metadata document",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      issuer: { type: "string", format: "uri" },
+                      authorization_endpoint: { type: "string", format: "uri" },
+                      token_endpoint: { type: "string", format: "uri" },
+                      revocation_endpoint: { type: "string", format: "uri" },
+                      code_challenge_methods_supported: {
+                        type: "array",
+                        items: { type: "string" },
+                      },
+                      scopes_supported: {
+                        type: "array",
+                        items: { type: "string" },
+                      },
+                      response_types_supported: {
+                        type: "array",
+                        items: { type: "string" },
+                      },
+                      grant_types_supported: {
+                        type: "array",
+                        items: { type: "string" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/micropub": {
+        get: {
+          tags: ["Micropub"],
+          summary: "Query Micropub capabilities, categories, or posts",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: "q",
+              in: "query",
+              required: true,
+              description: "Micropub query operation",
+              schema: {
+                type: "string",
+                enum: ["config", "syndicate-to", "category", "source"],
+              },
+            },
+            {
+              name: "mp-destination",
+              in: "query",
+              required: false,
+              description: "Target site URL when managing multiple sites",
+              schema: { type: "string", format: "uri" },
+            },
+            {
+              name: "url",
+              in: "query",
+              required: false,
+              description: "Canonical post URL (used with q=source to fetch a single post)",
+              schema: { type: "string", format: "uri" },
+            },
+            {
+              name: "properties[]",
+              in: "query",
+              required: false,
+              description: "Filter returned h-entry properties (used with q=source&url=...)",
+              schema: { type: "array", items: { type: "string" } },
+            },
+            {
+              name: "limit",
+              in: "query",
+              required: false,
+              description: "Page size (1-100, default 20) for q=source list",
+              schema: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+            },
+            {
+              name: "offset",
+              in: "query",
+              required: false,
+              description: "Pagination offset (default 0) for q=source list",
+              schema: { type: "integer", minimum: 0, default: 0 },
+            },
+            {
+              name: "post-status",
+              in: "query",
+              required: false,
+              description: "Filter post status (all/draft require draft, create, or update scope)",
+              schema: { type: "string", enum: ["published", "draft", "all"] },
+            },
+            {
+              name: "include_drafts",
+              in: "query",
+              required: false,
+              description: "Set true to include drafts in q=source list",
+              schema: { type: "boolean" },
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Query result (shape varies by q parameter)",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+            "400": {
+              description: "Invalid query parameter or unknown destination",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+            "401": {
+              description: "Missing, invalid, or revoked Bearer token",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+            "403": {
+              description: "Insufficient token scope or site restriction",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+            "404": {
+              description: "Post not found (when querying q=source&url=...)",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+          },
+        },
+        post: {
+          tags: ["Micropub"],
+          summary: "Create, update, soft-delete, or undelete a post",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { type: "object" },
+                examples: {
+                  createNote: {
+                    summary: "Create a Note",
+                    value: {
+                      type: ["h-entry"],
+                      properties: {
+                        content: ["Hello from my local Micropub server!"],
+                        category: ["indieweb", "testing"],
+                      },
+                    },
+                  },
+                  createArticle: {
+                    summary: "Create an Article",
+                    value: {
+                      type: ["h-entry"],
+                      properties: {
+                        name: ["My First Local Article"],
+                        content: ["Full article body goes here."],
+                        category: ["writing", "indieweb"],
+                      },
+                    },
+                  },
+                  createBookmark: {
+                    summary: "Create a Bookmark",
+                    value: {
+                      type: ["h-entry"],
+                      properties: {
+                        name: ["IndieWeb Micropub Spec"],
+                        "bookmark-of": ["https://micropub.spec.indieweb.org/"],
+                        content: ["Great reference for Micropub."],
+                        category: ["indieweb"],
+                      },
+                    },
+                  },
+                  createDraftSecondSite: {
+                    summary: "Create a Draft on a specific site",
+                    value: {
+                      type: ["h-entry"],
+                      "mp-destination": "https://notes.example.com",
+                      properties: {
+                        content: ["Draft note for second site"],
+                        "post-status": ["draft"],
+                      },
+                    },
+                  },
+                  updatePost: {
+                    summary: "Update a Post",
+                    value: {
+                      action: "update",
+                      url: "https://example.com/articles/my-first-local-article/",
+                      replace: {
+                        name: ["Updated Article Title"],
+                        content: ["Updated body content."],
+                      },
+                      add: {
+                        category: ["edited"],
+                      },
+                    },
+                  },
+                  deletePost: {
+                    summary: "Soft-Delete a Post",
+                    value: {
+                      action: "delete",
+                      url: "https://example.com/articles/my-first-local-article/",
+                    },
+                  },
+                  undeletePost: {
+                    summary: "Restore (Undelete) a Post",
+                    value: {
+                      action: "undelete",
+                      url: "https://example.com/articles/my-first-local-article/",
+                    },
+                  },
+                },
+              },
+              "application/x-www-form-urlencoded": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    h: { type: "string", example: "entry" },
+                    action: { type: "string", enum: ["delete", "undelete"] },
+                    url: { type: "string", format: "uri" },
+                    name: { type: "string" },
+                    content: { type: "string" },
+                    "mp-destination": { type: "string", format: "uri" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Post updated, deleted, or undeleted",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+            "201": {
+              description: "Post created",
+              headers: {
+                Location: {
+                  description: "Canonical URL of the created post",
+                  schema: { type: "string", format: "uri" },
+                },
+              },
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { url: { type: "string", format: "uri" } },
+                    required: ["url"],
+                  },
+                },
+              },
+            },
+            "400": {
+              description: "Unsupported post type or invalid request payload",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+            "401": {
+              description: "Missing, invalid, or revoked Bearer token",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+            "403": {
+              description: "Insufficient token scope or site restriction",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+            "404": {
+              description: "Target post not found",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+              },
+            },
+          },
+        },
+      },
+      "/token": {
+        get: {
+          tags: ["IndieAuth"],
+          summary: "Verify an access token",
+          security: [{ bearerAuth: [] }],
+          responses: {
+            "200": {
+              description: "Token introspection details",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      me: { type: "string", format: "uri" },
+                      client_id: { type: "string" },
+                      scope: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+            "401": { description: "Missing or invalid token" },
+          },
+        },
+        post: {
+          tags: ["IndieAuth"],
+          summary: "Exchange authorization code for token, or revoke a token",
+          requestBody: {
+            required: true,
+            content: {
+              "application/x-www-form-urlencoded": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    grant_type: { type: "string", example: "authorization_code" },
+                    code: { type: "string" },
+                    client_id: { type: "string" },
+                    redirect_uri: { type: "string", format: "uri" },
+                    code_verifier: { type: "string" },
+                    action: { type: "string", enum: ["revoke"] },
+                    token: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Token issued or revoked" },
+            "400": { description: "Invalid authorization code or PKCE verifier" },
+          },
+        },
+      },
+      "/media": {
+        get: {
+          tags: ["Media"],
+          summary: "List uploaded media assets (upcoming in Issue #9)",
+          security: [{ bearerAuth: [] }],
+          responses: {
+            "401": { description: "Unauthorized" },
+            "403": { description: "Forbidden" },
+            "501": { description: "Not yet implemented" },
+          },
+        },
+        post: {
+          tags: ["Media"],
+          summary: "Upload a media asset (upcoming in Issue #9)",
+          security: [{ bearerAuth: [] }],
+          responses: {
+            "401": { description: "Unauthorized" },
+            "403": { description: "Forbidden" },
+            "501": { description: "Not yet implemented" },
+          },
+        },
+      },
+    },
+  };
+}
+
+export const openapiRoute = new Hono<{ Bindings: Bindings }>();
+
+openapiRoute.get("/openapi.json", (c) => {
+  const config = parseConfig(c.env);
+  c.header("Access-Control-Allow-Origin", "*");
+  return c.json(buildOpenApiSpec(config.serverBaseUrl));
+});
