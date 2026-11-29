@@ -19,8 +19,12 @@ export default defineConfig({
       miniflare: {
         bindings: {
           TEST_MIGRATIONS: migrations,
-          SESSION_SECRET: "test-session-secret-at-least-32-chars",
+          SERVER_BASE_URL: "http://localhost:8787",
+          MEDIA_BASE_URL: "http://localhost:8787/media-files",
+          GITHUB_CLIENT_ID: "local-dev-client-id",
           GITHUB_CLIENT_SECRET: "test-github-client-secret",
+          ALLOWED_GITHUB_USERS: "",
+          SESSION_SECRET: "test-session-secret-at-least-32-chars",
         },
       },
     }),
