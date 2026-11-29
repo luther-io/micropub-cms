@@ -156,4 +156,254 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     );
     expect(mediaWriteRes.status).toBe(403);
   });
+
+  it("renders a copy button and live status region when minting a token from the HTML form", async () => {
+    const { app, cookieHeader } = await setupOwnerAndSites();
+
+    const res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({
+          name: "Browser Mint",
+          scopes: "create update delete media read draft",
+        }).toString(),
+      }),
+      testEnv,
+    );
+
+    expect(res.status).toBe(201);
+    const html = await res.text();
+    expect(html).toMatch(/<code id="minted-token">mp_[a-f0-9]+<\/code>/);
+    expect(html).toContain('<button type="button" class="copy-button" command="--copy" commandfor="minted-token">Copy token</button>');
+    expect(html).toContain('<span class="tip" role="status"></span>');
+    expect(html).toContain("navigator.clipboard.writeText");
+  });
+
+  it("renders scopes as accessible checkboxes in /admin/tokens and handles multi-checkbox form submission and invalid scopes", async () => {
+    const { app, cookieHeader } = await setupOwnerAndSites();
+
+    const pageRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        headers: { Cookie: cookieHeader, Accept: "text/html" },
+      }),
+      testEnv,
+    );
+    expect(pageRes.status).toBe(200);
+    const pageHtml = await pageRes.text();
+    expect(pageHtml).toContain('<fieldset class="scope-group"');
+    expect(pageHtml).toContain("<legend>Scopes</legend>");
+    for (const scope of ["create", "update", "delete", "media", "read", "draft"]) {
+      expect(pageHtml).toContain(
+        `<input type="checkbox" id="scope-${scope}" name="scopes" value="${scope}" checked />`,
+      );
+    }
+
+    const params = new URLSearchParams();
+    params.append("name", "Checked Token");
+    params.append("scopes", "create");
+    params.append("scopes", "read");
+    params.append("scopes", "draft");
+
+    const mintRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: params.toString(),
+      }),
+      testEnv,
+    );
+    expect(mintRes.status).toBe(201);
+    const mintHtml = await mintRes.text();
+    expect(mintHtml).toMatch(/<code id="minted-token">mp_[a-f0-9]+<\/code>/);
+
+    const listRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        headers: { Cookie: cookieHeader, Accept: "application/json" },
+      }),
+      testEnv,
+    );
+    expect(listRes.status).toBe(200);
+    const { tokens } = (await listRes.json()) as {
+      tokens: Array<{ name: string; scopes: string[] }>;
+    };
+    const checkedToken = tokens.find((t) => t.name === "Checked Token");
+    expect(checkedToken?.scopes).toEqual(["create", "read", "draft"]);
+
+    const typoRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Typo Token", scopes: "craete" }),
+      }),
+      testEnv,
+    );
+    expect(typoRes.status).toBe(400);
+
+    const emptyRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({ name: "Empty Scopes" }).toString(),
+      }),
+      testEnv,
+    );
+    expect(emptyRes.status).toBe(400);
+  });
+
+  it("tracks lastUsedAt (Last seen) and supports permanently deleting active or revoked tokens", async () => {
+    const { app, cookieHeader } = await setupOwnerAndSites();
+
+    const mint1Res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ name: "Tracked Token", scopes: "read" }),
+      }),
+      testEnv,
+    );
+    expect(mint1Res.status).toBe(201);
+    const mint1 = (await mint1Res.json()) as {
+      token: string;
+      record: { id: string; lastUsedAt: string | null };
+    };
+    expect(mint1.record.lastUsedAt).toBeNull();
+
+    const mint2Res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: { Cookie: cookieHeader, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ name: "Active To Delete", scopes: "read" }),
+      }),
+      testEnv,
+    );
+    expect(mint2Res.status).toBe(201);
+    const mint2 = (await mint2Res.json()) as { token: string; record: { id: string } };
+
+    // Before first use: Last seen: Never and both /revoke and /delete forms present
+    const beforeHtmlRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        headers: { Cookie: cookieHeader, Accept: "text/html" },
+      }),
+      testEnv,
+    );
+    const beforeHtml = await beforeHtmlRes.text();
+    expect(beforeHtml).toContain("Last seen: Never");
+    expect(beforeHtml).toContain(`/admin/tokens/${mint1.record.id}/revoke`);
+    expect(beforeHtml).toContain(`/admin/tokens/${mint1.record.id}/delete`);
+
+    // Using token populates lastUsedAt
+    const useRes = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=config", {
+        headers: { Authorization: `Bearer ${mint1.token}` },
+      }),
+      testEnv,
+    );
+    expect(useRes.status).toBe(200);
+
+    const afterListJson = (await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/tokens", {
+          headers: { Cookie: cookieHeader, Accept: "application/json" },
+        }),
+        testEnv,
+      )
+    ).json()) as { tokens: Array<{ id: string; lastUsedAt: string | null }> };
+    const trackedAfterUse = afterListJson.tokens.find((t) => t.id === mint1.record.id);
+    expect(trackedAfterUse?.lastUsedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+
+    const afterHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/tokens", {
+          headers: { Cookie: cookieHeader, Accept: "text/html" },
+        }),
+        testEnv,
+      )
+    ).text();
+    expect(afterHtml).toContain(`Last seen: <time data-relative datetime="${trackedAfterUse!.lastUsedAt}"`);
+
+    // Revoke token 1: stays visible with Delete form (no Revoke form), then Delete removes it from D1
+    const revokeRes = await app.fetch(
+      new Request(`http://localhost:8787/admin/tokens/${mint1.record.id}/revoke`, {
+        method: "POST",
+        headers: { Cookie: cookieHeader, Accept: "application/json" },
+      }),
+      testEnv,
+    );
+    expect(revokeRes.status).toBe(200);
+
+    const revokedHtml = await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/tokens", {
+          headers: { Cookie: cookieHeader, Accept: "text/html" },
+        }),
+        testEnv,
+      )
+    ).text();
+    expect(revokedHtml).not.toContain(`/admin/tokens/${mint1.record.id}/revoke`);
+    expect(revokedHtml).toContain(`/admin/tokens/${mint1.record.id}/delete`);
+
+    const del1Res = await app.fetch(
+      new Request(`http://localhost:8787/admin/tokens/${mint1.record.id}/delete`, {
+        method: "POST",
+        headers: { Cookie: cookieHeader, Accept: "application/json" },
+      }),
+      testEnv,
+    );
+    expect(del1Res.status).toBe(200);
+
+    // Deleting active token 2 via DELETE immediately invalidates it and removes from D1
+    const del2Res = await app.fetch(
+      new Request(`http://localhost:8787/admin/tokens/${mint2.record.id}`, {
+        method: "DELETE",
+        headers: { Cookie: cookieHeader },
+      }),
+      testEnv,
+    );
+    expect(del2Res.status).toBe(200);
+
+    const afterDeleteUse = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=config", {
+        headers: { Authorization: `Bearer ${mint2.token}` },
+      }),
+      testEnv,
+    );
+    expect(afterDeleteUse.status).toBe(401);
+
+    const remainingList = (await (
+      await app.fetch(
+        new Request("http://localhost:8787/admin/tokens", {
+          headers: { Cookie: cookieHeader, Accept: "application/json" },
+        }),
+        testEnv,
+      )
+    ).json()) as { tokens: Array<{ id: string }> };
+    expect(remainingList.tokens).toHaveLength(0);
+
+    // Deleting non-existent ID returns 404
+    const missingDelRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens/nonexistent/delete", {
+        method: "POST",
+        headers: { Cookie: cookieHeader, Accept: "application/json" },
+      }),
+      testEnv,
+    );
+    expect(missingDelRes.status).toBe(404);
+  });
 });

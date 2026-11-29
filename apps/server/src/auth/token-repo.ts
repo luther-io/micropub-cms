@@ -26,6 +26,7 @@ export interface TokenRepository {
   findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null>;
   revoke(id: string, userId: string): Promise<boolean>;
   revokeByPlaintext(plaintext: string): Promise<boolean>;
+  delete(id: string, userId: string): Promise<boolean>;
   touchLastUsed(id: string): Promise<void>;
 }
 
@@ -40,6 +41,24 @@ interface AccessTokenRow {
   last_used_at: string | null;
   revoked_at: string | null;
 }
+
+export interface TokenScopeDefinition {
+  readonly value: string;
+  readonly description: string;
+}
+
+export const TOKEN_SCOPES: readonly TokenScopeDefinition[] = [
+  { value: "create", description: "Create new posts" },
+  { value: "update", description: "Edit existing posts" },
+  { value: "delete", description: "Soft-delete and restore posts" },
+  { value: "media", description: "Upload and list media assets" },
+  { value: "read", description: "Read posts (q=source), config, and categories" },
+  { value: "draft", description: "Read and save draft posts" },
+] as const;
+
+export const SUPPORTED_TOKEN_SCOPES: ReadonlySet<string> = new Set(
+  TOKEN_SCOPES.map((scope) => scope.value),
+);
 
 export function normalizeScopes(raw: string | string[]): string[] {
   const tokens = Array.isArray(raw) ? raw : raw.split(/[\s,]+/);
@@ -154,6 +173,14 @@ export class D1TokenRepository implements TokenRepository {
     const res = await this.db
       .prepare("UPDATE access_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL")
       .bind(now, tokenHash)
+      .run();
+    return (res.meta.changes ?? 0) > 0;
+  }
+
+  async delete(id: string, userId: string): Promise<boolean> {
+    const res = await this.db
+      .prepare("DELETE FROM access_tokens WHERE id = ? AND user_id = ?")
+      .bind(id, userId)
       .run();
     return (res.meta.changes ?? 0) > 0;
   }

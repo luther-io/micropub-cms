@@ -39,6 +39,7 @@ export interface SiteRepository {
   create(userId: string, input: CreateSiteInput): Promise<SiteRecord>;
   update(id: string, userId: string, patch: UpdateSiteInput): Promise<SiteRecord | null>;
   setDefault(id: string, userId: string): Promise<SiteRecord | null>;
+  delete(id: string, userId: string): Promise<boolean>;
 }
 
 interface SiteRow {
@@ -268,5 +269,35 @@ export class D1SiteRepository implements SiteRepository {
 
   async setDefault(id: string, userId: string): Promise<SiteRecord | null> {
     return this.update(id, userId, { isDefault: true });
+  }
+
+  async delete(id: string, userId: string): Promise<boolean> {
+    const existing = await this.findByIdForUser(id, userId);
+    if (!existing) return false;
+
+    const now = new Date().toISOString();
+    await this.db.batch([
+      this.db.prepare("DELETE FROM posts WHERE site_id = ?").bind(id),
+      this.db
+        .prepare("UPDATE access_tokens SET site_id = NULL, revoked_at = COALESCE(revoked_at, ?) WHERE site_id = ?")
+        .bind(now, id),
+      this.db.prepare("UPDATE auth_codes SET site_id = NULL WHERE site_id = ?").bind(id),
+      this.db.prepare("DELETE FROM sites WHERE id = ? AND user_id = ?").bind(id, userId),
+    ]);
+
+    if (existing.isDefault) {
+      const nextSite = await this.db
+        .prepare("SELECT id FROM sites WHERE user_id = ? ORDER BY created_at ASC LIMIT 1")
+        .bind(userId)
+        .first<{ id: string }>();
+      if (nextSite) {
+        await this.db
+          .prepare("UPDATE sites SET is_default = 1, updated_at = ? WHERE id = ? AND user_id = ?")
+          .bind(now, nextSite.id, userId)
+          .run();
+      }
+    }
+
+    return true;
   }
 }
