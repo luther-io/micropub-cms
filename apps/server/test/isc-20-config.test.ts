@@ -26,9 +26,21 @@ describe("ISC-20: local Worker harness and config portability", () => {
         MEDIA_BASE_URL: "https://media.example.com",
         GITHUB_CLIENT_ID: "cid",
         GITHUB_CLIENT_SECRET: "csec",
+        ALLOWED_GITHUB_USERS: "alice",
         SESSION_SECRET: "short",
       }),
     ).toThrow(/Invalid environment configuration/);
+
+    expect(() =>
+      parseConfig({
+        SERVER_BASE_URL: "https://mpub.example.com",
+        MEDIA_BASE_URL: "https://media.example.com",
+        GITHUB_CLIENT_ID: "cid",
+        GITHUB_CLIENT_SECRET: "csec",
+        ALLOWED_GITHUB_USERS: " , ",
+        SESSION_SECRET: "0123456789abcdef",
+      }),
+    ).toThrow(/ALLOWED_GITHUB_USERS/);
 
     const config = parseConfig({
       SERVER_BASE_URL: "https://mpub.example.com/",

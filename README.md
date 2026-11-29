@@ -86,7 +86,7 @@ Deployment-level bindings and secrets live in Wrangler config and secrets (see [
 | `MEDIA_BASE_URL`       | Default public CDN origin serving your R2 bucket (overridable per site in `/admin`) | `https://media.example.com`    |
 | `GITHUB_CLIENT_ID`     | GitHub OAuth App client ID for `/admin` login                                       | `Ov23li...`                    |
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth App client secret                                                      | Set via `wrangler secret`      |
-| `ALLOWED_GITHUB_USERS` | Optional comma-separated GitHub usernames allowed to sign in                        | `octocat`                      |
+| `ALLOWED_GITHUB_USERS` | Required comma-separated GitHub usernames allowed to sign in                        | `octocat`                      |
 | `SESSION_SECRET`       | Secret key signing `/admin` login cookies                                           | Set via `wrangler secret`      |
 
 ---

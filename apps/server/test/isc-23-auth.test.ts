@@ -91,6 +91,14 @@ describe("ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
     }>();
     expect(Number(countAfterReject?.count)).toBe(0);
 
+    // Empty allowlist fails closed even on localhost
+    const emptyAllowlistEnv: Bindings = {
+      ...testEnv,
+      ALLOWED_GITHUB_USERS: "",
+    };
+    const emptyRes = await loginViaMockGitHub(app, emptyAllowlistEnv, "alice-code");
+    expect(emptyRes.status).toBe(500);
+
     const allowed = await loginViaMockGitHub(app, restrictedEnv, "bob-code");
     expect(allowed.status).toBe(302);
     expect(allowed.location).toBe("/admin");

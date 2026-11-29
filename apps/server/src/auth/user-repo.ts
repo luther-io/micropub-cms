@@ -136,41 +136,42 @@ export class D1UserRepository implements UserRepository {
     const userId = randomHex(12);
     const identityId = randomHex(12);
 
-    const userInsert = await this.db
-      .prepare(
-        `INSERT INTO users (id, username, display_name, email, me_url, created_at, updated_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?
-         WHERE NOT EXISTS (SELECT 1 FROM users)`,
-      )
-      .bind(
-        userId,
-        input.username,
-        input.displayName ?? null,
-        input.email ?? null,
-        input.meUrl ?? null,
-        now,
-        now,
-      )
-      .run();
+    const [userInsert] = await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO users (id, username, display_name, email, me_url, created_at, updated_at)
+           SELECT ?, ?, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (SELECT 1 FROM users)`,
+        )
+        .bind(
+          userId,
+          input.username,
+          input.displayName ?? null,
+          input.email ?? null,
+          input.meUrl ?? null,
+          now,
+          now,
+        ),
+      this.db
+        .prepare(
+          `INSERT INTO user_identities (id, user_id, provider, provider_user_id, provider_username, created_at)
+           SELECT ?, ?, ?, ?, ?, ?
+           WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)`,
+        )
+        .bind(
+          identityId,
+          userId,
+          input.provider,
+          input.providerUserId,
+          input.providerUsername ?? input.username,
+          now,
+          userId,
+        ),
+    ]);
 
-    if ((userInsert.meta.changes ?? 0) !== 1) {
+    if ((userInsert?.meta.changes ?? 0) !== 1) {
       return null;
     }
-
-    await this.db
-      .prepare(
-        `INSERT INTO user_identities (id, user_id, provider, provider_user_id, provider_username, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        identityId,
-        userId,
-        input.provider,
-        input.providerUserId,
-        input.providerUsername ?? input.username,
-        now,
-      )
-      .run();
 
     return {
       id: userId,

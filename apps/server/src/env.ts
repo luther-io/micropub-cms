@@ -7,7 +7,7 @@ export interface Bindings {
   MEDIA_BASE_URL: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
-  ALLOWED_GITHUB_USERS?: string;
+  ALLOWED_GITHUB_USERS: string;
   SESSION_SECRET: string;
 }
 
@@ -35,7 +35,14 @@ const envSchema = z.object({
   MEDIA_BASE_URL: urlSchema,
   GITHUB_CLIENT_ID: z.string().trim().min(1, "GITHUB_CLIENT_ID is required"),
   GITHUB_CLIENT_SECRET: z.string().trim().min(1, "GITHUB_CLIENT_SECRET is required"),
-  ALLOWED_GITHUB_USERS: z.string().optional().default(""),
+  ALLOWED_GITHUB_USERS: z.string().refine(
+    (val) =>
+      val
+        .split(",")
+        .map((u) => u.trim())
+        .filter(Boolean).length > 0,
+    "ALLOWED_GITHUB_USERS must include at least one GitHub username",
+  ),
   SESSION_SECRET: z.string().trim().min(16, "SESSION_SECRET must be at least 16 characters"),
 });
 

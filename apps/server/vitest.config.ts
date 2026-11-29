@@ -21,7 +21,7 @@ export default defineConfig({
           MEDIA_BASE_URL: "http://localhost:8787/media-files",
           GITHUB_CLIENT_ID: "local-dev-client-id",
           GITHUB_CLIENT_SECRET: "test-github-client-secret",
-          ALLOWED_GITHUB_USERS: "",
+          ALLOWED_GITHUB_USERS: "owner,alice,bob",
           SESSION_SECRET: "test-session-secret-at-least-32-chars",
         },
       },

@@ -22,6 +22,5 @@
     "SERVER_BASE_URL": "http://localhost:8787",
     "MEDIA_BASE_URL": "http://localhost:8787/media-files",
     "GITHUB_CLIENT_ID": "local-dev-client-id",
-    "ALLOWED_GITHUB_USERS": "",
   },
 }

@@ -104,7 +104,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     }
 
     const loginLower = profile.login.toLowerCase();
-    if (config.allowedGitHubUsers.length > 0 && !config.allowedGitHubUsers.includes(loginLower)) {
+    if (!config.allowedGitHubUsers.includes(loginLower)) {
       return c.html(
         renderHtmlPage(
           "Access denied",

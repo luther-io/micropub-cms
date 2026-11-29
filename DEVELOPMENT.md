@@ -57,7 +57,7 @@ Generate a random `SESSION_SECRET` (minimum 16 characters; 32 hex bytes = 64 cha
 openssl rand -hex 32
 ```
 
-Paste that output as `SESSION_SECRET`, along with your GitHub OAuth App credentials and your GitHub username (comma-separated if testing multiple users, or leave `ALLOWED_GITHUB_USERS=` empty to allow any GitHub user).
+Paste that output as `SESSION_SECRET`, along with your GitHub OAuth App credentials and your GitHub username (`ALLOWED_GITHUB_USERS` is required and can be comma-separated if testing multiple accounts).
 
 ---
 
