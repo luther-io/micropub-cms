@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { signPayload, verifyPayload } from "../crypto";
 import type { AppConfig, Bindings } from "../env";
 import { parseConfig } from "../env";
+import { D1SessionRepository } from "./session-repo";
 import { D1UserRepository, type UserRecord } from "./user-repo";
 import { renderHtmlPage } from "../ui/html";
 
@@ -13,11 +14,14 @@ const OAUTH_STATE_TTL_SECONDS = 60 * 10;
 const ADMIN_CSRF_TTL_SECONDS = 60 * 60 * 12;
 
 interface SessionPayload {
+  purpose: "admin_session";
+  sessionToken: string;
   userId: string;
   exp: number;
 }
 
 interface OAuthStatePayload {
+  purpose: "oauth_state";
   state: string;
   returnTo: string;
   exp: number;
@@ -54,13 +58,23 @@ export function sanitizeReturnTo(raw: string | undefined): string {
   }
 }
 
-export async function setSessionCookie(
-  c: Context,
+export async function setSessionCookie<E extends { Bindings: Bindings }>(
+  c: Context<E>,
   userId: string,
   config: AppConfig,
 ): Promise<void> {
+  const sessionRepo = new D1SessionRepository(c.env.DB);
+  const { token: sessionToken } = await sessionRepo.createSession({
+    userId,
+    ttlSeconds: SESSION_TTL_SECONDS,
+  });
   const token = await signPayload<SessionPayload>(
-    { userId, exp: Date.now() + SESSION_TTL_SECONDS * 1000 },
+    {
+      purpose: "admin_session",
+      sessionToken,
+      userId,
+      exp: Date.now() + SESSION_TTL_SECONDS * 1000,
+    },
     config.sessionSecret,
   );
   setCookie(c, SESSION_COOKIE_NAME, token, {
@@ -80,6 +94,20 @@ export function clearSessionCookie(c: Context, config: AppConfig): void {
   });
 }
 
+export async function revokeCurrentSession<E extends { Bindings: Bindings }>(
+  c: Context<E>,
+  config: AppConfig,
+): Promise<void> {
+  const raw = getCookie(c, SESSION_COOKIE_NAME);
+  if (raw) {
+    const payload = await verifyPayload<SessionPayload>(raw, config.sessionSecret);
+    if (payload?.purpose === "admin_session" && payload.sessionToken) {
+      await new D1SessionRepository(c.env.DB).revokeByToken(payload.sessionToken);
+    }
+  }
+  clearSessionCookie(c, config);
+}
+
 export async function setOAuthStateCookie(
   c: Context,
   state: string,
@@ -88,6 +116,7 @@ export async function setOAuthStateCookie(
 ): Promise<void> {
   const signed = await signPayload<OAuthStatePayload>(
     {
+      purpose: "oauth_state",
       state,
       returnTo: sanitizeReturnTo(returnTo),
       exp: Date.now() + OAUTH_STATE_TTL_SECONDS * 1000,
@@ -114,7 +143,9 @@ export async function readAndClearOAuthStateCookie(
     sameSite: "Lax",
   });
   if (!raw) return null;
-  return verifyPayload<OAuthStatePayload>(raw, config.sessionSecret);
+  const payload = await verifyPayload<OAuthStatePayload>(raw, config.sessionSecret);
+  if (!payload || payload.purpose !== "oauth_state") return null;
+  return payload;
 }
 
 export async function getSessionUser<E extends { Bindings: Bindings }>(
@@ -124,10 +155,16 @@ export async function getSessionUser<E extends { Bindings: Bindings }>(
   const raw = getCookie(c, SESSION_COOKIE_NAME);
   if (!raw) return null;
   const payload = await verifyPayload<SessionPayload>(raw, config.sessionSecret);
-  if (!payload?.userId) return null;
+  if (!payload || payload.purpose !== "admin_session" || !payload.userId || !payload.sessionToken) {
+    return null;
+  }
+
+  const sessionRepo = new D1SessionRepository(c.env.DB);
+  const session = await sessionRepo.findActiveByToken(payload.sessionToken);
+  if (!session || session.userId !== payload.userId) return null;
 
   const repo = new D1UserRepository(c.env.DB);
-  return repo.findById(payload.userId);
+  return repo.findById(session.userId);
 }
 
 export function prefersJson(c: Context): boolean {
@@ -216,6 +253,12 @@ export function adminCsrfForbiddenResponse(c: Context): Response {
     403,
   );
 }
+
+export const noStoreHeaders: MiddlewareHandler = async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Pragma", "no-cache");
+  await next();
+};
 
 export const requireAdminCsrf: MiddlewareHandler<{
   Bindings: Bindings;

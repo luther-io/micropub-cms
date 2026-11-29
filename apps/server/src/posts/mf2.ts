@@ -301,12 +301,18 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
   const contentType = (req.headers.get("Content-Type") ?? "").toLowerCase();
 
   if (contentType.includes("application/json")) {
-    let json: Record<string, unknown>;
+    let parsed: unknown;
     try {
-      json = (await req.json()) as Record<string, unknown>;
+      parsed = await req.json();
     } catch {
       throw new MicropubError(400, "invalid_request", "Malformed JSON request body");
     }
+
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new MicropubError(400, "invalid_request", "Expected a JSON object");
+    }
+
+    const json = parsed as Record<string, unknown>;
 
     if (typeof json.action === "string") {
       const mpDestination =
@@ -315,7 +321,7 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
     }
 
     const rawProps = (json.properties ?? {}) as Record<string, unknown>;
-    if (!rawProps || typeof rawProps !== "object") {
+    if (!rawProps || typeof rawProps !== "object" || Array.isArray(rawProps)) {
       throw new MicropubError(400, "invalid_request", "Expected microformats2 properties object");
     }
 

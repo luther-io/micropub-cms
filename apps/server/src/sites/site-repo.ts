@@ -242,26 +242,35 @@ export class D1SiteRepository implements SiteRepository {
 
     const now = new Date().toISOString();
     const statements: D1PreparedStatement[] = [];
-    let isDefault = existing.isDefault;
 
     if (patch.isDefault === true) {
-      isDefault = true;
       statements.push(
         this.db
           .prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?")
           .bind(now, userId),
       );
+      statements.push(
+        this.db
+          .prepare(
+            `UPDATE sites
+             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, is_default = 1, updated_at = ?
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, now, id, userId),
+      );
+    } else {
+      // Leave is_default untouched when patch.isDefault was not requested so an ordinary edit
+      // cannot overwrite a concurrent setDefault() for another site.
+      statements.push(
+        this.db
+          .prepare(
+            `UPDATE sites
+             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, updated_at = ?
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, now, id, userId),
+      );
     }
-
-    statements.push(
-      this.db
-        .prepare(
-          `UPDATE sites
-           SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, is_default = ?, updated_at = ?
-           WHERE id = ? AND user_id = ?`,
-        )
-        .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, isDefault ? 1 : 0, now, id, userId),
-    );
 
     await this.db.batch(statements);
     return this.findByIdForUser(id, userId);

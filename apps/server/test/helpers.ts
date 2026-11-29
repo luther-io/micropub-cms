@@ -6,6 +6,7 @@ const TABLES_IN_DELETE_ORDER = [
   "posts",
   "auth_codes",
   "access_tokens",
+  "sessions",
   "sites",
   "user_identities",
   "users",

@@ -19,6 +19,23 @@ describe("ISC-20: local Worker harness and config portability", () => {
     expect(await res.json()).toEqual({ status: "ok" });
   });
 
+  it("GET /health returns generic error without leaking configuration details", async () => {
+    const app = createApp();
+    const res = await app.fetch(new Request("http://localhost:8787/health"), {
+      ...(env as unknown as Bindings),
+      SESSION_SECRET: "short",
+      GITHUB_CLIENT_ID: "",
+      ALLOWED_GITHUB_USERS: "",
+    });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { status: string; message: string };
+    expect(body).toEqual({ status: "error", message: "Invalid configuration" });
+    const text = JSON.stringify(body);
+    expect(text).not.toContain("SESSION_SECRET");
+    expect(text).not.toContain("GITHUB_CLIENT_ID");
+    expect(text).not.toContain("ALLOWED_GITHUB_USERS");
+  });
+
   it("parseConfig rejects missing secrets and invalid URLs cleanly", () => {
     expect(() =>
       parseConfig({

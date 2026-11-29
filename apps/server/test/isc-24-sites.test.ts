@@ -497,4 +497,98 @@ describe("ISC-24: multi-site management in /admin", () => {
     );
     expect(tokenRes.status).toBe(400);
   });
+
+  it("clears optional site URLs with null and preserves concurrent default-site changes during edits", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const createSite = async (payload: Record<string, unknown>) => {
+      const res = await app.fetch(
+        new Request("http://localhost:8787/admin/sites", {
+          method: "POST",
+          headers: {
+            Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(payload),
+        }),
+        testEnv,
+      );
+      expect(res.status).toBe(201);
+      return (
+        (await res.json()) as {
+          site: {
+            id: string;
+            userId: string;
+            isDefault: boolean;
+            mediaBaseUrl: string | null;
+            deployWebhookUrl: string | null;
+          };
+        }
+      ).site;
+    };
+
+    const siteA = await createSite({
+      name: "Site A",
+      site_url: "https://a.example.com",
+      media_base_url: "https://cdn-a.example.com",
+      deploy_webhook_url: "https://hooks.example.com/a",
+      is_default: true,
+    });
+    const siteB = await createSite({
+      name: "Site B",
+      site_url: "https://b.example.com",
+    });
+
+    // Clearing optional URLs via snake_case null succeeds (#32)
+    const clearRes = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${siteA.id}`, {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          media_base_url: null,
+          deploy_webhook_url: null,
+        }),
+      }),
+      testEnv,
+    );
+    expect(clearRes.status).toBe(200);
+    const cleared = (await clearRes.json()) as {
+      site: { mediaBaseUrl: string | null; deployWebhookUrl: string | null };
+    };
+    expect(cleared.site.mediaBaseUrl).toBeNull();
+    expect(cleared.site.deployWebhookUrl).toBeNull();
+
+    // Concurrent setDefault(siteB) between reading and writing siteA must not leave two defaults (#28)
+    const siteRepo = new D1SiteRepository(testEnv.DB);
+    const origFind = siteRepo.findByIdForUser.bind(siteRepo);
+    let injectedSwitch = false;
+    siteRepo.findByIdForUser = async (id: string, userId: string) => {
+      const record = await origFind(id, userId);
+      if (!injectedSwitch && id === siteA.id) {
+        injectedSwitch = true;
+        await siteRepo.setDefault(siteB.id, userId);
+      }
+      return record;
+    };
+
+    const editedA = await siteRepo.update(siteA.id, siteA.userId, { name: "Site A Renamed" });
+    expect(editedA?.name).toBe("Site A Renamed");
+    expect(editedA?.isDefault).toBe(false);
+
+    const allSites = await siteRepo.listByUser(siteA.userId);
+    const defaults = allSites.filter((s) => s.isDefault);
+    expect(defaults).toHaveLength(1);
+    expect(defaults[0]!.id).toBe(siteB.id);
+  });
 });

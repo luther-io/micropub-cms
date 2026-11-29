@@ -483,4 +483,48 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     );
     expect(missingDelRes.status).toBe(404);
   });
+
+  it("sets Cache-Control: no-store and Pragma: no-cache on minted token HTML and JSON responses", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    const htmlMintRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Browser Mint",
+          scopes: "read",
+        }).toString(),
+      }),
+      testEnv,
+    );
+    expect(htmlMintRes.status).toBe(201);
+    expect(htmlMintRes.headers.get("cache-control")).toBe("no-store");
+    expect(htmlMintRes.headers.get("pragma")).toBe("no-cache");
+
+    const jsonMintRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "JSON Mint", scopes: "read" }),
+      }),
+      testEnv,
+    );
+    expect(jsonMintRes.status).toBe(201);
+    expect(jsonMintRes.headers.get("cache-control")).toBe("no-store");
+    expect(jsonMintRes.headers.get("pragma")).toBe("no-cache");
+  });
 });
