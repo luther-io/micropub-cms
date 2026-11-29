@@ -4,11 +4,13 @@ import { signPayload, verifyPayload } from "../crypto";
 import type { AppConfig, Bindings } from "../env";
 import { parseConfig } from "../env";
 import { D1UserRepository, type UserRecord } from "./user-repo";
+import { renderHtmlPage } from "../ui/html";
 
 export const SESSION_COOKIE_NAME = "mpub_session";
 export const OAUTH_STATE_COOKIE_NAME = "mpub_oauth_state";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 const OAUTH_STATE_TTL_SECONDS = 60 * 10;
+const ADMIN_CSRF_TTL_SECONDS = 60 * 60 * 12;
 
 interface SessionPayload {
   userId: string;
@@ -18,6 +20,12 @@ interface SessionPayload {
 interface OAuthStatePayload {
   state: string;
   returnTo: string;
+  exp: number;
+}
+
+interface AdminCsrfPayload {
+  purpose: "admin_csrf";
+  userId: string;
   exp: number;
 }
 
@@ -142,5 +150,82 @@ export const requireAdminSession: MiddlewareHandler<{
     return c.redirect(`/login?return_to=${encodeURIComponent(returnTo)}`, 302);
   }
   c.set("sessionUser", user);
+  return next();
+};
+
+export async function createAdminCsrfToken(userId: string, config: AppConfig): Promise<string> {
+  return signPayload<AdminCsrfPayload>(
+    {
+      purpose: "admin_csrf",
+      userId,
+      exp: Date.now() + ADMIN_CSRF_TTL_SECONDS * 1000,
+    },
+    config.sessionSecret,
+  );
+}
+
+export async function verifyAdminCsrfToken(
+  token: string | undefined,
+  userId: string,
+  config: AppConfig,
+): Promise<boolean> {
+  if (!token) return false;
+  const payload = await verifyPayload<AdminCsrfPayload>(token, config.sessionSecret);
+  return Boolean(payload && payload.purpose === "admin_csrf" && payload.userId === userId);
+}
+
+export async function extractAdminCsrfToken(c: Context): Promise<string | undefined> {
+  const headerToken = c.req.header("X-CSRF-Token")?.trim();
+  if (headerToken) return headerToken;
+
+  const contentType = (c.req.header("Content-Type") ?? "").toLowerCase();
+  try {
+    if (contentType.includes("application/x-www-form-urlencoded")) {
+      const params = new URLSearchParams(await c.req.raw.clone().text());
+      return params.get("csrf_token")?.trim() || undefined;
+    }
+    if (contentType.includes("multipart/form-data")) {
+      const fd = await c.req.raw.clone().formData();
+      const val = fd.get("csrf_token");
+      return typeof val === "string" ? val.trim() || undefined : undefined;
+    }
+    if (contentType.includes("application/json")) {
+      const json = (await c.req.raw.clone().json()) as { csrf_token?: unknown };
+      return typeof json?.csrf_token === "string" ? json.csrf_token.trim() || undefined : undefined;
+    }
+  } catch {
+    return undefined;
+  }
+
+  return undefined;
+}
+
+export function adminCsrfForbiddenResponse(c: Context): Response {
+  const contentType = (c.req.header("Content-Type") ?? "").toLowerCase();
+  if (prefersJson(c) || contentType.includes("application/json") || c.req.method === "DELETE") {
+    return c.json(
+      { error: "invalid_request", error_description: "Invalid or missing CSRF token" },
+      403,
+    );
+  }
+  return c.html(
+    renderHtmlPage(
+      "Forbidden",
+      '<h1>Forbidden</h1><p>Invalid or expired CSRF token. Return to <a href="/admin">Admin</a> and try again.</p>',
+    ),
+    403,
+  );
+}
+
+export const requireAdminCsrf: MiddlewareHandler<{
+  Bindings: Bindings;
+  Variables: SessionVariables;
+}> = async (c, next) => {
+  const config = parseConfig(c.env);
+  const user = c.get("sessionUser");
+  const token = await extractAdminCsrfToken(c);
+  if (!(await verifyAdminCsrfToken(token, user.id, config))) {
+    return adminCsrfForbiddenResponse(c);
+  }
   return next();
 };

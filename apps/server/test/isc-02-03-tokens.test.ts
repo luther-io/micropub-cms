@@ -16,13 +16,14 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     const siteRes = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -31,17 +32,33 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
       testEnv,
     );
     const { site } = (await siteRes.json()) as { site: { id: string } };
-    return { app, cookieHeader, siteId: site.id };
+    return { app, cookieHeader, csrfToken, siteId: site.id };
   }
 
   it("ISC-2: mints multiple named scoped tokens, stores only SHA-256 hashes, and revokes individually", async () => {
-    const { app, cookieHeader, siteId } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
+
+    // Missing CSRF token is rejected on POST /admin/tokens
+    const missingCsrfRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Blocked", scopes: "read" }),
+      }),
+      testEnv,
+    );
+    expect(missingCsrfRes.status).toBe(403);
 
     const mint1Res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -66,6 +83,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -91,7 +109,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     const revokeRes = await app.fetch(
       new Request(`http://localhost:8787/admin/tokens/${mint1.record.id}/revoke`, {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );
@@ -116,7 +134,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("ISC-3: rejects missing, invalid, revoked, or under-scoped requests across Micropub, media, and admin", async () => {
-    const { app, cookieHeader } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
 
     // Unauthenticated admin JSON returns 401; Micropub and Media return 401
     expect(
@@ -156,6 +174,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           method: "POST",
           headers: {
             Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
             "Content-Type": "application/json",
             Accept: "application/json",
           },
@@ -199,7 +218,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("renders a copy button and live status region when minting a token from the HTML form", async () => {
-    const { app, cookieHeader } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
 
     const res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -210,6 +229,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           Accept: "text/html",
         },
         body: new URLSearchParams({
+          csrf_token: csrfToken,
           name: "Browser Mint",
           scopes: "create update delete media read draft",
         }).toString(),
@@ -228,7 +248,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("renders scopes as accessible checkboxes in /admin/tokens and handles multi-checkbox form submission and invalid scopes", async () => {
-    const { app, cookieHeader } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
 
     const pageRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -247,6 +267,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     }
 
     const params = new URLSearchParams();
+    params.append("csrf_token", csrfToken);
     params.append("name", "Checked Token");
     params.append("scopes", "create");
     params.append("scopes", "read");
@@ -286,6 +307,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -303,7 +325,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "text/html",
         },
-        body: new URLSearchParams({ name: "Empty Scopes" }).toString(),
+        body: new URLSearchParams({ csrf_token: csrfToken, name: "Empty Scopes" }).toString(),
       }),
       testEnv,
     );
@@ -311,13 +333,14 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("tracks lastUsedAt (Last seen) and supports permanently deleting active or revoked tokens", async () => {
-    const { app, cookieHeader } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
 
     const mint1Res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -337,6 +360,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -395,7 +419,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     const revokeRes = await app.fetch(
       new Request(`http://localhost:8787/admin/tokens/${mint1.record.id}/revoke`, {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );
@@ -415,7 +439,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     const del1Res = await app.fetch(
       new Request(`http://localhost:8787/admin/tokens/${mint1.record.id}/delete`, {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );
@@ -425,7 +449,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     const del2Res = await app.fetch(
       new Request(`http://localhost:8787/admin/tokens/${mint2.record.id}`, {
         method: "DELETE",
-        headers: { Cookie: cookieHeader },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken },
       }),
       testEnv,
     );
@@ -453,7 +477,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     const missingDelRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens/nonexistent/delete", {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );

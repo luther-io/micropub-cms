@@ -19,7 +19,22 @@ describe("ISC-24: multi-site management in /admin", () => {
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    // Missing or invalid CSRF token returns 403 on state-changing site routes
+    const missingCsrfRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Blocked", site_url: "https://blocked.example.com" }),
+      }),
+      testEnv,
+    );
+    expect(missingCsrfRes.status).toBe(403);
 
     // Create first site (auto-default)
     const createMainRes = await app.fetch(
@@ -27,6 +42,7 @@ describe("ISC-24: multi-site management in /admin", () => {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -60,6 +76,7 @@ describe("ISC-24: multi-site management in /admin", () => {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -83,6 +100,7 @@ describe("ISC-24: multi-site management in /admin", () => {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -103,7 +121,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     const defaultRes = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${mainJson.site.id}/default`, {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );
@@ -126,7 +144,7 @@ describe("ISC-24: multi-site management in /admin", () => {
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     const s1 = (await (
       await app.fetch(
@@ -134,6 +152,7 @@ describe("ISC-24: multi-site management in /admin", () => {
           method: "POST",
           headers: {
             Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
             "Content-Type": "application/json",
             Accept: "application/json",
           },
@@ -149,6 +168,7 @@ describe("ISC-24: multi-site management in /admin", () => {
           method: "POST",
           headers: {
             Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
             "Content-Type": "application/json",
             Accept: "application/json",
           },
@@ -193,7 +213,7 @@ describe("ISC-24: multi-site management in /admin", () => {
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     const createSite = async (name: string, siteUrl: string) => {
       const res = await app.fetch(
@@ -201,6 +221,7 @@ describe("ISC-24: multi-site management in /admin", () => {
           method: "POST",
           headers: {
             Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
             "Content-Type": "application/json",
             Accept: "application/json",
           },
@@ -245,6 +266,7 @@ describe("ISC-24: multi-site management in /admin", () => {
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -262,6 +284,7 @@ describe("ISC-24: multi-site management in /admin", () => {
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -301,14 +324,14 @@ describe("ISC-24: multi-site management in /admin", () => {
     const delSite2Res = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${site2.id}/delete`, {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );
     expect(delSite2Res.status).toBe(200);
     expect(await delSite2Res.json()).toEqual({ deleted: true });
 
-    // Token pinned to site2 must be revoked (401), not escalated to all-sites
+    // Site1 post and unpinned token continue working; site2 posts are gone
     const pinnedAfterDelete = await app.fetch(
       new Request("http://localhost:8787/micropub?q=config", {
         headers: { Authorization: `Bearer ${pinnedToken}` },
@@ -317,7 +340,6 @@ describe("ISC-24: multi-site management in /admin", () => {
     );
     expect(pinnedAfterDelete.status).toBe(401);
 
-    // Site1 post and unpinned token continue working; site2 posts are gone
     const sourceAfterDelete = (await (
       await app.fetch(
         new Request("http://localhost:8787/micropub?q=source", {
@@ -335,14 +357,23 @@ describe("ISC-24: multi-site management in /admin", () => {
       .first<{ count: number }>();
     expect(Number(site2PostCount?.count)).toBe(0);
 
-    // Create site3, then delete default site1 via DELETE /admin/sites/:id -> site3 becomes default
+    // Create site3, then verify DELETE without CSRF returns 403 and with CSRF succeeds
     const site3 = await createSite("Site Three", "https://three.example.com");
     expect(site3.isDefault).toBe(false);
+
+    const badDelSite1Res = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${site1.id}`, {
+        method: "DELETE",
+        headers: { Cookie: cookieHeader },
+      }),
+      testEnv,
+    );
+    expect(badDelSite1Res.status).toBe(403);
 
     const delSite1Res = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${site1.id}`, {
         method: "DELETE",
-        headers: { Cookie: cookieHeader },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken },
       }),
       testEnv,
     );
@@ -364,7 +395,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     const missingRes = await app.fetch(
       new Request("http://localhost:8787/admin/sites/nonexistent/delete", {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );
@@ -376,7 +407,7 @@ describe("ISC-24: multi-site management in /admin", () => {
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     const createSite = async (name: string, siteUrl: string) => {
       const res = await app.fetch(
@@ -384,6 +415,7 @@ describe("ISC-24: multi-site management in /admin", () => {
           method: "POST",
           headers: {
             Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
             "Content-Type": "application/json",
             Accept: "application/json",
           },
@@ -413,7 +445,7 @@ describe("ISC-24: multi-site management in /admin", () => {
       ),
       testEnv,
     );
-    const csrfToken = (await consentRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
+    const consentCsrf = (await consentRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
 
     const approveRes = await app.fetch(
       new Request("http://localhost:8787/auth", {
@@ -423,7 +455,7 @@ describe("ISC-24: multi-site management in /admin", () => {
           "Content-Type": "application/x-www-form-urlencoded",
         },
         body: new URLSearchParams({
-          csrf_token: csrfToken,
+          csrf_token: consentCsrf,
           client_id: "https://outpost.example.test/",
           redirect_uri: "https://outpost.example.test/callback",
           state: "site-del",
@@ -442,7 +474,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     const delRes = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${site2.id}/delete`, {
         method: "POST",
-        headers: { Cookie: cookieHeader, Accept: "application/json" },
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
       testEnv,
     );

@@ -16,13 +16,14 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -38,6 +39,7 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -55,6 +57,7 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },

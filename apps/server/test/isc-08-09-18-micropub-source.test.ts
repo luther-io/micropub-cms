@@ -16,7 +16,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     const siteA = (
       (await (
@@ -25,6 +25,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -42,6 +43,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -59,6 +61,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -76,6 +79,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -93,6 +97,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },

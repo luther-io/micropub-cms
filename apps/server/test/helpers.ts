@@ -84,7 +84,13 @@ export async function loginViaMockGitHub(
   envBindings: Bindings,
   code = "owner-code",
   returnTo = "/admin",
-): Promise<{ status: number; cookieHeader: string; location: string | null; response: Response }> {
+): Promise<{
+  status: number;
+  cookieHeader: string;
+  csrfToken: string;
+  location: string | null;
+  response: Response;
+}> {
   const startRes = await app.fetch(
     new Request(`http://localhost:8787/auth/github?return_to=${encodeURIComponent(returnTo)}`),
     envBindings,
@@ -108,9 +114,25 @@ export async function loginViaMockGitHub(
   );
   parseCookieJar(callbackRes, jar);
 
+  const cookieHeader = formatCookieHeader(jar);
+  let csrfToken = "";
+  if (callbackRes.status === 302 && cookieHeader.includes("mpub_session=")) {
+    const adminRes = await app.fetch(
+      new Request("http://localhost:8787/admin", {
+        headers: { Cookie: cookieHeader },
+      }),
+      envBindings,
+    );
+    if (adminRes.status === 200) {
+      const html = await adminRes.text();
+      csrfToken = html.match(/name="csrf_token"\s+value="([^"]+)"/)?.[1] ?? "";
+    }
+  }
+
   return {
     status: callbackRes.status,
-    cookieHeader: formatCookieHeader(jar),
+    cookieHeader,
+    csrfToken,
     location: callbackRes.headers.get("location"),
     response: callbackRes,
   };

@@ -58,11 +58,25 @@ describe("ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
     }>();
     expect(Number(countRow?.count)).toBe(1);
 
-    // Logout clears session cookie and blocks /admin again
-    const logoutRes = await app.fetch(
+    // Logout without CSRF token is rejected with 403 and leaves session active
+    const badLogoutRes = await app.fetch(
       new Request("http://localhost:8787/admin/logout", {
         method: "POST",
         headers: { Cookie: aliceLogin.cookieHeader },
+      }),
+      testEnv,
+    );
+    expect(badLogoutRes.status).toBe(403);
+
+    // Logout with valid CSRF token clears session cookie and blocks /admin again
+    const logoutRes = await app.fetch(
+      new Request("http://localhost:8787/admin/logout", {
+        method: "POST",
+        headers: {
+          Cookie: aliceLogin.cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ csrf_token: aliceLogin.csrfToken }).toString(),
       }),
       testEnv,
     );

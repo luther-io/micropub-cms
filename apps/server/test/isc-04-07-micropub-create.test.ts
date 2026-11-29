@@ -16,13 +16,14 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     const siteARes = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -37,6 +38,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
         method: "POST",
         headers: {
           Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -53,6 +55,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },
@@ -73,6 +76,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
             method: "POST",
             headers: {
               Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
               "Content-Type": "application/json",
               Accept: "application/json",
             },

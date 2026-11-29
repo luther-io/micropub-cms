@@ -4,14 +4,19 @@ import type { Bindings } from "../env";
 import { parseConfig } from "../env";
 import type { GitHubOAuthClient } from "../auth/github";
 import {
+  adminCsrfForbiddenResponse,
   clearSessionCookie,
+  createAdminCsrfToken,
+  extractAdminCsrfToken,
   getSessionUser,
   prefersJson,
   readAndClearOAuthStateCookie,
+  requireAdminCsrf,
   requireAdminSession,
   sanitizeReturnTo,
   setOAuthStateCookie,
   setSessionCookie,
+  verifyAdminCsrfToken,
   type SessionVariables,
 } from "../auth/session";
 import {
@@ -26,6 +31,19 @@ import { escapeHtml, renderHtmlPage } from "../ui/html";
 
 export interface AdminRouteDeps {
   githubClient: GitHubOAuthClient;
+}
+
+function csrfInput(csrfToken: string): string {
+  return `<input type="hidden" name="csrf_token" value="${escapeHtml(csrfToken)}" />`;
+}
+
+function renderAdminNav(csrfToken: string): string {
+  return `<nav>
+          <a href="/admin"><strong>Micropub CMS</strong></a>
+          <a href="/admin/sites">Sites</a>
+          <a href="/admin/tokens">Tokens</a>
+          <form method="post" action="/admin/logout">${csrfInput(csrfToken)}<button type="submit">Log out</button></form>
+        </nav>`;
 }
 
 export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
@@ -141,23 +159,27 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     return c.redirect(sanitizeReturnTo(storedState.returnTo), 302);
   });
 
-  app.post("/admin/logout", (c) => {
+  app.post("/admin/logout", async (c) => {
     const config = parseConfig(c.env);
+    const user = await getSessionUser(c, config);
+    if (user) {
+      const csrfToken = await extractAdminCsrfToken(c);
+      if (!(await verifyAdminCsrfToken(csrfToken, user.id, config))) {
+        return adminCsrfForbiddenResponse(c);
+      }
+    }
     clearSessionCookie(c, config);
     return c.redirect("/login", 302);
   });
 
-  app.get("/admin", requireAdminSession, (c) => {
+  app.get("/admin", requireAdminSession, async (c) => {
+    const config = parseConfig(c.env);
     const user = c.get("sessionUser");
+    const csrfToken = await createAdminCsrfToken(user.id, config);
     return c.html(
       renderHtmlPage(
         "Admin — Micropub CMS",
-        `<nav>
-          <a href="/admin"><strong>Micropub CMS</strong></a>
-          <a href="/admin/sites">Sites</a>
-          <a href="/admin/tokens">Tokens</a>
-          <form method="post" action="/admin/logout"><button type="submit">Log out</button></form>
-        </nav>
+        `${renderAdminNav(csrfToken)}
         <h1>Signed in as ${escapeHtml(user.username)}</h1>
         <p class="muted">Manage your publishing sites and scoped Micropub access tokens.</p>
         <ul>
@@ -169,6 +191,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
   });
 
   app.get("/admin/sites", requireAdminSession, async (c) => {
+    const config = parseConfig(c.env);
     const user = c.get("sessionUser");
     const siteRepo = new D1SiteRepository(c.env.DB);
     const sites = await siteRepo.listByUser(user.id);
@@ -177,11 +200,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
       return c.json({ sites });
     }
 
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    const csrfField = csrfInput(csrfToken);
+
     const siteCards = sites
       .map(
         (site) => `<div class="card">
           <h3>${escapeHtml(site.name)} ${site.isDefault ? "<code>default</code>" : ""}</h3>
           <form method="post" action="/admin/sites/${escapeHtml(site.id)}">
+            ${csrfField}
             <label>Name <input name="name" value="${escapeHtml(site.name)}" required /></label>
             <label>Site URL <input name="site_url" value="${escapeHtml(site.siteUrl)}" required /></label>
             <label>Media Base URL (optional) <input name="media_base_url" value="${escapeHtml(site.mediaBaseUrl ?? "")}" /></label>
@@ -191,7 +218,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
           <div class="token-actions">
             ${
               !site.isDefault
-                ? `<form method="post" action="/admin/sites/${escapeHtml(site.id)}/default"><button type="submit">Set as Default</button></form>`
+                ? `<form method="post" action="/admin/sites/${escapeHtml(site.id)}/default">${csrfField}<button type="submit">Set as Default</button></form>`
                 : ""
             }
             <button type="button" class="danger" command="show-modal" commandfor="delete-site-${escapeHtml(site.id)}">Delete Site</button>
@@ -204,6 +231,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
                 <button type="submit" value="cancel" autofocus>Cancel</button>
               </form>
               <form method="post" action="/admin/sites/${escapeHtml(site.id)}/delete">
+                ${csrfField}
                 <button type="submit" class="danger">Delete Site</button>
               </form>
             </div>
@@ -215,17 +243,13 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     return c.html(
       renderHtmlPage(
         "Sites — Micropub CMS",
-        `<nav>
-          <a href="/admin"><strong>Micropub CMS</strong></a>
-          <a href="/admin/sites">Sites</a>
-          <a href="/admin/tokens">Tokens</a>
-          <form method="post" action="/admin/logout"><button type="submit">Log out</button></form>
-        </nav>
+        `${renderAdminNav(csrfToken)}
         <h1>Sites</h1>
         ${siteCards || '<p class="muted">No sites configured yet.</p>'}
         <div class="card">
           <h2>Add Site</h2>
           <form method="post" action="/admin/sites">
+            ${csrfField}
             <label>Name <input name="name" placeholder="My Blog" required /></label>
             <label>Site URL <input name="site_url" placeholder="https://example.com" required /></label>
             <label>Media Base URL (optional) <input name="media_base_url" placeholder="https://media.example.com" /></label>
@@ -249,7 +273,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     );
   });
 
-  app.post("/admin/sites", requireAdminSession, async (c) => {
+  app.post("/admin/sites", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
     const siteRepo = new D1SiteRepository(c.env.DB);
     const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
@@ -294,7 +318,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     }
   });
 
-  app.post("/admin/sites/:id", requireAdminSession, async (c) => {
+  app.post("/admin/sites/:id", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
     const siteRepo = new D1SiteRepository(c.env.DB);
     const siteId = c.req.param("id");
@@ -346,7 +370,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     }
   });
 
-  app.post("/admin/sites/:id/default", requireAdminSession, async (c) => {
+  app.post("/admin/sites/:id/default", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
     const siteRepo = new D1SiteRepository(c.env.DB);
     const updated = await siteRepo.setDefault(c.req.param("id"), user.id);
@@ -374,10 +398,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     return c.redirect("/admin/sites", 303);
   };
 
-  app.post("/admin/sites/:id/delete", requireAdminSession, handleDeleteSite);
-  app.delete("/admin/sites/:id", requireAdminSession, handleDeleteSite);
+  app.post("/admin/sites/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteSite);
+  app.delete("/admin/sites/:id", requireAdminSession, requireAdminCsrf, handleDeleteSite);
 
   app.get("/admin/tokens", requireAdminSession, async (c) => {
+    const config = parseConfig(c.env);
     const user = c.get("sessionUser");
     const tokenRepo = new D1TokenRepository(c.env.DB);
     const siteRepo = new D1SiteRepository(c.env.DB);
@@ -389,6 +414,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     if (prefersJson(c)) {
       return c.json({ tokens });
     }
+
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    const csrfField = csrfInput(csrfToken);
 
     const formatTimeTag = (iso: string) =>
       `<time data-relative datetime="${escapeHtml(iso)}" title="${escapeHtml(iso)}">${escapeHtml(iso)}</time>`;
@@ -406,10 +434,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
           <div class="token-actions">
             ${
               !t.revokedAt
-                ? `<form method="post" action="/admin/tokens/${escapeHtml(t.id)}/revoke"><button type="submit">Revoke</button></form>`
+                ? `<form method="post" action="/admin/tokens/${escapeHtml(t.id)}/revoke">${csrfField}<button type="submit">Revoke</button></form>`
                 : ""
             }
-            <form method="post" action="/admin/tokens/${escapeHtml(t.id)}/delete"><button type="submit" class="danger">Delete</button></form>
+            <form method="post" action="/admin/tokens/${escapeHtml(t.id)}/delete">${csrfField}<button type="submit" class="danger">Delete</button></form>
           </div>
         </div>`;
       })
@@ -433,16 +461,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     return c.html(
       renderHtmlPage(
         "Tokens — Micropub CMS",
-        `<nav>
-          <a href="/admin"><strong>Micropub CMS</strong></a>
-          <a href="/admin/sites">Sites</a>
-          <a href="/admin/tokens">Tokens</a>
-          <form method="post" action="/admin/logout"><button type="submit">Log out</button></form>
-        </nav>
+        `${renderAdminNav(csrfToken)}
         <h1>Access Tokens</h1>
         <div class="card">
           <h2>Mint Access Token</h2>
           <form id="mint-token-form" method="post" action="/admin/tokens">
+            ${csrfField}
             <label for="token-name">Name</label>
             <input id="token-name" name="name" placeholder="OutPost Mac" required />
             <fieldset class="scope-group" aria-describedby="scopes-error">
@@ -521,7 +545,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     );
   });
 
-  app.post("/admin/tokens", requireAdminSession, async (c) => {
+  app.post("/admin/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
     const tokenRepo = new D1TokenRepository(c.env.DB);
     const siteRepo = new D1SiteRepository(c.env.DB);
@@ -658,7 +682,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     }
   });
 
-  app.post("/admin/tokens/:id/revoke", requireAdminSession, async (c) => {
+  app.post("/admin/tokens/:id/revoke", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
     const tokenRepo = new D1TokenRepository(c.env.DB);
     const revoked = await tokenRepo.revoke(c.req.param("id"), user.id);
@@ -686,8 +710,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<{
     return c.redirect("/admin/tokens", 303);
   };
 
-  app.post("/admin/tokens/:id/delete", requireAdminSession, handleDeleteToken);
-  app.delete("/admin/tokens/:id", requireAdminSession, handleDeleteToken);
+  app.post("/admin/tokens/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteToken);
+  app.delete("/admin/tokens/:id", requireAdminSession, requireAdminCsrf, handleDeleteToken);
 
   return app;
 }
