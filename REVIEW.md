@@ -52,7 +52,13 @@ Report at most five Nits per review. If there are more, keep the five most usefu
 - **Destructive actions:** **Access Token** `Revoke`/`Delete` and **Site** deletion must require confirmation (e.g., native `<dialog>`) with clear consequences, never immediate one-click loss.
 - **Web Interface Guidelines:** Check accessible `<label>` associations, `:focus-visible` outlines, native light/dark mode (`color-scheme: light dark`), `aria-live="polite"` status updates, and `prefers-reduced-motion` support.
 
-### 4. Verification
+### 4. Linked Issues
+
+- **Claimed fixes are real:** For every issue a pull request claims to resolve — `Closes #N` in the description or a `fix(#N)` / `feat(#N)` commit subject — read the issue and confirm the diff resolves what it describes. Report as Important when a claimed issue is untouched by the diff, only partly addressed, or its reported failure would still occur.
+- **Mentions are not claims:** Issues referenced only for context (e.g. `docs(#N)` commits or "see #N") need no fix in the diff.
+- **Unreadable issues:** If an issue cannot be read, say so in the review instead of assuming it is fixed.
+
+### 5. Verification
 
 - All PRs must pass `pnpm check` (`oxfmt --check`, `oxlint`, `pnpm -r typecheck`, and `pnpm -r test`).
 
