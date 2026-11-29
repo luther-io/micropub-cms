@@ -1,0 +1,34 @@
+meta {
+  name: List Published Posts (Default Site)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=source&limit=10&offset=0
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: source
+  limit: 10
+  offset: 0
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.paging.total: gte 3
+}
+
+tests {
+  test("Published posts list includes newly created articleUrl", function () {
+    const body = res.getBody();
+    const articleUrl = bru.getEnvVar("articleUrl");
+    const urls = body.items.map(function (item) {
+      return item.properties && item.properties.url && item.properties.url[0];
+    });
+    expect(urls).to.include(articleUrl);
+  });
+}

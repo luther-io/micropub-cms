@@ -1,0 +1,20 @@
+meta {
+  name: Query Syndicate Targets (q=syndicate-to)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=syndicate-to
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: syndicate-to
+}
+
+assert {
+  res.status: eq 200
+  res.body.syndicate-to: isArray
+}

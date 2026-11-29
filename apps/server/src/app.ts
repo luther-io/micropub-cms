@@ -6,6 +6,7 @@ import { createIndieAuthRoutes } from "./auth/indieauth";
 import { createAdminRoutes } from "./routes/admin";
 import { healthRoute } from "./routes/health";
 import { createMicropubRoutes } from "./routes/micropub";
+import { openapiRoute } from "./routes/openapi";
 
 export interface AppDeps {
   githubClient?: GitHubOAuthClient;
@@ -16,6 +17,7 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
   const githubClient = deps.githubClient ?? createGitHubOAuthClient();
 
   app.route("/", healthRoute);
+  app.route("/", openapiRoute);
   app.route("/", createIndieAuthRoutes());
   app.route("/", createAdminRoutes({ githubClient }));
   app.route("/", createMicropubRoutes());

@@ -1,0 +1,46 @@
+meta {
+  name: Read-Only Token Create (Expected 403)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{mpcmsReadToken}}
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "type": ["h-entry"],
+    "properties": {
+      "content": ["Should fail with 403 when using read-only token"]
+    }
+  }
+}
+
+script:pre-request {
+  const token = (bru.getEnvVar("mpcmsReadToken") || "").trim();
+  if (!token) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("Rejects active read-only token with 403 insufficient_scope", function () {
+    const status = res.getStatus();
+    if (status === 401) {
+      expect.fail("Got 401 Unauthorized instead of 403 — check that mpcmsReadToken is an ACTIVE (not revoked/deleted) read-only token.");
+    }
+    expect(status).to.equal(403);
+    expect(res.getBody().error).to.equal("insufficient_scope");
+  });
+}

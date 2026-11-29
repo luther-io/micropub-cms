@@ -1,0 +1,43 @@
+meta {
+  name: Create Article
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "type": ["h-entry"],
+    "properties": {
+      "name": ["My First Local Article"],
+      "content": ["Full article body goes here."],
+      "category": ["writing", "indieweb"]
+    }
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.headers.location: isString
+  res.body.url: isString
+}
+
+tests {
+  test("Location points under siteUrl /articles/ and saves articleUrl", function () {
+    const body = res.getBody();
+    const location = res.getHeader("location") || "";
+    const prefix = bru.getEnvVar("siteUrl") + "/articles/";
+    expect(location).to.include(prefix);
+    expect(body.url).to.equal(location);
+    bru.setEnvVar("articleUrl", body.url);
+  });
+}

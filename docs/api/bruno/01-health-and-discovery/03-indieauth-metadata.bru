@@ -1,0 +1,23 @@
+meta {
+  name: IndieAuth Server Metadata
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/.well-known/oauth-authorization-server
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.authorization_endpoint: isString
+  res.body.token_endpoint: isString
+}
+
+tests {
+  test("Metadata advertises S256 PKCE support", function () {
+    expect(res.getBody().code_challenge_methods_supported).to.include("S256");
+  });
+}

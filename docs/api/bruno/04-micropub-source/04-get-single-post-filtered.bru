@@ -1,0 +1,30 @@
+meta {
+  name: Get Single Post (Filtered Properties)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=source&url={{articleUrl}}&properties[]=name&properties[]=category
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: source
+  url: {{articleUrl}}
+  properties[]: name
+  properties[]: category
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Returns only requested properties (name and category)", function () {
+    const props = res.getBody().properties || {};
+    expect(Object.keys(props).sort()).to.deep.equal(["category", "name"]);
+    expect(props).to.not.have.property("content");
+  });
+}

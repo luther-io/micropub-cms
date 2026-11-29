@@ -8,7 +8,7 @@ No Cloudflare account or production deploy is required.
 
 ## 1. Prerequisites
 
-- **Node.js 22+** and **pnpm 11+** (earlier pnpm v9/v10 may also work, repo configures `pnpm@11.12.0`)
+- **Node.js 22+** and **pnpm 12+** (repo configures `pnpm@12.23.0`)
 - A **GitHub account** (used for local passwordless OAuth login into `/admin`)
 - `curl` (pre-installed on macOS/Linux) or **Postman** for testing `/micropub` endpoints
 
@@ -32,7 +32,7 @@ pnpm install
 2. Fill in the form with exact local URLs:
    - **Application name:** `Micropub CMS Local`
    - **Homepage URL:** `http://localhost:8787`
-   - **Authorization callback URL:** `http://localhost:8787/auth/github/callback`
+   - **Redirect URI** (or **Authorization callback URL**): `http://localhost:8787/auth/github/callback`
 3. Click **Register application**.
 4. Copy the **Client ID**, then click **Generate a new client secret** and copy the **Client Secret**.
 
@@ -42,15 +42,13 @@ pnpm install
 
 Non-secret local defaults (`SERVER_BASE_URL`, `MEDIA_BASE_URL`, etc.) are already configured in `apps/server/wrangler.jsonc`. Secrets live in `apps/server/.dev.vars` (which is gitignored).
 
-Create `apps/server/.dev.vars`:
+Create the file `apps/server/.dev.vars` in your editor and paste the following contents:
 
-```bash
-cat <<'EOF' > apps/server/.dev.vars
+```dotenv
 GITHUB_CLIENT_ID=your-github-client-id
 GITHUB_CLIENT_SECRET=your-github-client-secret
 ALLOWED_GITHUB_USERS=your-github-username
 SESSION_SECRET=replace-with-output-of-openssl-rand-hex-32
-EOF
 ```
 
 Generate a random `SESSION_SECRET` (minimum 16 characters; 32 hex bytes = 64 chars):
@@ -71,7 +69,7 @@ Initialize Wrangler's local SQLite-backed D1 database (`0001_users.sql` through 
 pnpm db:migrate:local
 ```
 
-When Wrangler prompts to confirm applying migrations to the local database `DB`, confirm (`y`). You should see all 5 migrations applied cleanly.
+When Wrangler prompts to confirm applying migrations to the local database `DB`, confirm (`y`). You should see all 5 migrations applied cleanly. (If Wrangler prints `No migrations to apply`, your local database is already up to date.)
 
 ---
 
@@ -86,6 +84,20 @@ Wrangler starts the Worker at **`http://localhost:8787`**. Keep this terminal op
 ---
 
 ## 7. Manual Verification Walkthrough (Issues #1–#8)
+
+### Testing with Postman or Bruno
+
+If you prefer a GUI client over `curl`, use one of the executable test collections below (every request includes assertions so running without a valid token fails on `401` rather than silently showing green):
+
+1. **Bruno (native collection — recommended):**
+   - Click **Open Collection** → select [`docs/api/bruno`](./docs/api/bruno).
+   - Select the **`Local`** environment, paste your full-scope token from Step D into `mpcmsToken` (both `mpcmsToken` and `mpcmsReadToken` are Bruno secret vars so they stay out of git), and run the Collection Runner.
+   - The read-only `403` check in folder 2 auto-skips if `mpcmsReadToken` is left blank (so you can run the suite with just `mpcmsToken`). If you populate `mpcmsReadToken`, make sure it is an **active** (not revoked) read-only token.
+   - `Create Article` automatically updates `articleUrl` for downstream `Get`, `Update`, `Delete`, and `Undelete` requests so repeat runs stay green.
+2. **Postman:**
+   - Click **Import** → select [`docs/api/micropub-cms.postman_collection.json`](./docs/api/micropub-cms.postman_collection.json), set `mpcmsToken` (and optionally an active read-only `mpcmsReadToken`) in Collection Variables, and run the Collection Runner (`pm.test(...)` assertions are included on all 23 requests).
+3. **OpenAPI exploration (`GET /openapi.json`):**
+   - With `pnpm dev` running, you can still import `http://localhost:8787/openapi.json` (**Import → URL** in Postman or **Import Collection → OpenAPI V3** in Bruno) to browse schemas and parameters, though OpenAPI specs do not include executable test assertions.
 
 ### Step A — Health & IndieAuth Discovery (Issues #1 & #5)
 
@@ -152,12 +164,18 @@ Navigate to **`http://localhost:8787/admin/tokens`**:
 
 1. **Create a scoped access token:**
    - **Name:** `Local CLI`
-   - **Scopes:** keep defaults (`create update delete media read draft`)
+   - **Scopes:** keep all checkboxes checked (`create`, `update`, `delete`, `media`, `read`, `draft`)
    - **Site:** All sites (or leave unrestricted)
-   - Copy the generated plaintext token immediately (it is only shown once) and export it in your shell:
+   - Click **Copy token** immediately (the plaintext token is only shown once) and set `MPCMS_TOKEN` in your shell:
 
    ```bash
-   export TOKEN="paste-your-token-here"
+   # bash / zsh
+   export MPCMS_TOKEN="paste-your-token-here"
+   ```
+
+   ```fish
+   # fish
+   set -x MPCMS_TOKEN "paste-your-token-here"
    ```
 
 2. **Verify unauthenticated requests are rejected (`401`):**
@@ -169,12 +187,12 @@ Navigate to **`http://localhost:8787/admin/tokens`**:
    **Expected:** `401 Unauthorized`.
 
 3. **Verify insufficient scopes are rejected (`403`):**
-   - Mint a second read-only token with only the `read` scope (`export READ_TOKEN="..."`).
+   - Mint a second read-only token by checking only `read` (`export MPCMS_READ_TOKEN="..."` in bash/zsh, or `set -x MPCMS_READ_TOKEN "..."` in fish).
    - Try creating a post with it:
 
    ```bash
    curl -i -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $READ_TOKEN" \
+     -H "Authorization: Bearer $MPCMS_READ_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"type":["h-entry"],"properties":{"content":["Should fail"]}}'
    ```
@@ -182,20 +200,20 @@ Navigate to **`http://localhost:8787/admin/tokens`**:
    **Expected:** `403 Forbidden`.
 
 4. **Revoke a token and verify it stops working (`401`):**
-   - Click **Revoke** next to the read-only token in `/admin/tokens`, then retry `GET /micropub?q=config` with `$READ_TOKEN`.
+   - Click **Revoke** next to the read-only token in `/admin/tokens`, then retry `GET /micropub?q=config` with `$MPCMS_READ_TOKEN`.
    - **Expected:** `401 Unauthorized`.
 
 ---
 
 ### Step E — Micropub Capabilities & Creating Posts (Issue #6)
 
-Use your full `$TOKEN` exported in Step D:
+Use your full `$MPCMS_TOKEN` set in Step D:
 
 1. **Query Micropub configuration (`q=config`):**
 
    ```bash
    curl -s "http://localhost:8787/micropub?q=config" \
-     -H "Authorization: Bearer $TOKEN"
+     -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
    **Expected:** JSON with `media-endpoint`, `destination` (listing `https://example.com` and `https://notes.example.com`), and `post-types` (`article`, `note`, `photo`, `bookmark`, `reply`).
@@ -204,7 +222,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -i -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "type": ["h-entry"],
@@ -221,7 +239,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -i -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "type": ["h-entry"],
@@ -237,7 +255,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -i -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "type": ["h-entry"],
@@ -256,7 +274,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -i -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "type": ["h-entry"],
@@ -274,7 +292,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -s "http://localhost:8787/micropub?q=category" \
-     -H "Authorization: Bearer $TOKEN"
+     -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
    **Expected:** `{"categories":["indieweb","testing","writing"]}` (distinct sorted categories from the default site).
@@ -283,7 +301,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -i -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "type": ["h-entry"],
@@ -303,7 +321,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -s "http://localhost:8787/micropub?q=source&limit=10&offset=0" \
-     -H "Authorization: Bearer $TOKEN"
+     -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
    **Expected:** JSON with `"items"` containing your published posts (ordered newest-first) and `"paging": {"limit":10,"offset":0,"total":3,"hasMore":false}`. Drafts on the second site do not appear here.
@@ -312,7 +330,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -s "http://localhost:8787/micropub?q=source&mp-destination=https://notes.example.com&post-status=all" \
-     -H "Authorization: Bearer $TOKEN"
+     -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
    **Expected:** Includes the draft post from Step E.4 with `"post-status": ["draft"]`.
@@ -321,14 +339,14 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -s "http://localhost:8787/micropub?q=source&url=https://example.com/articles/my-first-local-article/" \
-     -H "Authorization: Bearer $TOKEN"
+     -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
    And filtered to specific properties:
 
    ```bash
-   curl -s "http://localhost:8787/micropub?q=source&url=https://example.com/articles/my-first-local-article/&properties[]=name&properties[]=category" \
-     -H "Authorization: Bearer $TOKEN"
+   curl -g -s "http://localhost:8787/micropub?q=source&url=https://example.com/articles/my-first-local-article/&properties[]=name&properties[]=category" \
+     -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
    **Expected:** First returns the full `h-entry` object; second returns only `name` and `category` inside `properties`.
@@ -341,7 +359,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -s -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "action": "update",
@@ -362,7 +380,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -s -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "action": "delete",
@@ -376,7 +394,7 @@ Use your full `$TOKEN` exported in Step D:
 
    ```bash
    curl -s -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $TOKEN" \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "action": "undelete",

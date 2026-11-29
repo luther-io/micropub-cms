@@ -1,0 +1,20 @@
+meta {
+  name: Unauthenticated Request (Expected 401)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=config
+  body: none
+  auth: none
+}
+
+params:query {
+  q: config
+}
+
+assert {
+  res.status: eq 401
+  res.body.error: isString
+}

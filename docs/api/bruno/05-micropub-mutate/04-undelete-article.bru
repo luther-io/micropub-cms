@@ -1,0 +1,27 @@
+meta {
+  name: Restore (Undelete) Article
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "action": "undelete",
+    "url": "{{articleUrl}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.url: eq {{articleUrl}}
+}

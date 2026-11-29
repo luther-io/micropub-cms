@@ -1,0 +1,32 @@
+meta {
+  name: List Second Site (Include Drafts)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=source&mp-destination={{secondSiteUrl}}&post-status=all
+  body: none
+  auth: inherit
+}
+
+params:query {
+  q: source
+  mp-destination: {{secondSiteUrl}}
+  post-status: all
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+tests {
+  test("Includes draft posts on secondSiteUrl", function () {
+    const hasDraft = res.getBody().items.some(function (item) {
+      const statuses = item.properties && item.properties["post-status"];
+      return Array.isArray(statuses) && statuses.includes("draft");
+    });
+    expect(hasDraft).to.equal(true);
+  });
+}
