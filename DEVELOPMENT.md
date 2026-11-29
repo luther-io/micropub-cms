@@ -8,7 +8,7 @@ No Cloudflare account or production deploy is required.
 
 ## 1. Prerequisites
 
-- **Node.js 22+** and **pnpm 12+** (repo configures `pnpm@12.23.0`)
+- **Node.js 26+** (use the version in [`.nvmrc`](./.nvmrc)) and **pnpm 12+** (repo configures `pnpm@12.23.0`)
 - A **GitHub account** (used for local passwordless OAuth login into `/admin`)
 - `curl` (pre-installed on macOS/Linux), **Bruno**, or **Postman** for testing `/micropub` endpoints
 
