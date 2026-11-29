@@ -83,7 +83,7 @@ Wrangler starts the Worker at **`http://localhost:8787`**. Keep this terminal op
 
 ---
 
-## 7. Manual Verification Walkthrough (Issues #1–#8)
+## 7. Manual Verification Walkthrough (Issues #1–#9)
 
 ### Testing with Postman or Bruno
 
@@ -409,6 +409,44 @@ Use your full `$MPCMS_TOKEN` set in Step D:
 
 ---
 
+### Step H — Media Uploads & Media Library (Issue #9)
+
+1. **Upload an image (`POST /media`):**
+
+   ```bash
+   curl -i -X POST http://localhost:8787/media \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
+     -F "file=@/path/to/photo.jpg"
+   ```
+
+   **Expected:** `201 Created` with a `Location` like `http://localhost:8787/media-files/<site-id>/2026/11/<short-hash>-photo.jpg`. Opening that URL returns the image with `Cache-Control: public, max-age=31536000, immutable`. Uploading the same file again returns the same `Location`.
+
+2. **Verify rejected uploads:** a non-image file returns `400 Bad Request`; a file over 20 MB returns `413`.
+
+3. **List the media library (`GET /media?q=source`):**
+
+   ```bash
+   curl -s "http://localhost:8787/media?q=source" \
+     -H "Authorization: Bearer $MPCMS_TOKEN"
+   ```
+
+   **Expected:** `items` newest first (`url`, `published`, `name`, `content-type`, `size`) for the default site only. Add `&mp-destination=https://notes.example.com` to list the second site.
+
+4. **Create a Photo with a multipart file upload (`POST /micropub`):**
+
+   ```bash
+   curl -i -X POST http://localhost:8787/micropub \
+     -H "Authorization: Bearer $MPCMS_TOKEN" \
+     -F "h=entry" \
+     -F "content=Morning light on the pier" \
+     -F "mp-photo-alt=Sunrise over the pier" \
+     -F "photo=@/path/to/photo.jpg"
+   ```
+
+   **Expected:** `201 Created` with `Location: https://example.com/photos/morning-light-on-the-pier/`; `q=source&url=...` shows the stored media URL under `photo`.
+
+---
+
 ## 8. Running Automated Tests, Linting & Typechecking
 
 Run formatting/lint checks, TypeScript typechecking, and the automated Vitest suite (uses `@cloudflare/vitest-plugin` against isolated Workers/D1/R2 per test) from the repo root:
@@ -434,8 +472,7 @@ pnpm db:migrate:local
 
 ## 10. Not Implemented Yet (Upcoming Issues)
 
-The following routes/features are stubbed or upcoming and are expected to return `501 Not Implemented` right now:
+The following features are upcoming:
 
-- **Issue #9:** Media upload & retrieval (`POST /media`, `GET /media`, R2 serving)
 - **Issues #10–#11:** Markdown importer CLI & media uploads
 - **Issue #12:** Deploy webhook triggers on post mutations

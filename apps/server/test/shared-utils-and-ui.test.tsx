@@ -423,6 +423,8 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     const mintedHtml = await mintedRes.text();
     expect(mintedHtml).toContain("Access Token Minted");
     expect(mintedHtml).toContain("CLI Consumer");
+    expect(mintedHtml).toContain("creates another token; this one stays active");
+    expect(mintedHtml).toContain("dirtyForms=new Set()");
     expect(mintedHtml).not.toContain("offsetWidth");
 
     const activeFilterHtml = await (

@@ -3,6 +3,7 @@ import type { GitHubOAuthClient, GitHubUserProfile } from "../src/auth/github";
 import type { Bindings } from "../src/env";
 
 const TABLES_IN_DELETE_ORDER = [
+  "media_assets",
   "posts",
   "auth_codes",
   "access_tokens",
@@ -137,4 +138,31 @@ export async function loginViaMockGitHub(
     location: callbackRes.headers.get("location"),
     response: callbackRes,
   };
+}
+
+export type SampleImageType =
+  | "image/jpeg"
+  | "image/png"
+  | "image/webp"
+  | "image/gif"
+  | "image/avif";
+
+const SAMPLE_IMAGE_HEADERS: Record<SampleImageType, number[]> = {
+  "image/jpeg": [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01],
+  "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d],
+  "image/webp": [0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50],
+  "image/gif": [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00],
+  "image/avif": [
+    0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0x00, 0x00, 0x00, 0x00,
+    0x61, 0x76, 0x69, 0x66, 0x6d, 0x69, 0x66, 0x31,
+  ],
+};
+
+/** Minimal bytes carrying a real image signature; `seed` varies the payload (and so the SHA-256). */
+export function sampleImageBytes(type: SampleImageType, seed = "default"): Uint8Array {
+  return new Uint8Array([...SAMPLE_IMAGE_HEADERS[type], ...new TextEncoder().encode(seed)]);
+}
+
+export function sampleImageFile(type: SampleImageType, name: string, seed = "default"): File {
+  return new File([sampleImageBytes(type, seed)], name, { type });
 }

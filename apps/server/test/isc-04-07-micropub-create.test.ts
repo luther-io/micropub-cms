@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings } from "../src/env";
-import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
+import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 
@@ -253,6 +253,109 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     expect(replyRes.headers.get("location")).toBe(
       "https://site-a.example.com/replies/completely-agree-with-this-point/",
     );
+
+    // 7. Photo via multipart/form-data file upload stored through MediaStore
+    const photoForm = new FormData();
+    photoForm.append("h", "entry");
+    photoForm.append("content", "Morning light on the pier");
+    photoForm.append("mp-photo-alt", "Sunrise over the pier");
+    photoForm.append("photo", sampleImageFile("image/jpeg", "Pier Sunrise.JPG"));
+    const uploadPhotoRes = await app.fetch(
+      new Request("http://localhost:8787/micropub", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${allSitesToken}` },
+        body: photoForm,
+      }),
+      testEnv,
+    );
+    expect(uploadPhotoRes.status).toBe(201);
+    const uploadedPhotoUrl = uploadPhotoRes.headers.get("location") ?? "";
+    expect(uploadedPhotoUrl).toBe("https://site-a.example.com/photos/morning-light-on-the-pier/");
+
+    const sourceRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/micropub?q=source&url=${encodeURIComponent(uploadedPhotoUrl)}`,
+        { headers: { Authorization: `Bearer ${allSitesToken}` } },
+      ),
+      testEnv,
+    );
+    const source = (await sourceRes.json()) as {
+      properties: { photo: Array<{ value: string; alt: string }> };
+    };
+    expect(source.properties.photo).toHaveLength(1);
+    expect(source.properties.photo[0]!.alt).toBe("Sunrise over the pier");
+    const mediaPrefix = "http://localhost:8787/media-files/";
+    expect(source.properties.photo[0]!.value).toMatch(
+      /^http:\/\/localhost:8787\/media-files\/[0-9a-f]+\/\d{4}\/\d{2}\/[0-9a-f]{12}-pier-sunrise\.jpg$/,
+    );
+    expect(
+      await testEnv.MEDIA.head(source.properties.photo[0]!.value.slice(mediaPrefix.length)),
+    ).not.toBeNull();
+
+    // Non-image file parts are rejected before any post is written
+    const badForm = new FormData();
+    badForm.append("h", "entry");
+    badForm.append("content", "Should not be created");
+    badForm.append("photo", new File(["not an image"], "notes.txt", { type: "text/plain" }));
+    const badPhotoRes = await app.fetch(
+      new Request("http://localhost:8787/micropub", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${allSitesToken}` },
+        body: badForm,
+      }),
+      testEnv,
+    );
+    expect(badPhotoRes.status).toBe(400);
+    const badRow = await testEnv.DB.prepare("SELECT COUNT(*) AS count FROM posts WHERE content = ?")
+      .bind("Should not be created")
+      .first<{ count: number }>();
+    expect(Number(badRow?.count)).toBe(0);
+
+    // Multi-photo batch with an invalid part fails atomically before storing earlier valid files
+    const mixedForm = new FormData();
+    mixedForm.append("h", "entry");
+    mixedForm.append("content", "Atomic failure test");
+    mixedForm.append(
+      "photo",
+      sampleImageFile("image/png", "first-valid.png", "atomic-test-unique"),
+    );
+    mixedForm.append("photo", new File(["not an image"], "notes.txt", { type: "text/plain" }));
+    const mixedRes = await app.fetch(
+      new Request("http://localhost:8787/micropub", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${allSitesToken}` },
+        body: mixedForm,
+      }),
+      testEnv,
+    );
+    expect(mixedRes.status).toBe(400);
+    const mixedPostRow = await testEnv.DB.prepare(
+      "SELECT COUNT(*) AS count FROM posts WHERE content = ?",
+    )
+      .bind("Atomic failure test")
+      .first<{ count: number }>();
+    expect(Number(mixedPostRow?.count)).toBe(0);
+    const mixedMediaRow = await testEnv.DB.prepare(
+      "SELECT COUNT(*) AS count FROM media_assets WHERE filename = ?",
+    )
+      .bind("first-valid.png")
+      .first<{ count: number }>();
+    expect(Number(mixedMediaRow?.count)).toBe(0);
+
+    // Oversized multipart Content-Length on POST /micropub returns 413 before parsing formData
+    const oversizedMultipartRes = await app.fetch(
+      new Request("http://localhost:8787/micropub", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${allSitesToken}`,
+          "Content-Type": "multipart/form-data; boundary=----boundary",
+          "Content-Length": String(41 * 1024 * 1024),
+        },
+        body: "------boundary--",
+      }),
+      testEnv,
+    );
+    expect(oversizedMultipartRes.status).toBe(413);
   });
 
   it("ISC-7: rejects unsupported post types (like, repost, rsvp) with 400 and writes nothing to D1", async () => {

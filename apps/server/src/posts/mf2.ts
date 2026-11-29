@@ -65,9 +65,12 @@ export function filterProperties(
   return { properties };
 }
 
+export const MAX_MICROPUB_PHOTO_FILES = 10;
+export const MAX_MICROPUB_MULTIPART_BYTES = 40 * 1024 * 1024;
+
 export class MicropubError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 403 | 404,
+    public readonly status: 400 | 401 | 403 | 404 | 413,
     public readonly code: string,
     message: string,
   ) {
@@ -85,10 +88,17 @@ export interface ParsedMicropubCreate {
   content: string;
   contentFormat: ContentFormat;
   photos: PhotoItem[];
+  /** Multipart `photo` file parts still to be stored; their URLs are appended to `photos`. */
+  photoFiles: PendingPhotoFile[];
   bookmarkOf: string | null;
   inReplyTo: string | null;
   tags: string[];
   publishedAt: string;
+}
+
+export interface PendingPhotoFile {
+  file: File;
+  alt?: string;
 }
 
 export type MicropubPayload =
@@ -180,7 +190,10 @@ export function extractTags(values: unknown[]): string[] {
   return tags;
 }
 
-function classifyAndValidateProperties(props: Record<string, unknown[]>): ParsedMicropubCreate {
+function classifyAndValidateProperties(
+  props: Record<string, unknown[]>,
+  files: File[] = [],
+): ParsedMicropubCreate {
   const unsupportedProps = ["like-of", "repost-of", "rsvp"] as const;
   for (const prop of unsupportedProps) {
     if ((props[prop]?.length ?? 0) > 0) {
@@ -193,7 +206,15 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
   const bookmarkOf = bookmarkOfRaw ? assertHttpUrl(bookmarkOfRaw, "bookmark-of") : null;
   const inReplyTo = inReplyToRaw ? assertHttpUrl(inReplyToRaw, "in-reply-to") : null;
 
-  const photos = extractPhotos(props.photo ?? [], props["mp-photo-alt"] ?? []);
+  const photoAlts = props["mp-photo-alt"] ?? [];
+  const photos = extractPhotos(props.photo ?? [], photoAlts);
+  // Alt text is positional: URL photos first, then uploaded file parts.
+  const photoFiles: PendingPhotoFile[] = files.map((file, idx) => {
+    const rawAlt = photoAlts[photos.length + idx];
+    const alt = typeof rawAlt === "string" && rawAlt.trim() ? rawAlt.trim() : undefined;
+    return alt ? { file, alt } : { file };
+  });
+  const hasPhotos = photos.length > 0 || photoFiles.length > 0;
   const title = firstString(props.name ?? []);
   const summary = firstString(props.summary ?? []);
   const { content, contentFormat } = extractContentValue(props.content ?? []);
@@ -229,7 +250,7 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
     type = "bookmark";
   } else if (inReplyTo) {
     type = "reply";
-  } else if (photos.length > 0) {
+  } else if (hasPhotos) {
     type = "photo";
   } else if (title) {
     type = "article";
@@ -237,14 +258,7 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
     type = "note";
   }
 
-  if (
-    type === "note" &&
-    !content.trim() &&
-    !summary &&
-    photos.length === 0 &&
-    !bookmarkOf &&
-    !inReplyTo
-  ) {
+  if (type === "note" && !content.trim() && !summary && !hasPhotos && !bookmarkOf && !inReplyTo) {
     throw new MicropubError(400, "invalid_request", "Post must include content or media");
   }
 
@@ -258,6 +272,7 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
     content,
     contentFormat,
     photos,
+    photoFiles,
     bookmarkOf,
     inReplyTo,
     tags,
@@ -349,14 +364,52 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
   }
 
   if (contentType.includes("multipart/form-data")) {
-    const formData = await req.formData();
-    const { action, mpDestination, raw, props } = normalizeFormPairs(
-      Array.from(formData.entries()).map(([k, v]) => [k, typeof v === "string" ? v : ""]),
-    );
+    const declaredLength = Number.parseInt(req.headers.get("Content-Length") ?? "", 10);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_MICROPUB_MULTIPART_BYTES) {
+      throw new MicropubError(
+        413,
+        "invalid_request",
+        "Multipart upload exceeds the 40 MB request limit",
+      );
+    }
+
+    let formData: FormData;
+    try {
+      formData = await req.formData();
+    } catch {
+      throw new MicropubError(400, "invalid_request", "Malformed multipart request body");
+    }
+    const textPairs: Array<[string, string]> = [];
+    const photoFiles: File[] = [];
+    for (const [rawKey, value] of formData.entries()) {
+      if (typeof value === "string") {
+        textPairs.push([rawKey, value]);
+        continue;
+      }
+      // Browsers submit an empty unnamed part for a file input left blank.
+      if (value.size === 0 && !value.name) continue;
+      const key = rawKey.endsWith("[]") ? rawKey.slice(0, -2) : rawKey;
+      if (key !== "photo") {
+        throw new MicropubError(
+          400,
+          "invalid_request",
+          `Unsupported file upload property: ${key} (only photo is supported)`,
+        );
+      }
+      photoFiles.push(value);
+      if (photoFiles.length > MAX_MICROPUB_PHOTO_FILES) {
+        throw new MicropubError(
+          400,
+          "invalid_request",
+          `At most ${MAX_MICROPUB_PHOTO_FILES} photo uploads are allowed per post`,
+        );
+      }
+    }
+    const { action, mpDestination, raw, props } = normalizeFormPairs(textPairs);
     if (action) {
       return { kind: "action", action, raw, mpDestination };
     }
-    return { kind: "create", data: classifyAndValidateProperties(props) };
+    return { kind: "create", data: classifyAndValidateProperties(props, photoFiles) };
   }
 
   throw new MicropubError(
