@@ -1,6 +1,8 @@
 import { raw } from "hono/html";
 import {
+  BrandIcon,
   ErrorPage,
+  GitHubIcon,
   PageShell,
   renderDocument,
   type ErrorPageProps,
@@ -19,20 +21,29 @@ export function HomePage({ serverBaseUrl, headLinks }: HomePageProps) {
   const metadataUrl = `${serverBaseUrl}/.well-known/oauth-authorization-server`;
 
   return (
-    <PageShell title="Micropub CMS" showNav={false} headLinks={headLinks}>
-      <h1>Micropub CMS</h1>
-      <p class="muted">
-        A lightweight, self-hosted W3C Micropub and IndieAuth 1.1 server running on Cloudflare
-        Workers, D1, and R2.
-      </p>
+    <PageShell title="Micropub CMS" showNav={false} layout="centered" headLinks={headLinks}>
+      <div class="hero-header">
+        <span class="hero-mark">
+          <BrandIcon />
+        </span>
+        <h1>Micropub CMS</h1>
+        <p class="muted">
+          Self-hosted W3C Micropub and IndieAuth 1.1 server built for OutPost and static site
+          generators.
+        </p>
+      </div>
       <div class="card">
-        <h2>Endpoints</h2>
-        <p>
-          <strong>Micropub:</strong> <code translate="no">{micropubUrl}</code>
-        </p>
-        <p>
-          <strong>IndieAuth Metadata:</strong> <code translate="no">{metadataUrl}</code>
-        </p>
+        <h2>Server Endpoints</h2>
+        <div class="inset-list">
+          <div class="inset-row">
+            <span class="inset-label">Micropub Endpoint</span>
+            <code translate="no">{micropubUrl}</code>
+          </div>
+          <div class="inset-row">
+            <span class="inset-label">IndieAuth Metadata</span>
+            <code translate="no">{metadataUrl}</code>
+          </div>
+        </div>
         <div class="actions-row">
           <a href="/admin" class="btn btn-primary">
             Open Admin
@@ -54,16 +65,20 @@ export interface LoginPageProps {
 /** Passwordless GitHub OAuth sign-in screen for `/admin` and IndieAuth consent flows. */
 export function LoginPage({ authorizeHref, notice }: LoginPageProps) {
   return (
-    <PageShell title="Sign in — Micropub CMS" showNav={false} notice={notice}>
-      <div class="card">
-        <h1>Sign in</h1>
+    <PageShell title="Sign in — Micropub CMS" showNav={false} layout="centered" notice={notice}>
+      <div class="card auth-card">
+        <span class="hero-mark">
+          <BrandIcon />
+        </span>
+        <h1>Sign in to Micropub CMS</h1>
         <p class="muted">
-          Sign in with your allowlisted GitHub account to manage publishing sites, access tokens,
-          and IndieAuth approvals.
+          Passwordless sign-in with your allowlisted GitHub account to manage sites, access tokens,
+          and app approvals.
         </p>
-        <div class="actions-row">
-          <a href={authorizeHref} class="btn btn-primary">
-            Sign in with GitHub
+        <div class="actions-row actions-row-center">
+          <a href={authorizeHref} class="btn btn-primary btn-full">
+            <GitHubIcon />
+            <span>Sign in with GitHub</span>
           </a>
         </div>
       </div>
@@ -86,7 +101,11 @@ export function renderErrorPage(props: ErrorPageProps) {
   return renderDocument(<ErrorPage {...props} />);
 }
 
-/** Transitional wrapper rendering legacy HTML fragments inside the new `PageShell` tokens. */
+/** Transitional wrapper rendering legacy HTML fragments inside the wide `PageShell` layout. */
 export function renderHtmlPage(title: string, body: string) {
-  return renderDocument(<PageShell title={title}>{raw(body)}</PageShell>);
+  return renderDocument(
+    <PageShell title={title} layout="wide">
+      {raw(body)}
+    </PageShell>,
+  );
 }

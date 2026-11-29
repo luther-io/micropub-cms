@@ -100,9 +100,13 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     const rootHtml = await rootRes.text();
     expect(rootHtml).toMatch(/^<!doctype html>/i);
     expect(rootHtml).toContain('<meta name="viewport"');
-    expect(rootHtml).toContain('<meta name="color-scheme" content="light dark"');
+    expect(rootHtml).toContain('<meta name="color-scheme" content="light"');
+    expect(rootHtml).toContain('localStorage.getItem("color-scheme")');
+    expect(rootHtml).toContain('class="topbar"');
+    expect(rootHtml).toContain("data-theme-toggle");
     expect(rootHtml).toContain('href="#main"');
     expect(rootHtml).toContain('<main id="main"');
+    expect(rootHtml).toContain('class="main-centered"');
     expect(rootHtml).toContain('rel="micropub"');
     expect(rootHtml).toContain('rel="indieauth-metadata"');
 
@@ -251,6 +255,8 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
       ),
     );
 
+    expect(rendered).toContain('class="main-wide"');
+    expect(rendered).toContain('class="nav-segmented"');
     expect(rendered).toContain('aria-current="page"');
     expect(rendered).toContain('for="mint-scope-create"');
     expect(rendered).toContain('id="mint-scope-create"');

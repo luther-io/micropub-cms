@@ -11,6 +11,7 @@ export {
   type ConfirmTriggerButtonProps,
   type ErrorPageProps,
   type HeadLink,
+  type PageLayout,
   type PageShellProps,
   type ScopeCheckboxesProps,
 } from "./components";
