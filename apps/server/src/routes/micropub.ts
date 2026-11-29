@@ -14,6 +14,10 @@ import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/
 import { resolveTargetSite } from "../sites/resolve-site";
 import { D1SiteRepository } from "../sites/site-repo";
 
+function isUniqueConstraintError(error: unknown): boolean {
+  return error instanceof Error && /unique constraint failed/i.test(error.message);
+}
+
 export function createMicropubRoutes(): Hono<{
   Bindings: Bindings;
   Variables: AuthTokenVariables;
@@ -51,6 +55,8 @@ export function createMicropubRoutes(): Hono<{
       return c.json({ "syndicate-to": [] });
     }
 
+    const canReadDrafts = hasRequiredScopes(authToken.scopes, ["draft", "create", "update"], "any");
+
     if (q === "category") {
       const resolved = await resolveTargetSite(siteRepo, {
         userId: authToken.userId,
@@ -64,7 +70,7 @@ export function createMicropubRoutes(): Hono<{
         );
       }
 
-      const categories = await postRepo.listDistinctTags(resolved.site.id);
+      const categories = await postRepo.listDistinctTags(resolved.site.id, canReadDrafts);
       return c.json({ categories });
     }
 
@@ -86,6 +92,16 @@ export function createMicropubRoutes(): Hono<{
         const post = await postRepo.findByUrl(resolved.site.id, targetUrl);
         if (!post) {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
+        }
+        if (post.status === "draft" && !canReadDrafts) {
+          return c.json(
+            {
+              error: "insufficient_scope",
+              error_description: "Draft access requires draft, create, or update scope",
+              scope: "draft",
+            },
+            403,
+          );
         }
         const entry = toMicroformatsEntry(post);
         const requestedProps = [
@@ -110,10 +126,7 @@ export function createMicropubRoutes(): Hono<{
         postStatusParam === "all" ||
         postStatusParam === "draft";
 
-      if (
-        wantsDrafts &&
-        !hasRequiredScopes(authToken.scopes, ["draft", "create", "update"], "any")
-      ) {
+      if (wantsDrafts && !canReadDrafts) {
         return c.json(
           {
             error: "insufficient_scope",
@@ -205,21 +218,32 @@ export function createMicropubRoutes(): Hono<{
             403,
           );
         }
-        const post = await postRepo.findByUrl(resolved.site.id, targetUrl, false);
-        if (!post) {
-          return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
+
+        const maxUpdateAttempts = 5;
+        for (let attempt = 0; attempt < maxUpdateAttempts; attempt++) {
+          const post = await postRepo.findByUrl(resolved.site.id, targetUrl, false);
+          if (!post) {
+            return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
+          }
+
+          try {
+            const patch = applyMicropubUpdate(post, payload.raw);
+            const updated = await postRepo.update(post.id, resolved.site.id, patch, post.updatedAt);
+            if (updated) {
+              return c.json({ url: updated.canonicalUrl }, 200);
+            }
+          } catch (error) {
+            if (error instanceof MicropubError) {
+              return c.json({ error: error.code, error_description: error.message }, error.status);
+            }
+            throw error;
+          }
         }
 
-        try {
-          const patch = applyMicropubUpdate(post, payload.raw);
-          await postRepo.update(post.id, resolved.site.id, patch);
-          return c.json({ url: post.canonicalUrl }, 200);
-        } catch (error) {
-          if (error instanceof MicropubError) {
-            return c.json({ error: error.code, error_description: error.message }, error.status);
-          }
-          throw error;
-        }
+        return c.json(
+          { error: "conflict", error_description: "Concurrent post update conflict; please retry" },
+          409,
+        );
       }
 
       if (payload.action === "delete") {
@@ -300,27 +324,47 @@ export function createMicropubRoutes(): Hono<{
       bookmarkOf: payload.data.bookmarkOf,
       inReplyTo: payload.data.inReplyTo,
     });
-    const slug = await allocateUniqueSlug(postRepo, resolved.site.id, payload.data.type, baseSlug);
-    const canonicalUrl = buildCanonicalUrl(resolved.site.siteUrl, payload.data.type, slug);
 
-    await postRepo.create({
-      siteId: resolved.site.id,
-      type: payload.data.type,
-      slug,
-      canonicalUrl,
-      status: payload.data.status,
-      title: payload.data.title,
-      summary: payload.data.summary,
-      content: payload.data.content,
-      contentFormat: payload.data.contentFormat,
-      photos: payload.data.photos,
-      bookmarkOf: payload.data.bookmarkOf,
-      inReplyTo: payload.data.inReplyTo,
-      tags: payload.data.tags,
-      publishedAt: payload.data.publishedAt,
-    });
+    const maxCreateAttempts = 5;
+    for (let attempt = 0; attempt < maxCreateAttempts; attempt++) {
+      const slug = await allocateUniqueSlug(
+        postRepo,
+        resolved.site.id,
+        payload.data.type,
+        baseSlug,
+      );
+      const canonicalUrl = buildCanonicalUrl(resolved.site.siteUrl, payload.data.type, slug);
 
-    return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });
+      try {
+        await postRepo.create({
+          siteId: resolved.site.id,
+          type: payload.data.type,
+          slug,
+          canonicalUrl,
+          status: payload.data.status,
+          title: payload.data.title,
+          summary: payload.data.summary,
+          content: payload.data.content,
+          contentFormat: payload.data.contentFormat,
+          photos: payload.data.photos,
+          bookmarkOf: payload.data.bookmarkOf,
+          inReplyTo: payload.data.inReplyTo,
+          tags: payload.data.tags,
+          publishedAt: payload.data.publishedAt,
+        });
+        return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });
+      } catch (error) {
+        if (isUniqueConstraintError(error) && attempt < maxCreateAttempts - 1) {
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    return c.json(
+      { error: "conflict", error_description: "Concurrent slug allocation conflict; please retry" },
+      409,
+    );
   });
 
   return app;

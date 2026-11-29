@@ -146,6 +146,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
     const draftUrl = await createPost({
       name: ["Secret Draft"],
       content: ["Work in progress"],
+      category: ["secret-draft-tag"],
       "post-status": ["draft"],
       published: ["2026-11-25T10:00:00Z"],
     });
@@ -212,6 +213,50 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
       testEnv,
     );
     expect(forbiddenDraftsRes.status).toBe(403);
+
+    // Plain read-only token cannot fetch a draft directly by URL or see draft-only categories
+    const forbiddenDraftByUrlRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/micropub?q=source&url=${encodeURIComponent(urls.draftUrl)}`,
+        {
+          headers: { Authorization: `Bearer ${readOnlyToken}` },
+        },
+      ),
+      testEnv,
+    );
+    expect(forbiddenDraftByUrlRes.status).toBe(403);
+
+    const readOnlyCatsRes = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=category", {
+        headers: { Authorization: `Bearer ${readOnlyToken}` },
+      }),
+      testEnv,
+    );
+    expect(readOnlyCatsRes.status).toBe(200);
+    expect(await readOnlyCatsRes.json()).toEqual({ categories: ["micropub", "ts"] });
+
+    // Token with draft scope sees draft + published (including by URL and q=category)
+    const draftByUrlRes = await app.fetch(
+      new Request(
+        `http://localhost:8787/micropub?q=source&url=${encodeURIComponent(urls.draftUrl)}`,
+        {
+          headers: { Authorization: `Bearer ${readDraftToken}` },
+        },
+      ),
+      testEnv,
+    );
+    expect(draftByUrlRes.status).toBe(200);
+
+    const draftCatsRes = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=category", {
+        headers: { Authorization: `Bearer ${readDraftToken}` },
+      }),
+      testEnv,
+    );
+    expect(draftCatsRes.status).toBe(200);
+    expect(await draftCatsRes.json()).toEqual({
+      categories: ["micropub", "secret-draft-tag", "ts"],
+    });
 
     // Token with draft scope sees draft + published
     const withDraftsRes = await app.fetch(

@@ -358,5 +358,34 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       testEnv,
     );
     expect(crossRes.status).toBe(403);
+
+    // Parallel creates with identical titles allocate distinct slugs instead of failing
+    const [p1, p2] = await Promise.all([
+      app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: ["h-entry"],
+            properties: { name: ["Parallel Post"], content: ["One"] },
+          }),
+        }),
+        testEnv,
+      ),
+      app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: ["h-entry"],
+            properties: { name: ["Parallel Post"], content: ["Two"] },
+          }),
+        }),
+        testEnv,
+      ),
+    ]);
+    expect(p1.status).toBe(201);
+    expect(p2.status).toBe(201);
+    expect(new Set([p1.headers.get("location"), p2.headers.get("location")]).size).toBe(2);
   });
 });

@@ -25,8 +25,13 @@ export interface PostRepository {
     includeDeleted?: boolean,
   ): Promise<PostRecord | null>;
   list(siteId: string, options: ListPostsOptions): Promise<{ items: PostRecord[]; total: number }>;
-  listDistinctTags(siteId: string): Promise<string[]>;
-  update(id: string, siteId: string, patch: UpdatePostInput): Promise<PostRecord | null>;
+  listDistinctTags(siteId: string, includeDrafts?: boolean): Promise<string[]>;
+  update(
+    id: string,
+    siteId: string,
+    patch: UpdatePostInput,
+    expectedUpdatedAt?: string,
+  ): Promise<PostRecord | null>;
   softDelete(id: string, siteId: string, deletedAt: string): Promise<boolean>;
   undelete(id: string, siteId: string, updatedAt: string): Promise<boolean>;
 }
@@ -210,9 +215,12 @@ export class D1PostRepository implements PostRepository {
     };
   }
 
-  async listDistinctTags(siteId: string): Promise<string[]> {
+  async listDistinctTags(siteId: string, includeDrafts = false): Promise<string[]> {
+    const statusClause = includeDrafts ? "" : "AND status = 'published'";
     const { results } = await this.db
-      .prepare("SELECT tags_json FROM posts WHERE site_id = ? AND deleted_at IS NULL")
+      .prepare(
+        `SELECT tags_json FROM posts WHERE site_id = ? AND deleted_at IS NULL ${statusClause}`,
+      )
       .bind(siteId)
       .all<{ tags_json: string }>();
 
@@ -226,7 +234,12 @@ export class D1PostRepository implements PostRepository {
     return Array.from(tags).sort((a, b) => a.localeCompare(b));
   }
 
-  async update(id: string, siteId: string, patch: UpdatePostInput): Promise<PostRecord | null> {
+  async update(
+    id: string,
+    siteId: string,
+    patch: UpdatePostInput,
+    expectedUpdatedAt?: string,
+  ): Promise<PostRecord | null> {
     const sets: string[] = ["updated_at = ?"];
     const bindings: unknown[] = [patch.updatedAt];
 
@@ -271,12 +284,23 @@ export class D1PostRepository implements PostRepository {
       bindings.push(patch.publishedAt);
     }
 
-    await this.db
-      .prepare(
-        `UPDATE posts SET ${sets.join(", ")} WHERE id = ? AND site_id = ? AND deleted_at IS NULL`,
-      )
-      .bind(...bindings, id, siteId)
+    const where = [
+      "id = ?",
+      "site_id = ?",
+      "deleted_at IS NULL",
+      ...(expectedUpdatedAt !== undefined ? ["updated_at = ?"] : []),
+    ];
+    const whereBindings =
+      expectedUpdatedAt !== undefined ? [id, siteId, expectedUpdatedAt] : [id, siteId];
+
+    const res = await this.db
+      .prepare(`UPDATE posts SET ${sets.join(", ")} WHERE ${where.join(" AND ")}`)
+      .bind(...bindings, ...whereBindings)
       .run();
+
+    if ((res.meta.changes ?? 0) === 0) {
+      return null;
+    }
 
     const row = await this.db
       .prepare(`SELECT ${POST_COLS} FROM posts WHERE id = ? AND site_id = ?`)

@@ -255,4 +255,49 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
     );
     expect(singleAfterUndelete.status).toBe(200);
   });
+
+  it("preserves all additions when concurrent add updates race on the same post", async () => {
+    const { app, fullToken, postUrl } = await seedApp();
+
+    const [res1, res2] = await Promise.all([
+      app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${fullToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "update",
+            url: postUrl,
+            add: { category: ["concurrent-one"] },
+          }),
+        }),
+        testEnv,
+      ),
+      app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${fullToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "update",
+            url: postUrl,
+            add: { category: ["concurrent-two"] },
+          }),
+        }),
+        testEnv,
+      ),
+    ]);
+
+    expect(res1.status).toBe(200);
+    expect(res2.status).toBe(200);
+
+    const afterRes = await app.fetch(
+      new Request(`http://localhost:8787/micropub?q=source&url=${encodeURIComponent(postUrl)}`, {
+        headers: { Authorization: `Bearer ${fullToken}` },
+      }),
+      testEnv,
+    );
+    const after = (await afterRes.json()) as { properties: { category?: string[] } };
+    expect(after.properties.category).toEqual(
+      expect.arrayContaining(["alpha", "beta", "concurrent-one", "concurrent-two"]),
+    );
+  });
 });
