@@ -1,4 +1,4 @@
-# Local Setup & Manual Testing Guide
+# Local Development & Manual Testing Guide
 
 This guide walks you through running `micropub-cms` completely locally using Wrangler's local Cloudflare Workers, D1, and R2 emulation, then manually verifying everything built so far (**Issues #1–#8**).
 
@@ -10,7 +10,7 @@ No Cloudflare account or production deploy is required.
 
 - **Node.js 22+** and **pnpm 12+** (repo configures `pnpm@12.23.0`)
 - A **GitHub account** (used for local passwordless OAuth login into `/admin`)
-- `curl` (pre-installed on macOS/Linux) or **Postman** for testing `/micropub` endpoints
+- `curl` (pre-installed on macOS/Linux), **Bruno**, or **Postman** for testing `/micropub` endpoints
 
 ---
 
@@ -90,12 +90,12 @@ Wrangler starts the Worker at **`http://localhost:8787`**. Keep this terminal op
 If you prefer a GUI client over `curl`, use one of the executable test collections below (every request includes assertions so running without a valid token fails on `401` rather than silently showing green):
 
 1. **Bruno (native collection — recommended):**
-   - Click **Open Collection** → select [`docs/api/bruno`](./docs/api/bruno).
+   - Click **Open Collection** → select [`collections/bruno`](./collections/bruno).
    - Select the **`Local`** environment, paste your full-scope token from Step D into `mpcmsToken` (both `mpcmsToken` and `mpcmsReadToken` are Bruno secret vars so they stay out of git), and run the Collection Runner.
    - The read-only `403` check in folder 2 auto-skips if `mpcmsReadToken` is left blank (so you can run the suite with just `mpcmsToken`). If you populate `mpcmsReadToken`, make sure it is an **active** (not revoked) read-only token.
    - `Create Article` automatically updates `articleUrl` for downstream `Get`, `Update`, `Delete`, and `Undelete` requests so repeat runs stay green.
 2. **Postman:**
-   - Click **Import** → select [`docs/api/micropub-cms.postman_collection.json`](./docs/api/micropub-cms.postman_collection.json), set `mpcmsToken` (and optionally an active read-only `mpcmsReadToken`) in Collection Variables, and run the Collection Runner (`pm.test(...)` assertions are included on all 23 requests).
+   - Click **Import** → select [`collections/postman/micropub-cms.postman_collection.json`](./collections/postman/micropub-cms.postman_collection.json), set `mpcmsToken` (and optionally an active read-only `mpcmsReadToken`) in Collection Variables, and run the Collection Runner (`pm.test(...)` assertions are included on all 23 requests).
 3. **OpenAPI exploration (`GET /openapi.json`):**
    - With `pnpm dev` running, you can still import `http://localhost:8787/openapi.json` (**Import → URL** in Postman or **Import Collection → OpenAPI V3** in Bruno) to browse schemas and parameters, though OpenAPI specs do not include executable test assertions.
 
@@ -155,6 +155,7 @@ On **`/admin`** (or navigate to **`http://localhost:8787/admin/sites`**):
    - Leave **Default site** unchecked.
 3. Try editing `Notes Site` (e.g., rename it or add a `Deploy Webhook URL` like `https://example.com/hook`) and verify the change persists after refreshing the page.
 4. Click **Set as Default** on `Notes Site`, verify it becomes default, then switch the default back to `Main Blog` (`https://example.com`) for the remaining steps.
+5. Optional: test **Delete Site** on a temporary third site — clicking **Delete Site** opens a confirmation modal explaining that deleting a site permanently removes its posts, revokes any tokens pinned exclusively to that site, and promotes the oldest remaining site to default if the deleted site was default.
 
 ---
 
@@ -199,9 +200,10 @@ Navigate to **`http://localhost:8787/admin/tokens`**:
 
    **Expected:** `403 Forbidden`.
 
-4. **Revoke a token and verify it stops working (`401`):**
-   - Click **Revoke** next to the read-only token in `/admin/tokens`, then retry `GET /micropub?q=config` with `$MPCMS_READ_TOKEN`.
-   - **Expected:** `401 Unauthorized`.
+4. **Revoke & delete a token, and inspect Last seen (`401`):**
+   - Click **Revoke** next to the read-only token in `/admin/tokens`, then retry `GET /micropub?q=config` with `$MPCMS_READ_TOKEN` (**Expected:** `401 Unauthorized`).
+   - Optionally click **Delete** on the revoked token to permanently remove it from the list.
+   - Note that new tokens display `Last seen: Never` until used; once you run Bearer requests in Step E, refreshing `/admin/tokens` shows each token's updated **Last seen** timestamp.
 
 ---
 

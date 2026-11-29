@@ -4,7 +4,7 @@ A lightweight, open-source headless CMS built around the [W3C Micropub](https://
 
 Publish and edit posts from native IndieWeb apps like [OutPost](https://jimmitchell.dev/outpost/), host your Markdown and photos on your own domain, and build your website with any static site generator — Astro, Hugo, Eleventy, or anything else that speaks Micropub.
 
-> **Status:** Planning & architecture complete; building in public. Implementation issues are next.
+> **Status:** Building in public — core Micropub, IndieAuth, multi-site, and token management endpoints (Issues #1–#8) are implemented and testable locally; media uploads, Markdown importer, and deploy webhooks (#9–#12) are next. See [DEVELOPMENT.md](./DEVELOPMENT.md) to run it locally.
 
 ---
 
@@ -78,7 +78,7 @@ Your Static Site (Astro, Hugo, Eleventy, …)
 
 ## Configuration
 
-Deployment-level bindings and secrets live in Wrangler config and secrets (see [`.env.example`](./.env.example)), while user accounts, sites, per-site deploy webhooks, and access tokens live in D1 and are managed in `/setup` and `/admin`:
+Deployment-level bindings and secrets live in Wrangler config and secrets (see [`.env.example`](./.env.example)), while user accounts, sites, per-site deploy webhooks, and access tokens live in D1 and are managed in `/admin`:
 
 | Variable | Purpose | Example |
 |---|---|---|
@@ -93,10 +93,12 @@ Deployment-level bindings and secrets live in Wrangler config and secrets (see [
 
 ## Project Docs
 
-- [Local Setup & Manual Testing Guide](./INSTALL.md) — step-by-step instructions to run and test the server locally
+- [Local Development & Manual Testing Guide](./DEVELOPMENT.md) — step-by-step instructions to run and test the server locally (`curl`, Bruno, Postman)
+- [API Test Collections](./collections/) — executable [Bruno](./collections/bruno) and [Postman](./collections/postman/micropub-cms.postman_collection.json) suites (plus live `GET /openapi.json`)
 - [Ideal State Artifact (ISA)](./docs/isa/micropub-server.md) — what v1 "done" looks like and how every requirement is verified
 - [Domain Glossary (`CONTEXT.md`)](./CONTEXT.md) — shared terminology across the project
 - [ADR 0001 — Cloudflare Workers, D1, and R2](./docs/adr/0001-cloudflare-workers-d1-r2.md) — why v1 targets Cloudflare with portable storage adapters
+- [ADR 0002 — Hono JSX & Zero-Build CSS Design Tokens](./docs/adr/0002-hono-jsx-and-token-css-admin-ui.md) — how server-rendered `/admin` and IndieAuth views are built
 
 ---
 
