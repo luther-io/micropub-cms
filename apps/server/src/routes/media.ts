@@ -5,6 +5,7 @@ import { BodyTooLargeError, readFormDataWithLimit } from "../body-limit";
 import { getAppConfig, getAppRepos, getMediaStore, type AppEnv } from "../context";
 import {
   buildMediaUrl,
+  isMediaKey,
   MAX_MEDIA_BYTES,
   MediaError,
   storeMediaAsset,
@@ -140,7 +141,8 @@ export function createMediaRoutes(): Hono<AppEnv> {
     } catch {
       return c.notFound();
     }
-    if (!key) return c.notFound();
+    // Only Media Asset keys are served, and anything else is rejected before touching storage.
+    if (!isMediaKey(key)) return c.notFound();
 
     const object = await getMediaStore(c).get(key);
     if (!object) return c.notFound();

@@ -67,7 +67,8 @@ export function filterProperties(
 }
 
 export const MAX_MICROPUB_PHOTO_FILES = 10;
-export const MAX_MICROPUB_MULTIPART_BYTES = 40 * 1024 * 1024;
+/** Request cap for multipart creates: 20 MB of photos plus a little multipart framing overhead. */
+export const MAX_MICROPUB_MULTIPART_BYTES = 20 * 1024 * 1024 + 64 * 1024;
 
 export class MicropubError extends Error {
   constructor(
@@ -400,7 +401,7 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
       throw new MicropubError(
         413,
         "invalid_request",
-        "Multipart upload exceeds the 40 MB request limit",
+        "Multipart upload exceeds the 20 MB request limit",
       );
     }
 
@@ -413,7 +414,7 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
         throw new MicropubError(
           413,
           "invalid_request",
-          "Multipart upload exceeds the 40 MB request limit",
+          "Multipart upload exceeds the 20 MB request limit",
         );
       }
       throw new MicropubError(400, "invalid_request", "Malformed multipart request body");

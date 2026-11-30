@@ -265,6 +265,14 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
       testEnv,
     );
     expect(missingRes.status).toBe(404);
+
+    // Objects in the bucket that are not Media Asset keys are never served.
+    await testEnv.MEDIA.put("backups/2026-11.sql", "private");
+    const otherRes = await app.fetch(
+      new Request("http://localhost:8787/media-files/backups/2026-11.sql"),
+      testEnv,
+    );
+    expect(otherRes.status).toBe(404);
   });
 
   it("ISC-13: lists recent uploads for the target site in reverse-chronological order", async () => {
@@ -470,7 +478,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(mediaRes.status).toBe(413);
 
     const micropubRes = await app.fetch(
-      streamedRequest("/micropub", "photo", 41 * 1024 * 1024),
+      streamedRequest("/micropub", "photo", 21 * 1024 * 1024),
       testEnv,
     );
     expect(micropubRes.status).toBe(413);

@@ -77,6 +77,15 @@ export function buildMediaKey(input: {
   return `${input.siteId}/${year}/${month}/${shortHash}-${name}.${ext}`;
 }
 
+const MEDIA_KEY_PATTERN = new RegExp(
+  `^[A-Za-z0-9_-]+/\\d{4}/\\d{2}/[0-9a-f]{12}-[a-z0-9-]+\\.(?:${Object.values(MEDIA_TYPE_EXTENSIONS).join("|")})$`,
+);
+
+/** Whether a storage key has the shape {@link buildMediaKey} produces. */
+export function isMediaKey(key: string): boolean {
+  return MEDIA_KEY_PATTERN.test(key);
+}
+
 /** Public URL for a Media Asset on the Site's media origin (or the server default). */
 export function buildMediaUrl(
   site: Pick<SiteRecord, "mediaBaseUrl">,

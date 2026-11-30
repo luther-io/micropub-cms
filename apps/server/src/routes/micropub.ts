@@ -279,7 +279,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
             throw new MediaError(
               413,
               "invalid_request",
-              "Combined photo uploads exceed the 40 MB request limit",
+              "Combined photo uploads exceed the 20 MB request limit",
             );
           }
           prepared.push(alt ? { upload, index, alt } : { upload, index });

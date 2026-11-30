@@ -7,32 +7,32 @@ export class BodyTooLargeError extends Error {
 
 /**
  * Parse a multipart or urlencoded body while counting the bytes actually read, so a request
- * without `Content-Length` cannot be buffered past `maxBytes`.
+ * without `Content-Length` cannot be buffered past `maxBytes`. The body is streamed straight
+ * into the parser; no extra copy of it is held.
  */
 export async function readFormDataWithLimit(req: Request, maxBytes: number): Promise<FormData> {
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  if (req.body) {
-    const reader = req.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new BodyTooLargeError(maxBytes);
-      }
-      chunks.push(value);
-    }
-  }
+  if (!req.body) return req.formData();
 
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
+  let total = 0;
+  let exceeded = false;
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        exceeded = true;
+        controller.error(new BodyTooLargeError(maxBytes));
+        return;
+      }
+      controller.enqueue(chunk);
+    },
+  });
+
+  try {
+    return await new Response(req.body.pipeThrough(counter), {
+      headers: { "Content-Type": req.headers.get("Content-Type") ?? "" },
+    }).formData();
+  } catch (error) {
+    if (exceeded) throw new BodyTooLargeError(maxBytes);
+    throw error;
   }
-  return new Response(bytes, {
-    headers: { "Content-Type": req.headers.get("Content-Type") ?? "" },
-  }).formData();
 }
