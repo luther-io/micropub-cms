@@ -21,8 +21,12 @@ import {
 import { normalizeScopes, SUPPORTED_TOKEN_SCOPES } from "../auth/token-repo";
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
+import { buildMediaUrl } from "../media/media-service";
 import {
+  renderAdminMediaPage,
   renderAdminOverviewPage,
+  renderAdminPostDetailPage,
+  renderAdminPostsPage,
   renderAdminSitesPage,
   renderAdminTokensPage,
   renderErrorPage,
@@ -39,6 +43,36 @@ export interface AdminRouteDeps {
 function parseTokenStatusFilter(raw: string | undefined): TokenStatusFilter {
   if (raw === "active" || raw === "revoked") return raw;
   return "all";
+}
+
+const VIEWER_POSTS_PER_PAGE = 25;
+const VIEWER_MEDIA_PER_PAGE = 48;
+
+function parsePageNumber(raw: string | undefined): number {
+  const page = Number.parseInt(raw ?? "1", 10);
+  const maxPage = Math.floor(
+    Number.MAX_SAFE_INTEGER / Math.max(VIEWER_POSTS_PER_PAGE, VIEWER_MEDIA_PER_PAGE),
+  );
+  return Number.isSafeInteger(page) && page > 0 && page <= maxPage ? page : 1;
+}
+
+async function viewerNotFound(c: Context<AppEnv>, what: string, backHref: string) {
+  if (prefersJson(c)) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const config = getAppConfig(c);
+  const csrfToken = await createAdminCsrfToken(c.get("sessionUser").id, config);
+  return c.html(
+    renderErrorPage({
+      heading: `${what} not found`,
+      message: `That ${what.toLowerCase()} does not exist or belongs to another account.`,
+      backHref,
+      backLabel: "Back",
+      showNav: true,
+      csrfToken,
+    }),
+    404,
+  );
 }
 
 async function adminMutationError(
@@ -455,6 +489,97 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
 
   app.post("/admin/sites/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteSite);
   app.delete("/admin/sites/:id", requireAdminSession, requireAdminCsrf, handleDeleteSite);
+
+  app.get("/admin/sites/:id/posts", requireAdminSession, async (c) => {
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
+    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+
+    const page = parsePageNumber(c.req.query("page"));
+    const { items, total } = await postRepo.list(site.id, {
+      limit: VIEWER_POSTS_PER_PAGE,
+      offset: (page - 1) * VIEWER_POSTS_PER_PAGE,
+      includeDrafts: true,
+      includeDeleted: true,
+    });
+    const paging = {
+      page,
+      totalPages: Math.max(1, Math.ceil(total / VIEWER_POSTS_PER_PAGE)),
+      total,
+    };
+    if (page > paging.totalPages && !prefersJson(c)) {
+      return c.redirect(
+        `/admin/sites/${encodeURIComponent(site.id)}/posts?page=${paging.totalPages}`,
+        302,
+      );
+    }
+
+    if (prefersJson(c)) {
+      return c.json({ site, posts: items, paging });
+    }
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    return c.html(renderAdminPostsPage({ site, posts: items, paging, csrfToken }));
+  });
+
+  app.get("/admin/sites/:id/posts/:postId", requireAdminSession, async (c) => {
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
+    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+
+    const post = await postRepo.findById(c.req.param("postId"));
+    if (!post || post.siteId !== site.id) {
+      return viewerNotFound(c, "Post", `/admin/sites/${site.id}/posts`);
+    }
+
+    if (prefersJson(c)) {
+      return c.json({ site, post });
+    }
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    return c.html(renderAdminPostDetailPage({ site, post, csrfToken }));
+  });
+
+  app.get("/admin/sites/:id/media", requireAdminSession, async (c) => {
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const { sites: siteRepo, media: mediaRepo } = getAppRepos(c);
+    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+
+    const page = parsePageNumber(c.req.query("page"));
+    const { items, total } = await mediaRepo.list(site.id, {
+      limit: VIEWER_MEDIA_PER_PAGE,
+      offset: (page - 1) * VIEWER_MEDIA_PER_PAGE,
+    });
+    const assets = items.map((asset) => ({
+      id: asset.id,
+      url: buildMediaUrl(site, config.mediaBaseUrl, asset.r2Key),
+      filename: asset.filename,
+      contentType: asset.contentType,
+      sizeBytes: asset.sizeBytes,
+      createdAt: asset.createdAt,
+    }));
+    const paging = {
+      page,
+      totalPages: Math.max(1, Math.ceil(total / VIEWER_MEDIA_PER_PAGE)),
+      total,
+    };
+    if (page > paging.totalPages && !prefersJson(c)) {
+      return c.redirect(
+        `/admin/sites/${encodeURIComponent(site.id)}/media?page=${paging.totalPages}`,
+        302,
+      );
+    }
+
+    if (prefersJson(c)) {
+      return c.json({ site, assets, paging });
+    }
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    return c.html(renderAdminMediaPage({ site, assets, paging, csrfToken }));
+  });
 
   app.get("/admin/tokens", requireAdminSession, async (c) => {
     const config = getAppConfig(c);

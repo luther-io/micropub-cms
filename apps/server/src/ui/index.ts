@@ -37,6 +37,19 @@ export {
   type PageShellProps,
   type ScopeCheckboxesProps,
 } from "./components";
+export {
+  AdminMediaPage,
+  AdminPostDetailPage,
+  AdminPostsPage,
+  renderAdminMediaPage,
+  renderAdminPostDetailPage,
+  renderAdminPostsPage,
+  type AdminMediaPageProps,
+  type AdminPostDetailPageProps,
+  type AdminPostsPageProps,
+  type MediaAssetView,
+  type ViewerPaging,
+} from "./viewer-pages";
 export { resolveNotice, type NoticeBanner, type NoticeKey, type NoticeTone } from "./notices";
 export {
   HomePage,

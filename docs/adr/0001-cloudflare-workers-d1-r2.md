@@ -2,7 +2,7 @@
 
 Status: accepted
 
-We will build the v1 Micropub server as a TypeScript Cloudflare Worker (using Hono) backed by Cloudflare D1 (SQLite) for canonical posts, tokens, and media metadata and Cloudflare R2 for immutable media assets. Being opinionated on Cloudflare for v1 gives us global edge CDN delivery out of the box for both the API and hosted media, $0 R2 egress, direct alignment with Cloudflare Pages deploy hooks, local full-stack parity via `wrangler dev`, and a single TypeScript workspace shared across the server and importer CLI.
+We will build the v1 Micropub server as a TypeScript Cloudflare Worker (using Hono) backed by Cloudflare D1 (SQLite) for canonical posts, tokens, and media metadata and Cloudflare R2 for immutable media assets. Being opinionated on Cloudflare for v1 gives us global edge CDN delivery out of the box for both the API and hosted media, $0 R2 egress, direct alignment with Cloudflare Pages deploy hooks, local full-stack parity via `wrangler dev`, and a single TypeScript workspace for the server.
 
 ## Considered Options
 
