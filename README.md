@@ -65,6 +65,7 @@ Your Static Site (Astro, Hugo, Eleventy, …)
 - [x] **Full editing lifecycle:** drafts (`post-status: draft`), edits (`replace`, `add`, `delete` while keeping published URLs immutable for SEO), soft-deletes, and `undelete` recovery (uploaded R2 media is never lost on delete).
 - [x] **Per-site media endpoint (`POST /media` & `GET /media?q=source`):** uploads standard web images (JPEG, PNG, WebP, GIF, AVIF up to 20 MB, verified by file signature) to R2 under isolated per-site immutable content-hashed URLs with SHA-256 deduplication, served from your CDN origin or the built-in `/media-files/` route (`#9`).
 - [ ] **Automatic Deploy Hooks:** triggers per-site `deploy_webhook_url` on public content mutations while suppressing draft-only saves and bulk imports (`#12`).
+- [ ] **Read-only content viewer in `/admin`:** browse each site's Posts and Media Assets in the browser to confirm what was created, imported, or uploaded (`#37`).
 - [ ] **W3C conformance:** pass applicable server conformance checks on [micropub.rocks](https://micropub.rocks/) (`#13`–`#14`).
 
 ### 2. Markdown / MDX Importer CLI
