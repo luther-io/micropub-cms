@@ -7,7 +7,7 @@ This document guides human reviewers and automated review tools (such as Qodo, G
 Read these short documents before flagging design or terminology issues:
 
 - [CONTEXT.md](./CONTEXT.md) — Canonical domain vocabulary (**Post**, **Article**, **Note**, **Photo**, **Bookmark**, **Reply**, **Media Asset**, **Canonical URL**, **User**, **Site**, **Micropub Client**, **Site Consumer**, **Access Token**, **Deploy Hook**) and terms to avoid.
-- [docs/isa/micropub-server.md](./docs/isa/micropub-server.md) — Initiative Ideal State Criteria (`ISC-1`–`ISC-25`), constraints, and dated Decisions log.
+- [docs/isa/micropub-server.md](./docs/isa/micropub-server.md) — Initiative Ideal State Criteria (`ISC-1`–`ISC-26`), constraints, and dated Decisions log.
 - [docs/adr/0001-cloudflare-workers-d1-r2.md](./docs/adr/0001-cloudflare-workers-d1-r2.md) — Cloudflare Workers (Hono), D1 (SQLite), and R2 architecture.
 - [docs/adr/0002-hono-jsx-and-token-css-admin-ui.md](./docs/adr/0002-hono-jsx-and-token-css-admin-ui.md) — `hono/jsx` + zero-build CSS design-token UI architecture.
 - [DEVELOPMENT.md](./DEVELOPMENT.md) — Local setup, D1 migrations, and manual testing.
