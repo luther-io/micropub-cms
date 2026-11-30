@@ -51,7 +51,7 @@ _Avoid_: Blog, destination, tenant
 ### Access & Integration
 
 **Micropub Client**:
-An authoring app (such as OutPost) or CLI (such as the Markdown importer) that creates, lists, edits, or deletes **Posts** and uploads **Media Assets** over Micropub.
+An authoring app (such as OutPost) or script that creates, lists, edits, or deletes **Posts** and uploads **Media Assets** over Micropub.
 _Avoid_: Client (unqualified)
 
 **Site Consumer**:
@@ -80,7 +80,7 @@ _Avoid_: Ping, build trigger
 - A **Bookmark** references exactly one external target URL (`bookmark-of`); a **Reply** references exactly one external target URL (`in-reply-to`)
 - A **Micropub Client** authenticates with an **Access Token** (targeting a **Site** via `mp-destination`, a site-pinned token, or the **User**'s default **Site**) to create, query, update, or soft-delete **Posts** and upload **Media Assets**
 - A **Site Consumer** authenticates with a read-scoped **Access Token** to read a **Site**'s **Posts** via Micropub `q=source`
-- A public mutation to a **Post** triggers that **Site**'s **Deploy Hook** if configured (suppressed for drafts and bulk imports)
+- A public mutation to a **Post** triggers that **Site**'s **Deploy Hook** if configured (suppressed for drafts)
 
 ## Example dialogue
 
@@ -92,6 +92,6 @@ _Avoid_: Ping, build trigger
 
 ## Flagged ambiguities
 
-- "Client" was overloaded for both authoring apps (OutPost, importer CLI) and site generators (Astro, Hugo) — resolved: **Micropub Client** (authoring/mutations) vs. **Site Consumer** (read-only site building).
+- "Client" was overloaded for both authoring apps (OutPost, scripts) and site generators (Astro, Hugo) — resolved: **Micropub Client** (authoring/mutations) vs. **Site Consumer** (read-only site building).
 - "Link" vs. "Bookmark" — resolved: **Bookmark** is the canonical term, matching Micropub (`bookmark-of`) and OutPost's Bookmark composer, with opinionated per-type URL paths (`/articles/{slug}/`, `/notes/{slug}/`, `/photos/{slug}/`, `/bookmarks/{slug}/`, `/replies/{slug}/`) combined with each **Site**'s `site_url`.
 - "Token" vs. user login session — resolved: **Access Token** is always a revocable, DB-hashed Micropub Bearer credential, distinct from an **Admin Session** (the D1-backed, revocable `HttpOnly` cookie session used to access `/admin` and the IndieAuth consent screen).

@@ -43,7 +43,7 @@ Report at most five Nits per review. If there are more, keep the five most usefu
 
 - **Canonical URL immutability:** Once a **Post** is published, edits (`action: "update"`) must never change its slug or **Canonical URL**.
 - **Soft deletion:** `action: "delete"` soft-deletes (`deleted_at`) so `action: "undelete"` can restore it, while keeping uploaded R2 **Media Assets** intact.
-- **Deploy Hook discipline:** **Deploy Hooks** fire only when publicly visible content on a **Site** changes — never on draft-only writes or per-post during bulk imports.
+- **Deploy Hook discipline:** **Deploy Hooks** fire only when publicly visible content on a **Site** changes — never on draft-only writes.
 - **Unsupported post types:** `like-of`, `repost-of`, and `rsvp` return HTTP `400` without writing to D1.
 
 ### 3. Admin & IndieAuth UI (`apps/server/src/ui/`)
