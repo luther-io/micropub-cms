@@ -114,4 +114,4 @@ When it is done, three everyday workflows work seamlessly end-to-end:
 - ISC-23 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-23-auth.test.ts` — 5 passed)
 - ISC-24 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-24-sites.test.ts` — 5 passed)
 - ISC-25 — pass — 2026-11-30 @ 60344d5 (`apps/server/test/isc-04-07-micropub-create.test.ts` & `apps/server/test/isc-12-13-25-media.test.ts` — Posts, tags, and Media Assets isolated per Site)
-- ISC-26 — untested — 2026-11-30 (pending `#37` read-only `/admin` Posts and Media Asset viewer)
+- ISC-26 — pass — 2026-11-30 @ 0ad3c64 (`apps/server/test/isc-26-admin-viewer.test.ts` — 6 passed: Posts list and paging, Post detail with escaping, Media grid, session and ownership checks, no write controls)
