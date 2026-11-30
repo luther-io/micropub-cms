@@ -2,7 +2,7 @@
   "info": {
     "name": "Micropub CMS Local API",
     "_postman_id": "4e8e3f44-94a7-4b4e-8b5b-3a9d6f4e1c01",
-    "description": "Executable Postman & Bruno collection for testing Micropub CMS (Issues #1-#8). Set `mpcmsToken` (and optionally `mpcmsReadToken`) in Collection Variables from /admin/tokens before running.",
+    "description": "Executable Postman & Bruno collection for testing Micropub CMS (Issues #1-#9). Set `mpcmsToken` (and optionally `mpcmsReadToken`) in Collection Variables from /admin/tokens before running. Set Postman's working directory to the repository root so `collections/bruno/fixtures/*` resolve for folder 6 media uploads.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -44,6 +44,16 @@
     {
       "key": "articleUrl",
       "value": "https://example.com/articles/my-first-local-article/",
+      "type": "string"
+    },
+    {
+      "key": "mediaUrl",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "photoPostUrl",
+      "value": "",
       "type": "string"
     }
   ],
@@ -781,6 +791,228 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/micropub?q=source&url={{articleUrl}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Media Uploads & Library",
+      "item": [
+        {
+          "name": "Upload Media (PNG)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Stores PNG image, returns Location + url, and saves mediaUrl', function () {",
+                  "  const json = pm.response.json();",
+                  "  const location = pm.response.headers.get('Location') || '';",
+                  "  pm.expect(location).to.not.eql('');",
+                  "  pm.expect(json.url).to.eql(location);",
+                  "  pm.collectionVariables.set('mediaUrl', json.url);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "collections/bruno/fixtures/sample-photo.png"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/media"
+          }
+        },
+        {
+          "name": "Deduplicate Identical Upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Re-uploading identical bytes returns 201 with existing mediaUrl', function () {",
+                  "  const json = pm.response.json();",
+                  "  const location = pm.response.headers.get('Location') || '';",
+                  "  pm.expect(json.url).to.eql(location);",
+                  "  pm.expect(json.url).to.eql(pm.collectionVariables.get('mediaUrl'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "collections/bruno/fixtures/sample-photo.png"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/media"
+          }
+        },
+        {
+          "name": "Fetch Uploaded Media Asset",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Serves PNG with immutable cache control and nosniff header', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type') || '').to.include('image/png');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control') || '').to.include('immutable');",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{mediaUrl}}"
+          }
+        },
+        {
+          "name": "List Media Library (q=source)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns uploaded media item and paging metadata for target site', function () {",
+                  "  const json = pm.response.json();",
+                  "  const mediaUrl = pm.collectionVariables.get('mediaUrl');",
+                  "  pm.expect(json.items.map((item) => item.url)).to.include(mediaUrl);",
+                  "  pm.expect(json.paging.total).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/media?q=source"
+          }
+        },
+        {
+          "name": "Reject Non-Image Upload (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Rejects unsupported non-image upload with invalid_request', function () {",
+                  "  pm.expect(pm.response.json().error).to.eql('invalid_request');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "collections/bruno/fixtures/not-an-image.txt"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/media"
+          }
+        },
+        {
+          "name": "Create Multipart Photo Post",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Creates multipart Photo post under siteUrl /photos/ and saves photoPostUrl', function () {",
+                  "  const json = pm.response.json();",
+                  "  const location = pm.response.headers.get('Location') || '';",
+                  "  const prefix = pm.collectionVariables.get('siteUrl') + '/photos/';",
+                  "  pm.expect(location).to.include(prefix);",
+                  "  pm.expect(json.url).to.eql(location);",
+                  "  pm.collectionVariables.set('photoPostUrl', json.url);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "h",
+                  "value": "entry",
+                  "type": "text"
+                },
+                {
+                  "key": "content",
+                  "value": "Pier sunrise test photo",
+                  "type": "text"
+                },
+                {
+                  "key": "mp-photo-alt",
+                  "value": "Sample test image",
+                  "type": "text"
+                },
+                {
+                  "key": "photo",
+                  "type": "file",
+                  "src": "collections/bruno/fixtures/sample-photo.png"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/micropub"
           }
         }
       ]

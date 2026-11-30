@@ -1,0 +1,25 @@
+meta {
+  name: Reject Non-Image Upload (400)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/media
+  body: multipartForm
+  auth: inherit
+}
+
+body:multipart-form {
+  file: @file(fixtures/not-an-image.txt)
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("Rejects unsupported non-image upload with 400 invalid_request", function () {
+    expect(res.getBody().error).to.equal("invalid_request");
+  });
+}

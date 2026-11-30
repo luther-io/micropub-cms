@@ -1,0 +1,35 @@
+meta {
+  name: Create Multipart Photo Post
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/micropub
+  body: multipartForm
+  auth: inherit
+}
+
+body:multipart-form {
+  h: entry
+  content: Pier sunrise test photo
+  mp-photo-alt: Sample test image
+  photo: @file(fixtures/sample-photo.png)
+}
+
+assert {
+  res.status: eq 201
+  res.headers.location: isString
+  res.body.url: isString
+}
+
+tests {
+  test("Creates multipart Photo post under siteUrl /photos/ and saves photoPostUrl", function () {
+    const body = res.getBody();
+    const location = res.getHeader("location") || "";
+    const prefix = bru.getEnvVar("siteUrl") + "/photos/";
+    expect(location).to.include(prefix);
+    expect(body.url).to.equal(location);
+    bru.setEnvVar("photoPostUrl", body.url);
+  });
+}
