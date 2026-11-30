@@ -1,3 +1,4 @@
+import { BodyTooLargeError, readFormDataWithLimit } from "../body-limit";
 import { parseHttpUrl } from "../http-url";
 import {
   nextMonotonicTimestamp,
@@ -88,7 +89,7 @@ export interface ParsedMicropubCreate {
   content: string;
   contentFormat: ContentFormat;
   photos: PhotoItem[];
-  /** Multipart `photo` file parts still to be stored; their URLs are appended to `photos`. */
+  /** Multipart `photo` file parts still to be stored; each URL is inserted into `photos` at its `index`. */
   photoFiles: PendingPhotoFile[];
   bookmarkOf: string | null;
   inReplyTo: string | null;
@@ -98,7 +99,15 @@ export interface ParsedMicropubCreate {
 
 export interface PendingPhotoFile {
   file: File;
+  /** Index this photo takes in the Post's final photo list, in ascending order across files. */
+  index: number;
   alt?: string;
+}
+
+/** A multipart `photo` file part and its position among all `photo` parts of the request. */
+export interface PhotoFilePart {
+  file: File;
+  position: number;
 }
 
 export type MicropubPayload =
@@ -192,7 +201,7 @@ export function extractTags(values: unknown[]): string[] {
 
 function classifyAndValidateProperties(
   props: Record<string, unknown[]>,
-  files: File[] = [],
+  files: PhotoFilePart[] = [],
 ): ParsedMicropubCreate {
   const unsupportedProps = ["like-of", "repost-of", "rsvp"] as const;
   for (const prop of unsupportedProps) {
@@ -207,12 +216,34 @@ function classifyAndValidateProperties(
   const inReplyTo = inReplyToRaw ? assertHttpUrl(inReplyToRaw, "in-reply-to") : null;
 
   const photoAlts = props["mp-photo-alt"] ?? [];
-  const photos = extractPhotos(props.photo ?? [], photoAlts);
-  // Alt text is positional: URL photos first, then uploaded file parts.
-  const photoFiles: PendingPhotoFile[] = files.map((file, idx) => {
-    const rawAlt = photoAlts[photos.length + idx];
+  // Photos keep the order they were sent in, and `mp-photo-alt` is positional across URL and
+  // file photos alike. URL photos take the positions not used by a file part.
+  const photoValues = props.photo ?? [];
+  const filePositions = new Set(files.map((part) => part.position));
+  const urlPositions: number[] = [];
+  for (let position = 0; urlPositions.length < photoValues.length; position++) {
+    if (!filePositions.has(position)) urlPositions.push(position);
+  }
+  const ordered: Array<{ position: number; photo?: PhotoItem; file?: File }> = [];
+  photoValues.forEach((entry, idx) => {
+    const position = urlPositions[idx]!;
+    const [photo] = extractPhotos([entry], [photoAlts[position]]);
+    if (photo) ordered.push({ position, photo });
+  });
+  for (const part of files) ordered.push({ position: part.position, file: part.file });
+  ordered.sort((a, b) => a.position - b.position);
+
+  const photos: PhotoItem[] = [];
+  const photoFiles: PendingPhotoFile[] = [];
+  ordered.forEach((entry, index) => {
+    if (entry.photo) {
+      photos.push(entry.photo);
+      return;
+    }
+    const rawAlt = photoAlts[entry.position];
     const alt = typeof rawAlt === "string" && rawAlt.trim() ? rawAlt.trim() : undefined;
-    return alt ? { file, alt } : { file };
+    const file = entry.file!;
+    photoFiles.push(alt ? { file, index, alt } : { file, index });
   });
   const hasPhotos = photos.length > 0 || photoFiles.length > 0;
   const title = firstString(props.name ?? []);
@@ -375,20 +406,30 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
 
     let formData: FormData;
     try {
-      formData = await req.formData();
-    } catch {
+      // Count bytes as they are read: Content-Length is optional and cannot be trusted alone.
+      formData = await readFormDataWithLimit(req, MAX_MICROPUB_MULTIPART_BYTES);
+    } catch (error) {
+      if (error instanceof BodyTooLargeError) {
+        throw new MicropubError(
+          413,
+          "invalid_request",
+          "Multipart upload exceeds the 40 MB request limit",
+        );
+      }
       throw new MicropubError(400, "invalid_request", "Malformed multipart request body");
     }
     const textPairs: Array<[string, string]> = [];
-    const photoFiles: File[] = [];
+    const photoFiles: PhotoFilePart[] = [];
+    let photoPosition = 0;
     for (const [rawKey, value] of formData.entries()) {
+      const key = rawKey.endsWith("[]") ? rawKey.slice(0, -2) : rawKey;
       if (typeof value === "string") {
         textPairs.push([rawKey, value]);
+        if (key === "photo") photoPosition++;
         continue;
       }
       // Browsers submit an empty unnamed part for a file input left blank.
       if (value.size === 0 && !value.name) continue;
-      const key = rawKey.endsWith("[]") ? rawKey.slice(0, -2) : rawKey;
       if (key !== "photo") {
         throw new MicropubError(
           400,
@@ -396,7 +437,7 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
           `Unsupported file upload property: ${key} (only photo is supported)`,
         );
       }
-      photoFiles.push(value);
+      photoFiles.push({ file: value, position: photoPosition++ });
       if (photoFiles.length > MAX_MICROPUB_PHOTO_FILES) {
         throw new MicropubError(
           400,

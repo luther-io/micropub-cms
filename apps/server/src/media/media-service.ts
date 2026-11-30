@@ -26,6 +26,8 @@ export class MediaError extends Error {
   }
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
 function ascii(bytes: Uint8Array, start: number, end: number): string {
   return String.fromCharCode(...bytes.subarray(start, end));
 }
@@ -34,14 +36,15 @@ function ascii(bytes: Uint8Array, start: number, end: number): string {
 export function detectMediaContentType(bytes: Uint8Array): MediaContentType | null {
   if (bytes.length < 12) return null;
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-  if (bytes[0] === 0x89 && ascii(bytes, 1, 4) === "PNG") return "image/png";
+  if (PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) return "image/png";
   const gifHeader = ascii(bytes, 0, 6);
   if (gifHeader === "GIF87a" || gifHeader === "GIF89a") return "image/gif";
   if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return "image/webp";
   if (ascii(bytes, 4, 8) === "ftyp") {
     const boxSize = ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0;
-    if (boxSize < 16) return null;
-    const boxEnd = Math.min(bytes.length, boxSize, 64);
+    // The box holds a major brand, a minor version, and 4-byte compatible brands, all inside the file.
+    if (boxSize < 16 || boxSize % 4 !== 0 || boxSize > bytes.length) return null;
+    const boxEnd = Math.min(boxSize, 64);
     for (let offset = 8; offset + 4 <= boxEnd; offset += 4) {
       // Offset 12 is the minor version, not a brand.
       if (offset === 12) continue;
@@ -82,10 +85,6 @@ export function buildMediaUrl(
 ): string {
   const base = (site.mediaBaseUrl ?? defaultMediaBaseUrl).replace(/\/+$/, "");
   return `${base}/${r2Key}`;
-}
-
-function isUniqueConstraintError(error: unknown): boolean {
-  return error instanceof Error && /unique constraint failed/i.test(error.message);
 }
 
 export interface PreparedMediaUpload {
@@ -152,17 +151,32 @@ export async function storePreparedMediaAsset(deps: {
       createdAt: uploadedAt.toISOString(),
     });
   } catch (error) {
-    // A concurrent upload of the same bytes won the insert; remove our duplicate R2 object and reuse the winner.
-    if (isUniqueConstraintError(error)) {
-      const winner = await mediaRepo.findBySha256(site.id, sha256);
-      if (winner) {
-        if (winner.r2Key !== r2Key) {
-          await mediaStore.delete(r2Key).catch(() => {});
-        }
-        return winner;
-      }
+    // An identical concurrent upload shares our R2 key (same bytes, name, and month). Only remove
+    // the object when no Media Asset row points at it, whatever made our own insert fail.
+    const findWinner = () => mediaRepo.findBySha256(site.id, sha256);
+    let winner: MediaAssetRecord | null;
+    try {
+      winner = await findWinner();
+    } catch {
+      // Ownership is unknown; an orphaned object is safer than a deleted live image.
+      throw error;
     }
+    if (winner) {
+      if (winner.r2Key !== r2Key) {
+        await mediaStore.delete(r2Key).catch(() => {});
+      }
+      return winner;
+    }
+
     await mediaStore.delete(r2Key).catch(() => {});
+    // A concurrent upload may have saved its row between the lookup and the delete; restore it.
+    const lateWinner = await findWinner().catch(() => null);
+    if (lateWinner) {
+      if (lateWinner.r2Key === r2Key) {
+        await mediaStore.put(r2Key, bytes, contentType);
+      }
+      return lateWinner;
+    }
     throw error;
   }
 }

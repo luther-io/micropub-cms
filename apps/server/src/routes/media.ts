@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireBearerToken } from "../auth/bearer";
 import { resolveTargetSiteOrError } from "../auth/guards";
+import { BodyTooLargeError, readFormDataWithLimit } from "../body-limit";
 import { getAppConfig, getAppRepos, getMediaStore, type AppEnv } from "../context";
 import {
   buildMediaUrl,
@@ -62,14 +63,15 @@ export function createMediaRoutes(): Hono<AppEnv> {
     const { sites: siteRepo, media: mediaRepo } = getAppRepos(c);
     const authToken = c.get("authToken");
 
-    const declaredLength = Number.parseInt(c.req.header("Content-Length") ?? "", 10);
     // Multipart framing adds a little overhead on top of the file itself.
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_MEDIA_BYTES + 64 * 1024) {
-      return c.json(
+    const maxBodyBytes = MAX_MEDIA_BYTES + 64 * 1024;
+    const tooLarge = () =>
+      c.json(
         { error: "invalid_request", error_description: "File exceeds the 20 MB upload limit" },
         413,
       );
-    }
+    const declaredLength = Number.parseInt(c.req.header("Content-Length") ?? "", 10);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) return tooLarge();
 
     const contentType = (c.req.header("Content-Type") ?? "").toLowerCase();
     if (!contentType.includes("multipart/form-data")) {
@@ -84,8 +86,10 @@ export function createMediaRoutes(): Hono<AppEnv> {
 
     let formData: FormData;
     try {
-      formData = await c.req.raw.formData();
-    } catch {
+      // Count bytes as they are read: Content-Length is optional and cannot be trusted alone.
+      formData = await readFormDataWithLimit(c.req.raw, maxBodyBytes);
+    } catch (error) {
+      if (error instanceof BodyTooLargeError) return tooLarge();
       return c.json(
         { error: "invalid_request", error_description: "Malformed multipart request body" },
         400,

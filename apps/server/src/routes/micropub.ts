@@ -270,9 +270,9 @@ export function createMicropubRoutes(): Hono<AppEnv> {
       const defaultMediaBaseUrl = getAppConfig(c).mediaBaseUrl;
       try {
         // Validate all uploaded images before storing any so partial failures leave R2/D1 untouched.
-        const prepared: Array<{ upload: PreparedMediaUpload; alt?: string }> = [];
+        const prepared: Array<{ upload: PreparedMediaUpload; index: number; alt?: string }> = [];
         let totalBytes = 0;
-        for (const { file, alt } of payload.data.photoFiles) {
+        for (const { file, index, alt } of payload.data.photoFiles) {
           const upload = await prepareMediaUpload(file);
           totalBytes += upload.bytes.length;
           if (totalBytes > MAX_MICROPUB_MULTIPART_BYTES) {
@@ -282,10 +282,11 @@ export function createMicropubRoutes(): Hono<AppEnv> {
               "Combined photo uploads exceed the 40 MB request limit",
             );
           }
-          prepared.push(alt ? { upload, alt } : { upload });
+          prepared.push(alt ? { upload, index, alt } : { upload, index });
         }
 
-        for (const { upload, alt } of prepared) {
+        // Indexes ascend, so each insert lands the photo at its original position.
+        for (const { upload, index, alt } of prepared) {
           const asset = await storePreparedMediaAsset({
             mediaRepo,
             mediaStore,
@@ -293,7 +294,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
             upload,
           });
           const value = buildMediaUrl(resolved.site, defaultMediaBaseUrl, asset.r2Key);
-          photos.push(alt ? { value, alt } : { value });
+          photos.splice(index, 0, alt ? { value, alt } : { value });
         }
       } catch (error) {
         if (error instanceof MediaError) {

@@ -207,6 +207,18 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
       400,
     );
 
+    // Only the first four bytes of the eight-byte PNG signature are right.
+    const badPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect((await upload(new File([badPng], "bad.png", { type: "image/png" }))).status).toBe(400);
+
+    // An ftyp box that claims 32 bytes in a 12-byte file.
+    const truncatedAvif = new Uint8Array([
+      0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66,
+    ]);
+    expect(
+      (await upload(new File([truncatedAvif], "cut.avif", { type: "image/avif" }))).status,
+    ).toBe(400);
+
     const oversized = new Uint8Array(20 * 1024 * 1024 + 1);
     oversized.set(sampleImageBytes("image/png"));
     const bigRes = await upload(new File([oversized], "huge.png", { type: "image/png" }));
@@ -406,5 +418,146 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(deletedKeys).toHaveLength(1);
     expect(deletedKeys[0]).not.toBe(winnerKey);
     expect(await testEnv.MEDIA.head(deletedKeys[0]!)).toBeNull();
+  });
+
+  it("ISC-12: enforces upload size limits on the bytes read when Content-Length is absent", async () => {
+    const { app, token } = await seed();
+
+    /** A multipart body with a small valid image and an oversized unused text field, sent as a stream. */
+    function streamedRequest(path: string, fileField: string, paddingBytes: number): Request {
+      const boundary = "----streamed-upload-test";
+      const encoder = new TextEncoder();
+      const head = encoder.encode(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${fileField}"; filename="ok.png"\r\n` +
+          `Content-Type: image/png\r\n\r\n`,
+      );
+      const middle = encoder.encode(
+        `\r\n--${boundary}\r\nContent-Disposition: form-data; name="unused"\r\n\r\n`,
+      );
+      const tail = encoder.encode(`\r\n--${boundary}--\r\n`);
+      const chunk = new Uint8Array(1024 * 1024).fill(0x61);
+      let sent = 0;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(head);
+          controller.enqueue(sampleImageBytes("image/png", "streamed"));
+          controller.enqueue(middle);
+        },
+        pull(controller) {
+          if (sent < paddingBytes) {
+            controller.enqueue(chunk);
+            sent += chunk.byteLength;
+            return;
+          }
+          controller.enqueue(tail);
+          controller.close();
+        },
+      });
+      const request = new Request(`http://localhost:8787${path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": `multipart/form-data; boundary=${boundary}`,
+        },
+        body,
+        duplex: "half",
+      } as RequestInit);
+      expect(request.headers.has("Content-Length")).toBe(false);
+      return request;
+    }
+
+    const mediaRes = await app.fetch(streamedRequest("/media", "file", 21 * 1024 * 1024), testEnv);
+    expect(mediaRes.status).toBe(413);
+
+    const micropubRes = await app.fetch(
+      streamedRequest("/micropub", "photo", 41 * 1024 * 1024),
+      testEnv,
+    );
+    expect(micropubRes.status).toBe(413);
+
+    // A streamed body within the limit is still accepted.
+    const okRes = await app.fetch(streamedRequest("/media", "file", 1024 * 1024), testEnv);
+    expect(okRes.status).toBe(201);
+    expect(await countAssets()).toBe(1);
+  });
+
+  it("ISC-12: keeps a shared R2 object when an identical concurrent upload already saved its row", async () => {
+    const { token } = await seed();
+    const deletedKeys: string[] = [];
+
+    const racingApp = createApp({
+      createMediaStore: (bucket) => {
+        const inner = new R2MediaStore(bucket);
+        return {
+          put: (key, bytes, contentType) => inner.put(key, bytes, contentType),
+          get: (key) => inner.get(key),
+          delete: async (key) => {
+            deletedKeys.push(key);
+            await inner.delete(key);
+          },
+        };
+      },
+      createRepos: (db) => {
+        const realMedia = new D1MediaRepository(db);
+        return {
+          media: {
+            findBySha256: (sId, sha) => realMedia.findBySha256(sId, sha),
+            list: (sId, opts) => realMedia.list(sId, opts),
+            // The other request saved the row under the same key, then ours fails transiently.
+            create: async (input) => {
+              await realMedia.create(input);
+              throw new Error("D1_ERROR: network connection lost");
+            },
+          },
+        };
+      },
+    });
+
+    const fd = new FormData();
+    fd.append("file", sampleImageFile("image/png", "shared.png", "shared-seed"));
+    const res = await racingApp.fetch(
+      new Request("http://localhost:8787/media", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd,
+      }),
+      testEnv,
+    );
+
+    expect(res.status).toBe(201);
+    const { url } = (await res.json()) as { url: string };
+    expect(deletedKeys).toEqual([]);
+    const key = url.replace("https://cdn-a.example.com/", "");
+    expect(await testEnv.MEDIA.head(key)).not.toBeNull();
+  });
+
+  it("ISC-12: keeps multipart photos and their alt text in the order they were sent", async () => {
+    const { app, token } = await seed();
+
+    const form = new FormData();
+    form.append("h", "entry");
+    form.append("content", "Cat then dog");
+    form.append("photo", sampleImageFile("image/jpeg", "cat.jpg", "cat"));
+    form.append("photo", "https://images.example.org/dog.jpg");
+    form.append("mp-photo-alt", "Cat");
+    form.append("mp-photo-alt", "Dog");
+    const createRes = await app.fetch(
+      new Request("http://localhost:8787/micropub", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      }),
+      testEnv,
+    );
+    expect(createRes.status).toBe(201);
+
+    const row = await testEnv.DB.prepare("SELECT photos_json FROM posts WHERE canonical_url = ?")
+      .bind(createRes.headers.get("location"))
+      .first<{ photos_json: string }>();
+    const photos = JSON.parse(row!.photos_json) as Array<{ value: string; alt?: string }>;
+    expect(photos).toHaveLength(2);
+    expect(photos[0]!.value).toMatch(/^https:\/\/cdn-a\.example\.com\/.+-cat\.jpg$/);
+    expect(photos[0]!.alt).toBe("Cat");
+    expect(photos[1]).toEqual({ value: "https://images.example.org/dog.jpg", alt: "Dog" });
   });
 });
