@@ -797,7 +797,8 @@ export function MintedTokenPage({ plaintext, record, siteLabel, csrfToken }: Min
 
       <div class="notice notice-warning" role="alert">
         <span>
-          Copy this token now — it will not be shown again, and refreshing will hide it permanently.
+          Copy this token now — it will not be shown again. Refreshing and resubmitting this page
+          creates another token; this one stays active.
         </span>
       </div>
 

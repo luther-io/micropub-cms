@@ -1,3 +1,4 @@
+import { BodyTooLargeError, readFormDataWithLimit } from "../body-limit";
 import { parseHttpUrl } from "../http-url";
 import {
   nextMonotonicTimestamp,
@@ -65,9 +66,13 @@ export function filterProperties(
   return { properties };
 }
 
+export const MAX_MICROPUB_PHOTO_FILES = 10;
+/** Request cap for multipart creates: 20 MB of photos plus a little multipart framing overhead. */
+export const MAX_MICROPUB_MULTIPART_BYTES = 20 * 1024 * 1024 + 64 * 1024;
+
 export class MicropubError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 403 | 404,
+    public readonly status: 400 | 401 | 403 | 404 | 413,
     public readonly code: string,
     message: string,
   ) {
@@ -85,10 +90,25 @@ export interface ParsedMicropubCreate {
   content: string;
   contentFormat: ContentFormat;
   photos: PhotoItem[];
+  /** Multipart `photo` file parts still to be stored; each URL is inserted into `photos` at its `index`. */
+  photoFiles: PendingPhotoFile[];
   bookmarkOf: string | null;
   inReplyTo: string | null;
   tags: string[];
   publishedAt: string;
+}
+
+export interface PendingPhotoFile {
+  file: File;
+  /** Index this photo takes in the Post's final photo list, in ascending order across files. */
+  index: number;
+  alt?: string;
+}
+
+/** A multipart `photo` file part and its position among all `photo` parts of the request. */
+export interface PhotoFilePart {
+  file: File;
+  position: number;
 }
 
 export type MicropubPayload =
@@ -180,7 +200,10 @@ export function extractTags(values: unknown[]): string[] {
   return tags;
 }
 
-function classifyAndValidateProperties(props: Record<string, unknown[]>): ParsedMicropubCreate {
+function classifyAndValidateProperties(
+  props: Record<string, unknown[]>,
+  files: PhotoFilePart[] = [],
+): ParsedMicropubCreate {
   const unsupportedProps = ["like-of", "repost-of", "rsvp"] as const;
   for (const prop of unsupportedProps) {
     if ((props[prop]?.length ?? 0) > 0) {
@@ -193,7 +216,37 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
   const bookmarkOf = bookmarkOfRaw ? assertHttpUrl(bookmarkOfRaw, "bookmark-of") : null;
   const inReplyTo = inReplyToRaw ? assertHttpUrl(inReplyToRaw, "in-reply-to") : null;
 
-  const photos = extractPhotos(props.photo ?? [], props["mp-photo-alt"] ?? []);
+  const photoAlts = props["mp-photo-alt"] ?? [];
+  // Photos keep the order they were sent in, and `mp-photo-alt` is positional across URL and
+  // file photos alike. URL photos take the positions not used by a file part.
+  const photoValues = props.photo ?? [];
+  const filePositions = new Set(files.map((part) => part.position));
+  const urlPositions: number[] = [];
+  for (let position = 0; urlPositions.length < photoValues.length; position++) {
+    if (!filePositions.has(position)) urlPositions.push(position);
+  }
+  const ordered: Array<{ position: number; photo?: PhotoItem; file?: File }> = [];
+  photoValues.forEach((entry, idx) => {
+    const position = urlPositions[idx]!;
+    const [photo] = extractPhotos([entry], [photoAlts[position]]);
+    if (photo) ordered.push({ position, photo });
+  });
+  for (const part of files) ordered.push({ position: part.position, file: part.file });
+  ordered.sort((a, b) => a.position - b.position);
+
+  const photos: PhotoItem[] = [];
+  const photoFiles: PendingPhotoFile[] = [];
+  ordered.forEach((entry, index) => {
+    if (entry.photo) {
+      photos.push(entry.photo);
+      return;
+    }
+    const rawAlt = photoAlts[entry.position];
+    const alt = typeof rawAlt === "string" && rawAlt.trim() ? rawAlt.trim() : undefined;
+    const file = entry.file!;
+    photoFiles.push(alt ? { file, index, alt } : { file, index });
+  });
+  const hasPhotos = photos.length > 0 || photoFiles.length > 0;
   const title = firstString(props.name ?? []);
   const summary = firstString(props.summary ?? []);
   const { content, contentFormat } = extractContentValue(props.content ?? []);
@@ -229,7 +282,7 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
     type = "bookmark";
   } else if (inReplyTo) {
     type = "reply";
-  } else if (photos.length > 0) {
+  } else if (hasPhotos) {
     type = "photo";
   } else if (title) {
     type = "article";
@@ -237,14 +290,7 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
     type = "note";
   }
 
-  if (
-    type === "note" &&
-    !content.trim() &&
-    !summary &&
-    photos.length === 0 &&
-    !bookmarkOf &&
-    !inReplyTo
-  ) {
+  if (type === "note" && !content.trim() && !summary && !hasPhotos && !bookmarkOf && !inReplyTo) {
     throw new MicropubError(400, "invalid_request", "Post must include content or media");
   }
 
@@ -258,6 +304,7 @@ function classifyAndValidateProperties(props: Record<string, unknown[]>): Parsed
     content,
     contentFormat,
     photos,
+    photoFiles,
     bookmarkOf,
     inReplyTo,
     tags,
@@ -349,14 +396,62 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
   }
 
   if (contentType.includes("multipart/form-data")) {
-    const formData = await req.formData();
-    const { action, mpDestination, raw, props } = normalizeFormPairs(
-      Array.from(formData.entries()).map(([k, v]) => [k, typeof v === "string" ? v : ""]),
-    );
+    const declaredLength = Number.parseInt(req.headers.get("Content-Length") ?? "", 10);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_MICROPUB_MULTIPART_BYTES) {
+      throw new MicropubError(
+        413,
+        "invalid_request",
+        "Multipart upload exceeds the 20 MB request limit",
+      );
+    }
+
+    let formData: FormData;
+    try {
+      // Count bytes as they are read: Content-Length is optional and cannot be trusted alone.
+      formData = await readFormDataWithLimit(req, MAX_MICROPUB_MULTIPART_BYTES);
+    } catch (error) {
+      if (error instanceof BodyTooLargeError) {
+        throw new MicropubError(
+          413,
+          "invalid_request",
+          "Multipart upload exceeds the 20 MB request limit",
+        );
+      }
+      throw new MicropubError(400, "invalid_request", "Malformed multipart request body");
+    }
+    const textPairs: Array<[string, string]> = [];
+    const photoFiles: PhotoFilePart[] = [];
+    let photoPosition = 0;
+    for (const [rawKey, value] of formData.entries()) {
+      const key = rawKey.endsWith("[]") ? rawKey.slice(0, -2) : rawKey;
+      if (typeof value === "string") {
+        textPairs.push([rawKey, value]);
+        if (key === "photo") photoPosition++;
+        continue;
+      }
+      // Browsers submit an empty unnamed part for a file input left blank.
+      if (value.size === 0 && !value.name) continue;
+      if (key !== "photo") {
+        throw new MicropubError(
+          400,
+          "invalid_request",
+          `Unsupported file upload property: ${key} (only photo is supported)`,
+        );
+      }
+      photoFiles.push({ file: value, position: photoPosition++ });
+      if (photoFiles.length > MAX_MICROPUB_PHOTO_FILES) {
+        throw new MicropubError(
+          400,
+          "invalid_request",
+          `At most ${MAX_MICROPUB_PHOTO_FILES} photo uploads are allowed per post`,
+        );
+      }
+    }
+    const { action, mpDestination, raw, props } = normalizeFormPairs(textPairs);
     if (action) {
       return { kind: "action", action, raw, mpDestination };
     }
-    return { kind: "create", data: classifyAndValidateProperties(props) };
+    return { kind: "create", data: classifyAndValidateProperties(props, photoFiles) };
   }
 
   throw new MicropubError(

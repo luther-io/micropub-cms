@@ -1,0 +1,26 @@
+meta {
+  name: Fetch Uploaded Media Asset
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{mediaUrl}}
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Serves PNG with immutable cache control and nosniff header", function () {
+    const contentType = res.getHeader("content-type") || "";
+    const cacheControl = res.getHeader("cache-control") || "";
+    const nosniff = res.getHeader("x-content-type-options") || "";
+    expect(contentType).to.include("image/png");
+    expect(cacheControl).to.include("immutable");
+    expect(nosniff).to.equal("nosniff");
+  });
+}

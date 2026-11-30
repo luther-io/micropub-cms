@@ -4,6 +4,8 @@ import { D1SessionRepository, type SessionRepository } from "./auth/session-repo
 import { D1TokenRepository, type AccessTokenRecord, type TokenRepository } from "./auth/token-repo";
 import { D1UserRepository, type UserRecord, type UserRepository } from "./auth/user-repo";
 import { parseConfig, type AppConfig, type Bindings } from "./env";
+import { D1MediaRepository, type MediaRepository } from "./media/media-repo";
+import { R2MediaStore, type MediaStore } from "./media/media-store";
 import { D1PostRepository, type PostRepository } from "./posts/post-repo";
 import { D1SiteRepository, type SiteRepository } from "./sites/site-repo";
 
@@ -22,11 +24,13 @@ export interface AppRepositories {
   tokens: TokenRepository;
   authCodes: AuthCodeRepository;
   posts: PostRepository;
+  media: MediaRepository;
 }
 
 export interface AppVariables extends SessionVariables, AuthTokenVariables {
   config: AppConfig;
   repos: AppRepositories;
+  mediaStore: MediaStore;
 }
 
 export interface AppEnv {
@@ -46,6 +50,7 @@ export function createD1Repositories(
     tokens: overrides.tokens ?? new D1TokenRepository(db),
     authCodes: overrides.authCodes ?? new D1AuthCodeRepository(db),
     posts: overrides.posts ?? new D1PostRepository(db),
+    media: overrides.media ?? new D1MediaRepository(db),
   };
 }
 
@@ -64,5 +69,14 @@ export function getAppRepos<E extends { Bindings: Bindings }>(c: Context<E>): Ap
   if (existing) return existing;
   const created = createD1Repositories(c.env.DB);
   (c as unknown as Context<AppEnv>).set("repos", created);
+  return created;
+}
+
+/** Return the request-scoped `MediaStore`, lazily wrapping the R2 binding if middleware was bypassed. */
+export function getMediaStore<E extends { Bindings: Bindings }>(c: Context<E>): MediaStore {
+  const existing = (c as unknown as Context<AppEnv>).get("mediaStore") as MediaStore | undefined;
+  if (existing) return existing;
+  const created = new R2MediaStore(c.env.MEDIA);
+  (c as unknown as Context<AppEnv>).set("mediaStore", created);
   return created;
 }

@@ -1,0 +1,31 @@
+meta {
+  name: Upload Media (PNG)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/media
+  body: multipartForm
+  auth: inherit
+}
+
+body:multipart-form {
+  file: @file(fixtures/sample-photo.png)
+}
+
+assert {
+  res.status: eq 201
+  res.headers.location: isString
+  res.body.url: isString
+}
+
+tests {
+  test("Stores PNG image, returns Location + url, and saves mediaUrl", function () {
+    const body = res.getBody();
+    const location = res.getHeader("location") || "";
+    expect(location).to.not.equal("");
+    expect(body.url).to.equal(location);
+    bru.setEnvVar("mediaUrl", body.url);
+  });
+}

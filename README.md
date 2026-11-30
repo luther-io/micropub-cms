@@ -4,7 +4,7 @@ A lightweight, open-source headless CMS built around the [W3C Micropub](https://
 
 Publish and edit posts from native IndieWeb apps like [OutPost](https://jimmitchell.dev/outpost/), host your Markdown and photos on your own domain, and build your website with any static site generator — Astro, Hugo, Eleventy, or anything else that speaks Micropub.
 
-> **Status:** Building in public — core Micropub, IndieAuth 1.1, multi-site management, revocable D1 `/admin` sessions, scoped Bearer tokens, security hardening, and the Liquid Glass `hono/jsx` `/admin` & IndieAuth UI (Issues `#1`–`#8`, `#15`–`#33`) are implemented and tested locally; media uploads (`#9`), Markdown/MDX importer (`#10`–`#11`), Deploy Hooks (`#12`), and staging/conformance walkthroughs (`#13`–`#14`) are next. See [DEVELOPMENT.md](./DEVELOPMENT.md) to run it locally.
+> **Status:** Building in public — core Micropub, IndieAuth 1.1, multi-site management, revocable D1 `/admin` sessions, scoped Bearer tokens, security hardening, and the Liquid Glass `hono/jsx` `/admin` & IndieAuth UI (Issues `#1`–`#8`, `#15`–`#33`) and per-site R2 media uploads (`#9`) are implemented and tested locally; Markdown/MDX importer (`#10`–`#11`), Deploy Hooks (`#12`), and staging/conformance walkthroughs (`#13`–`#14`) are next. See [DEVELOPMENT.md](./DEVELOPMENT.md) to run it locally.
 
 ---
 
@@ -59,11 +59,11 @@ Your Static Site (Astro, Hugo, Eleventy, …)
 - [x] **Five post types with opinionated URLs:**
   - **Articles** (`/articles/{slug}/`) — titled long-form Markdown posts
   - **Notes** (`/notes/{slug}/`) — short untitled text posts
-  - **Photos** (`/photos/{slug}/`) — single or multi-image posts with captions and alt text (payload validation implemented; R2 upload endpoint tracked in `#9`)
+  - **Photos** (`/photos/{slug}/`) — single or multi-image posts with captions and alt text (uploaded via `POST /media` or multipart `POST /micropub`)
   - **Bookmarks** (`/bookmarks/{slug}/`) — external links (`bookmark-of`) with optional titles and commentary
   - **Replies** (`/replies/{slug}/`) — commentary responding to external articles, tweets, or posts (`in-reply-to`)
 - [x] **Full editing lifecycle:** drafts (`post-status: draft`), edits (`replace`, `add`, `delete` while keeping published URLs immutable for SEO), soft-deletes, and `undelete` recovery (uploaded R2 media is never lost on delete).
-- [ ] **Per-site media endpoint (`POST /media` & `GET /media?q=source`):** uploads standard web images (JPEG, PNG, WebP, GIF, AVIF up to 20 MB) to R2 under isolated per-site immutable content-hashed URLs with SHA-256 deduplication (`#9`).
+- [x] **Per-site media endpoint (`POST /media` & `GET /media?q=source`):** uploads standard web images (JPEG, PNG, WebP, GIF, AVIF up to 20 MB, verified by file signature) to R2 under isolated per-site immutable content-hashed URLs with SHA-256 deduplication, served from your CDN origin or the built-in `/media-files/` route (`#9`).
 - [ ] **Automatic Deploy Hooks:** triggers per-site `deploy_webhook_url` on public content mutations while suppressing draft-only saves and bulk imports (`#12`).
 - [ ] **W3C conformance:** pass applicable server conformance checks on [micropub.rocks](https://micropub.rocks/) (`#13`–`#14`).
 

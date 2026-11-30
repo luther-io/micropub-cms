@@ -20,7 +20,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
       { name: "Discovery", description: "Health check and IndieAuth 1.1 metadata endpoints" },
       { name: "IndieAuth", description: "Token verification, exchange, and revocation" },
       { name: "Micropub", description: "Micropub queries and post mutations" },
-      { name: "Media", description: "Media endpoint (upcoming in Issue #9)" },
+      { name: "Media", description: "Per-site media uploads, media library, and delivery" },
     ],
     components: {
       securitySchemes: {
@@ -427,22 +427,86 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
       "/media": {
         get: {
           tags: ["Media"],
-          summary: "List uploaded media assets (upcoming in Issue #9)",
+          summary: "List a site's uploaded media assets, newest first",
+          description: "Requires the media, read, or create scope.",
           security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: "q",
+              in: "query",
+              required: true,
+              schema: { type: "string", enum: ["source"] },
+            },
+            { name: "mp-destination", in: "query", schema: { type: "string", format: "uri" } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
+            { name: "offset", in: "query", schema: { type: "integer", minimum: 0 } },
+          ],
           responses: {
+            "200": {
+              description: "Media assets for the target site with paging metadata",
+              content: {
+                "application/json": {
+                  example: {
+                    items: [
+                      {
+                        url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset.jpg",
+                        published: "2026-11-29T12:00:00.000Z",
+                        name: "sunset.jpg",
+                        "content-type": "image/jpeg",
+                        size: 482113,
+                      },
+                    ],
+                    paging: { limit: 20, offset: 0, total: 1, hasMore: false },
+                  },
+                },
+              },
+            },
+            "400": { description: "Missing or unsupported q, or unknown mp-destination" },
             "401": { description: "Unauthorized" },
             "403": { description: "Forbidden" },
-            "501": { description: "Not yet implemented" },
           },
         },
         post: {
           tags: ["Media"],
-          summary: "Upload a media asset (upcoming in Issue #9)",
+          summary: "Upload an image (JPEG, PNG, WebP, GIF, or AVIF up to 20 MB)",
+          description:
+            "Requires the media or create scope. Identical bytes uploaded to the same site return the existing asset.",
           security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["file"],
+                  properties: {
+                    file: { type: "string", format: "binary" },
+                    "mp-destination": { type: "string", format: "uri" },
+                  },
+                },
+              },
+            },
+          },
           responses: {
+            "201": {
+              description: "Stored; Location and the JSON url hold the public media URL",
+              headers: { Location: { schema: { type: "string", format: "uri" } } },
+            },
+            "400": { description: "Missing file part or unsupported media type" },
             "401": { description: "Unauthorized" },
             "403": { description: "Forbidden" },
-            "501": { description: "Not yet implemented" },
+            "413": { description: "File exceeds 20 MB" },
+          },
+        },
+      },
+      "/media-files/{key}": {
+        get: {
+          tags: ["Media"],
+          summary: "Serve a stored media asset (public, immutable)",
+          parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "Image bytes with immutable cache headers" },
+            "404": { description: "Not found" },
           },
         },
       },

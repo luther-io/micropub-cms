@@ -1,16 +1,24 @@
 import { Hono } from "hono";
 import { requireBearerToken } from "../auth/bearer";
 import { assertTokenScopes, hasRequiredScopes, resolveTargetSiteOrError } from "../auth/guards";
-import { getAppConfig, getAppRepos, type AppEnv } from "../context";
+import { getAppConfig, getAppRepos, getMediaStore, type AppEnv } from "../context";
+import {
+  buildMediaUrl,
+  MediaError,
+  prepareMediaUpload,
+  storePreparedMediaAsset,
+  type PreparedMediaUpload,
+} from "../media/media-service";
 import {
   applyMicropubUpdate,
   filterProperties,
+  MAX_MICROPUB_MULTIPART_BYTES,
   MicropubError,
   parseMicropubPostRequest,
   toMicroformatsEntry,
 } from "../posts/mf2";
 import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/slug";
-import { nextMonotonicTimestamp, POST_TYPE_DEFINITIONS } from "../posts/types";
+import { nextMonotonicTimestamp, POST_TYPE_DEFINITIONS, type PhotoItem } from "../posts/types";
 
 function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Error && /unique constraint failed/i.test(error.message);
@@ -151,7 +159,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
 
   app.post("/micropub", requireBearerToken(["create", "update", "delete"], "any"), async (c) => {
     const authToken = c.get("authToken");
-    const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
+    const { sites: siteRepo, posts: postRepo, media: mediaRepo } = getAppRepos(c);
 
     let payload;
     try {
@@ -256,11 +264,51 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     });
     if (!resolved.ok) return resolved.response;
 
+    const photos: PhotoItem[] = [...payload.data.photos];
+    if (payload.data.photoFiles.length > 0) {
+      const mediaStore = getMediaStore(c);
+      const defaultMediaBaseUrl = getAppConfig(c).mediaBaseUrl;
+      try {
+        // Validate all uploaded images before storing any so partial failures leave R2/D1 untouched.
+        const prepared: Array<{ upload: PreparedMediaUpload; index: number; alt?: string }> = [];
+        let totalBytes = 0;
+        for (const { file, index, alt } of payload.data.photoFiles) {
+          const upload = await prepareMediaUpload(file);
+          totalBytes += upload.bytes.length;
+          if (totalBytes > MAX_MICROPUB_MULTIPART_BYTES) {
+            throw new MediaError(
+              413,
+              "invalid_request",
+              "Combined photo uploads exceed the 20 MB request limit",
+            );
+          }
+          prepared.push(alt ? { upload, index, alt } : { upload, index });
+        }
+
+        // Indexes ascend, so each insert lands the photo at its original position.
+        for (const { upload, index, alt } of prepared) {
+          const asset = await storePreparedMediaAsset({
+            mediaRepo,
+            mediaStore,
+            site: resolved.site,
+            upload,
+          });
+          const value = buildMediaUrl(resolved.site, defaultMediaBaseUrl, asset.r2Key);
+          photos.splice(index, 0, alt ? { value, alt } : { value });
+        }
+      } catch (error) {
+        if (error instanceof MediaError) {
+          return c.json({ error: error.code, error_description: error.message }, error.status);
+        }
+        throw error;
+      }
+    }
+
     const baseSlug = deriveBaseSlug({
       mpSlug: payload.data.mpSlug,
       title: payload.data.title,
       content: payload.data.content,
-      photos: payload.data.photos,
+      photos,
       bookmarkOf: payload.data.bookmarkOf,
       inReplyTo: payload.data.inReplyTo,
     });
@@ -286,7 +334,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           summary: payload.data.summary,
           content: payload.data.content,
           contentFormat: payload.data.contentFormat,
-          photos: payload.data.photos,
+          photos,
           bookmarkOf: payload.data.bookmarkOf,
           inReplyTo: payload.data.inReplyTo,
           tags: payload.data.tags,
