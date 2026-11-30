@@ -474,5 +474,4 @@ pnpm db:migrate:local
 
 The following features are upcoming:
 
-- **Issues #10–#11:** Markdown importer CLI & media uploads
 - **Issue #12:** Deploy webhook triggers on post mutations
