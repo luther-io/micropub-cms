@@ -288,6 +288,12 @@ export function AdminSitesPage({
                     </div>
 
                     <div class="actions">
+                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/posts`}>
+                        Posts
+                      </a>
+                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/media`}>
+                        Media
+                      </a>
                       {!site.isDefault && (
                         <form method="post" action={`/admin/sites/${site.id}/default`}>
                           <input type="hidden" name="csrf_token" value={csrfToken} />

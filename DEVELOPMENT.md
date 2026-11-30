@@ -447,6 +447,24 @@ Use your full `$MPCMS_TOKEN` set in Step D:
 
 ---
 
+### Step I — Viewing Posts & Media in the Browser (Issue #37)
+
+1. Open [http://localhost:8787/admin/sites](http://localhost:8787/admin/sites) while signed in and click **Posts** on a site.
+
+   **Expected:** `/admin/sites/<site-id>/posts` lists that site's posts newest first, each with its type, status (`Published`, `Draft`, or `Deleted`), publish date, and canonical URL.
+
+2. Click a post title.
+
+   **Expected:** its stored properties, tags, any photos rendered with their alt text, and the raw Markdown or HTML source.
+
+3. Go back to the site's posts and click the **Media** pill (or **Media** on the Sites page).
+
+   **Expected:** thumbnails of the images uploaded in Step H, newest first, with filename, type, and size. Clicking one opens the public media URL.
+
+These pages are read-only; there are no create, edit, or delete controls.
+
+---
+
 ## 8. Running Automated Tests, Linting & Typechecking
 
 Run formatting/lint checks, TypeScript typechecking, and the automated Vitest suite (uses `@cloudflare/vitest-plugin` against isolated Workers/D1/R2 per test) from the repo root:

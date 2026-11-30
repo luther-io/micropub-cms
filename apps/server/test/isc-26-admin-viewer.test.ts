@@ -1,0 +1,350 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import type { Bindings } from "../src/env";
+import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } from "./helpers";
+
+const testEnv = env as unknown as Bindings;
+
+describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
+  beforeEach(async () => {
+    await resetDb(testEnv.DB);
+  });
+
+  async function seed() {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    async function adminPost<T>(path: string, body: Record<string, unknown>): Promise<T> {
+      const res = await app.fetch(
+        new Request(`http://localhost:8787${path}`, {
+          method: "POST",
+          headers: {
+            Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+        testEnv,
+      );
+      expect(res.status).toBeLessThan(300);
+      return (await res.json()) as T;
+    }
+
+    type SiteJson = { site: { id: string; siteUrl: string } };
+    const siteA = (
+      await adminPost<SiteJson>("/admin/sites", {
+        name: "Site A",
+        site_url: "https://site-a.example.com",
+      })
+    ).site;
+    const siteB = (
+      await adminPost<SiteJson>("/admin/sites", {
+        name: "Site B",
+        site_url: "https://site-b.example.com",
+      })
+    ).site;
+    const { token } = await adminPost<{ token: string }>("/admin/tokens", {
+      name: "OutPost",
+      scopes: "create update delete media read draft",
+    });
+
+    async function micropub(body: Record<string, unknown> | FormData): Promise<string> {
+      const isForm = body instanceof FormData;
+      const res = await app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(isForm ? {} : { "Content-Type": "application/json" }),
+          },
+          body: isForm ? body : JSON.stringify(body),
+        }),
+        testEnv,
+      );
+      expect(res.status).toBeLessThan(300);
+      return res.headers.get("location") ?? "";
+    }
+
+    const createPost = (properties: Record<string, unknown[]>) =>
+      micropub({ type: ["h-entry"], properties });
+
+    async function page(path: string, accept = "text/html"): Promise<Response> {
+      return app.fetch(
+        new Request(`http://localhost:8787${path}`, {
+          headers: { Cookie: cookieHeader, Accept: accept },
+        }),
+        testEnv,
+      );
+    }
+
+    async function postIdFor(url: string): Promise<string> {
+      const row = await testEnv.DB.prepare("SELECT id FROM posts WHERE canonical_url = ?")
+        .bind(url)
+        .first<{ id: string }>();
+      return row!.id;
+    }
+
+    return { app, siteA, siteB, token, micropub, createPost, page, postIdFor };
+  }
+
+  it("ISC-26: lists a Site's Posts newest first with type, status, and Canonical URL", async () => {
+    const { siteA, siteB, micropub, createPost, page } = await seed();
+
+    await createPost({
+      name: ["Oldest Article"],
+      content: ["First body"],
+      published: ["2026-01-01T00:00:00Z"],
+    });
+    await createPost({
+      content: ["A draft note that is not public yet"],
+      "post-status": ["draft"],
+      published: ["2026-02-01T00:00:00Z"],
+    });
+    const deletedUrl = await createPost({
+      name: ["Removed Bookmark"],
+      "bookmark-of": ["https://example.org/essay"],
+      published: ["2026-03-01T00:00:00Z"],
+    });
+    await micropub({ action: "delete", url: deletedUrl });
+    await createPost({
+      name: ["Only On Site B"],
+      content: ["Other site"],
+      "mp-destination": [siteB.siteUrl],
+    });
+
+    const res = await page(`/admin/sites/${siteA.id}/posts`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const html = await res.text();
+
+    // Newest first, including the draft and the soft-deleted post.
+    const order = ["Removed Bookmark", "A draft note that is not public yet", "Oldest Article"].map(
+      (text) => html.indexOf(text),
+    );
+    expect(order.every((index) => index > 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+
+    expect(html).toContain('<span class="tag tag-danger">Deleted</span>');
+    expect(html).toContain('<span class="tag">Draft</span>');
+    expect(html).toContain('<span class="tag tag-success">Published</span>');
+    expect(html).toContain('<span class="tag tag-accent">Bookmark</span>');
+    expect(html).toContain("https://site-a.example.com/articles/oldest-article/");
+    expect(html).not.toContain("Only On Site B");
+
+    // Each Site has its own Posts list.
+    const siteBHtml = await (await page(`/admin/sites/${siteB.id}/posts`)).text();
+    expect(siteBHtml).toContain("Only On Site B");
+    expect(siteBHtml).not.toContain("Oldest Article");
+
+    const json = (await (
+      await page(`/admin/sites/${siteA.id}/posts`, "application/json")
+    ).json()) as {
+      posts: Array<{ title: string | null }>;
+      paging: { page: number; totalPages: number; total: number };
+    };
+    expect(json.posts).toHaveLength(3);
+    expect(json.paging).toEqual({ page: 1, totalPages: 1, total: 3 });
+  });
+
+  it("ISC-26: pages through Posts 25 at a time", async () => {
+    const { siteA, createPost, page } = await seed();
+
+    for (let i = 1; i <= 26; i++) {
+      await createPost({
+        content: [`Note number ${String(i).padStart(2, "0")}`],
+        published: [`2026-01-${String(i).padStart(2, "0")}T00:00:00Z`],
+      });
+    }
+
+    const first = await (await page(`/admin/sites/${siteA.id}/posts`)).text();
+    expect(first).toContain("Page 1 of 2 · 26 posts");
+    expect(first).toContain("Note number 26");
+    expect(first).not.toContain("Note number 01");
+    expect(first).toContain('rel="next"');
+    expect(first).not.toContain('rel="prev"');
+
+    const second = await (await page(`/admin/sites/${siteA.id}/posts?page=2`)).text();
+    expect(second).toContain("Page 2 of 2 · 26 posts");
+    expect(second).toContain("Note number 01");
+    expect(second).not.toContain("Note number 26");
+    expect(second).toContain('rel="prev"');
+  });
+
+  it("ISC-26: shows one Post's properties, raw source, and photos, escaping stored content", async () => {
+    const { siteA, micropub, createPost, page, postIdFor } = await seed();
+    const postsPath = `/admin/sites/${siteA.id}/posts`;
+
+    const articleUrl = await createPost({
+      name: ["<script>alert('title')</script>"],
+      summary: ["A short summary"],
+      content: ["# Heading\n\nSome **Markdown** with <img src=x onerror=alert(1)>"],
+      category: ["indieweb", "testing"],
+      "mp-slug": ["escaping-check"],
+    });
+
+    const articleRes = await page(`${postsPath}/${await postIdFor(articleUrl)}`);
+    expect(articleRes.status).toBe(200);
+    const articleHtml = await articleRes.text();
+    expect(articleHtml).not.toContain("<script>alert('title')</script>");
+    expect(articleHtml).toContain("&lt;script&gt;alert(&#39;title&#39;)&lt;/script&gt;");
+    expect(articleHtml).not.toContain("<img src=x onerror=alert(1)>");
+    expect(articleHtml).toContain("# Heading\n\nSome **Markdown** with &lt;img src=x");
+    expect(articleHtml).toContain("Source (Markdown)");
+    expect(articleHtml).toContain("A short summary");
+    expect(articleHtml).toContain('<code translate="no">escaping-check</code>');
+    expect(articleHtml).toContain('<span class="tag">indieweb</span>');
+    expect(articleHtml).toContain('<span class="tag">testing</span>');
+    expect(articleHtml).toContain("https://site-a.example.com/articles/escaping-check/");
+
+    const photoForm = new FormData();
+    photoForm.append("h", "entry");
+    photoForm.append("content", "Morning light on the pier");
+    photoForm.append("mp-photo-alt", "Sunrise over the pier");
+    photoForm.append("photo", sampleImageFile("image/jpeg", "pier.jpg"));
+    const photoUrl = await micropub(photoForm);
+
+    const photoHtml = await (await page(`${postsPath}/${await postIdFor(photoUrl)}`)).text();
+    expect(photoHtml).toMatch(
+      /<img src="http:\/\/localhost:8787\/media-files\/[0-9a-f]+\/\d{4}\/\d{2}\/[0-9a-f]{12}-pier\.jpg" alt="Sunrise over the pier"/,
+    );
+    expect(photoHtml).toContain("Alt: Sunrise over the pier");
+    expect(photoHtml).toContain('<span class="tag tag-accent">Photo</span>');
+  });
+
+  it("ISC-26: shows a Site's Media Assets newest first as thumbnails", async () => {
+    const { app, token, siteA, siteB, page } = await seed();
+
+    async function upload(file: File, destination?: string): Promise<string> {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (destination) fd.append("mp-destination", destination);
+      const res = await app.fetch(
+        new Request("http://localhost:8787/media", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: fd,
+        }),
+        testEnv,
+      );
+      expect(res.status).toBe(201);
+      return res.headers.get("location") ?? "";
+    }
+
+    const firstUrl = await upload(sampleImageFile("image/png", "first.png", "first"));
+    const secondUrl = await upload(sampleImageFile("image/gif", "second.gif", "second"));
+    const otherSiteUrl = await upload(
+      sampleImageFile("image/webp", "other-site.webp", "other"),
+      siteB.siteUrl,
+    );
+
+    const res = await page(`/admin/sites/${siteA.id}/media`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(`<img src="${secondUrl}" alt="second.gif"`);
+    expect(html).toContain(`<img src="${firstUrl}" alt="first.png"`);
+    expect(html.indexOf(secondUrl)).toBeLessThan(html.indexOf(firstUrl));
+    expect(html).toContain("image/gif · 18 B");
+    expect(html).toContain("Page 1 of 1 · 2 images");
+    expect(html).not.toContain(otherSiteUrl);
+
+    const siteBHtml = await (await page(`/admin/sites/${siteB.id}/media`)).text();
+    expect(siteBHtml).toContain(`<img src="${otherSiteUrl}" alt="other-site.webp"`);
+    expect(siteBHtml).not.toContain(firstUrl);
+  });
+
+  it("ISC-26: requires an Admin Session, hides other accounts' content, and offers no write controls", async () => {
+    const { app, siteA, siteB, createPost, page, postIdFor } = await seed();
+    const sitePath = `/admin/sites/${siteA.id}`;
+    const ownUrl = await createPost({ name: ["Mine"], content: ["Body"] });
+
+    // Signed-out browsers are sent to sign in; signed-out JSON callers get 401.
+    for (const path of [`${sitePath}/posts`, `${sitePath}/posts/abc`, `${sitePath}/media`]) {
+      const anon = await app.fetch(new Request(`http://localhost:8787${path}`), testEnv);
+      expect(anon.status).toBe(302);
+      expect(anon.headers.get("location")).toContain("/login?return_to=");
+      const anonJson = await app.fetch(
+        new Request(`http://localhost:8787${path}`, { headers: { Accept: "application/json" } }),
+        testEnv,
+      );
+      expect(anonJson.status).toBe(401);
+    }
+
+    // Another account's Site and Post are never shown, even by direct id.
+    const now = new Date().toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare(
+        "INSERT INTO users (id, username, created_at, updated_at) VALUES ('other-user', 'other', ?, ?)",
+      ).bind(now, now),
+      testEnv.DB.prepare(
+        `INSERT INTO sites (id, user_id, slug, name, site_url, is_default, created_at, updated_at)
+         VALUES ('other-site', 'other-user', 'other', 'Other Site', 'https://other.example.com', 1, ?, ?)`,
+      ).bind(now, now),
+      testEnv.DB.prepare(
+        `INSERT INTO posts (id, site_id, type, slug, canonical_url, status, title, content, published_at, updated_at, created_at)
+         VALUES ('other-post', 'other-site', 'article', 'secret', 'https://other.example.com/articles/secret/', 'published', 'Secret Post', 'Private body', ?, ?, ?)`,
+      ).bind(now, now, now),
+    ]);
+
+    for (const path of [
+      "/admin/sites/other-site/posts",
+      "/admin/sites/other-site/media",
+      "/admin/sites/other-site/posts/other-post",
+      `${sitePath}/posts/other-post`,
+      `${sitePath}/posts/does-not-exist`,
+      // A Post is only shown under the Site it belongs to.
+      `/admin/sites/${siteB.id}/posts/${await postIdFor(ownUrl)}`,
+    ]) {
+      const res = await page(path);
+      expect(res.status).toBe(404);
+      const body = await res.text();
+      expect(body).not.toContain("Secret Post");
+      expect(body).not.toContain("Private body");
+    }
+    expect(await (await page(`${sitePath}/posts`)).text()).not.toContain("Secret Post");
+
+    // The only form on the viewer pages is Sign Out, and the routes accept no writes.
+    const ownId = await postIdFor(ownUrl);
+    for (const path of [`${sitePath}/posts`, `${sitePath}/posts/${ownId}`, `${sitePath}/media`]) {
+      const html = await (await page(path)).text();
+      expect(html.match(/<form\b[^>]*>/g)).toEqual(['<form method="post" action="/admin/logout">']);
+      expect(html).not.toContain("<dialog");
+
+      const write = await app.fetch(
+        new Request(`http://localhost:8787${path}`, { method: "POST" }),
+        testEnv,
+      );
+      expect(write.status).toBe(404);
+    }
+  });
+
+  it("ISC-26: links each Site to its own Posts and Media, with empty states", async () => {
+    const { siteA, siteB, page } = await seed();
+
+    const sitesHtml = await (await page("/admin/sites")).text();
+    for (const site of [siteA, siteB]) {
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/posts"`);
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/media"`);
+    }
+
+    const postsHtml = await (await page(`/admin/sites/${siteA.id}/posts`)).text();
+    expect(postsHtml).toContain("No Posts on this Site yet.");
+    expect(postsHtml).toContain(
+      `<a href="/admin/sites/${siteA.id}/media" class="filter-pill">Media</a>`,
+    );
+    expect(postsHtml).toContain('<a href="/admin/sites" aria-current="page">Sites</a>');
+
+    const mediaHtml = await (await page(`/admin/sites/${siteA.id}/media`)).text();
+    expect(mediaHtml).toContain("No Media Assets on this Site yet.");
+
+    // The old top-level viewer routes are gone.
+    for (const path of ["/admin/posts", "/admin/media"]) {
+      expect((await page(path)).status).toBe(404);
+    }
+  });
+});

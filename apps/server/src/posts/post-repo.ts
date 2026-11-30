@@ -14,10 +14,14 @@ export interface ListPostsOptions {
   offset: number;
   includeDrafts: boolean;
   statusOnly?: PostStatus;
+  /** Include soft-deleted posts (admin viewer only; never for Micropub queries). */
+  includeDeleted?: boolean;
 }
 
 export interface PostRepository {
   create(input: CreatePostInput): Promise<PostRecord>;
+  /** Look up a post by id, including soft-deleted posts; callers must check Site ownership. */
+  findById(id: string): Promise<PostRecord | null>;
   findBySlug(siteId: string, type: PostType, slug: string): Promise<PostRecord | null>;
   findByUrl(
     siteId: string,
@@ -149,6 +153,14 @@ export class D1PostRepository implements PostRepository {
     };
   }
 
+  async findById(id: string): Promise<PostRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${POST_COLS} FROM posts WHERE id = ?`)
+      .bind(id)
+      .first<PostRow>();
+    return row ? mapPostRow(row) : null;
+  }
+
   async findBySlug(siteId: string, type: PostType, slug: string): Promise<PostRecord | null> {
     const row = await this.db
       .prepare(`SELECT ${POST_COLS} FROM posts WHERE site_id = ? AND type = ? AND slug = ?`)
@@ -183,7 +195,10 @@ export class D1PostRepository implements PostRepository {
     siteId: string,
     options: ListPostsOptions,
   ): Promise<{ items: PostRecord[]; total: number }> {
-    const conditions = ["site_id = ?", "deleted_at IS NULL"];
+    const conditions = ["site_id = ?"];
+    if (!options.includeDeleted) {
+      conditions.push("deleted_at IS NULL");
+    }
     const bindings: unknown[] = [siteId];
 
     if (options.statusOnly) {
