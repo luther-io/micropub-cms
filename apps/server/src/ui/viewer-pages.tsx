@@ -36,10 +36,12 @@ function formatBytes(bytes: number): string {
 /** Title for a Post, falling back to the start of its content for untitled types. */
 function postHeading(post: PostRecord): string {
   if (post.title) return post.title;
-  const text = (post.summary ?? post.content)
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const source =
+    post.summary ??
+    (post.contentFormat === "html"
+      ? post.content.replace(/<[^>]*(?:>|$)/g, (tag) => (tag.endsWith(">") ? " " : tag))
+      : post.content);
+  const text = source.replace(/\s+/g, " ").trim();
   if (!text) return `Untitled ${POST_TYPE_LABELS[post.type].toLowerCase()}`;
   return text.length > 90 ? `${text.slice(0, 90)}…` : text;
 }
@@ -353,7 +355,13 @@ export function AdminPostDetailPage({ site, post, csrfToken }: AdminPostDetailPa
         {post.content === "" ? (
           <p class="empty-state">This Post has no content.</p>
         ) : (
-          <pre class="source-block" translate="no">
+          <pre
+            class="source-block"
+            translate="no"
+            tabindex={0}
+            role="region"
+            aria-labelledby="post-source-heading"
+          >
             <code>{post.content}</code>
           </pre>
         )}

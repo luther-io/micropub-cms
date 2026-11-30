@@ -50,7 +50,10 @@ const VIEWER_MEDIA_PER_PAGE = 48;
 
 function parsePageNumber(raw: string | undefined): number {
   const page = Number.parseInt(raw ?? "1", 10);
-  return Number.isFinite(page) && page > 0 ? page : 1;
+  const maxPage = Math.floor(
+    Number.MAX_SAFE_INTEGER / Math.max(VIEWER_POSTS_PER_PAGE, VIEWER_MEDIA_PER_PAGE),
+  );
+  return Number.isSafeInteger(page) && page > 0 && page <= maxPage ? page : 1;
 }
 
 async function viewerNotFound(c: Context<AppEnv>, what: string, backHref: string) {
@@ -506,6 +509,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       totalPages: Math.max(1, Math.ceil(total / VIEWER_POSTS_PER_PAGE)),
       total,
     };
+    if (page > paging.totalPages && !prefersJson(c)) {
+      return c.redirect(
+        `/admin/sites/${encodeURIComponent(site.id)}/posts?page=${paging.totalPages}`,
+        302,
+      );
+    }
 
     if (prefersJson(c)) {
       return c.json({ site, posts: items, paging });
