@@ -174,6 +174,14 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(second).toContain("Note number 01");
     expect(second).not.toContain("Note number 26");
     expect(second).toContain('rel="prev"');
+
+    // A page past the end, or an absurdly large one, lands on a real page instead of an empty list.
+    const past = await page(`/admin/sites/${siteA.id}/posts?page=5`);
+    expect(past.status).toBe(302);
+    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.id}/posts?page=2`);
+    const huge = await page(`/admin/sites/${siteA.id}/posts?page=1000000000000000000`);
+    expect(huge.status).toBe(200);
+    expect(await huge.text()).toContain("Page 1 of 2 · 26 posts");
   });
 
   it("ISC-26: shows one Post's properties, raw source, and photos, escaping stored content", async () => {
@@ -252,6 +260,10 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(html).toContain("image/gif · 18 B");
     expect(html).toContain("Page 1 of 1 · 2 images");
     expect(html).not.toContain(otherSiteUrl);
+
+    const past = await page(`/admin/sites/${siteA.id}/media?page=100`);
+    expect(past.status).toBe(302);
+    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.id}/media?page=1`);
 
     const siteBHtml = await (await page(`/admin/sites/${siteB.id}/media`)).text();
     expect(siteBHtml).toContain(`<img src="${otherSiteUrl}" alt="other-site.webp"`);

@@ -358,8 +358,9 @@ export function AdminPostDetailPage({ site, post, csrfToken }: AdminPostDetailPa
           <pre
             class="source-block"
             translate="no"
+            // The block scrolls, so it must be keyboard focusable to be scrollable without a mouse.
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabindex={0}
-            role="region"
             aria-labelledby="post-source-heading"
           >
             <code>{post.content}</code>

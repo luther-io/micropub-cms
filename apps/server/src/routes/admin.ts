@@ -567,6 +567,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       totalPages: Math.max(1, Math.ceil(total / VIEWER_MEDIA_PER_PAGE)),
       total,
     };
+    if (page > paging.totalPages && !prefersJson(c)) {
+      return c.redirect(
+        `/admin/sites/${encodeURIComponent(site.id)}/media?page=${paging.totalPages}`,
+        302,
+      );
+    }
 
     if (prefersJson(c)) {
       return c.json({ site, assets, paging });
