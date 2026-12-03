@@ -4,6 +4,7 @@ import { D1SessionRepository, type SessionRepository } from "./auth/session-repo
 import { D1TokenRepository, type AccessTokenRecord, type TokenRepository } from "./auth/token-repo";
 import { D1UserRepository, type UserRecord, type UserRepository } from "./auth/user-repo";
 import { parseConfig, type AppConfig, type Bindings } from "./env";
+import { HttpDeployHookNotifier, type DeployHookNotifier } from "./deploy/deploy-hook";
 import { D1MediaRepository, type MediaRepository } from "./media/media-repo";
 import { R2MediaStore, type MediaStore } from "./media/media-store";
 import { D1PostRepository, type PostRepository } from "./posts/post-repo";
@@ -31,6 +32,7 @@ export interface AppVariables extends SessionVariables, AuthTokenVariables {
   config: AppConfig;
   repos: AppRepositories;
   mediaStore: MediaStore;
+  deployHook: DeployHookNotifier;
 }
 
 export interface AppEnv {
@@ -78,5 +80,18 @@ export function getMediaStore<E extends { Bindings: Bindings }>(c: Context<E>): 
   if (existing) return existing;
   const created = new R2MediaStore(c.env.MEDIA);
   (c as unknown as Context<AppEnv>).set("mediaStore", created);
+  return created;
+}
+
+/** Return the request-scoped `DeployHookNotifier`, lazily creating the HTTP notifier if needed. */
+export function getDeployHookNotifier<E extends { Bindings: Bindings }>(
+  c: Context<E>,
+): DeployHookNotifier {
+  const existing = (c as unknown as Context<AppEnv>).get("deployHook") as
+    | DeployHookNotifier
+    | undefined;
+  if (existing) return existing;
+  const created = new HttpDeployHookNotifier();
+  (c as unknown as Context<AppEnv>).set("deployHook", created);
   return created;
 }

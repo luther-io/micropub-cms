@@ -1,7 +1,15 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireBearerToken } from "../auth/bearer";
 import { assertTokenScopes, hasRequiredScopes, resolveTargetSiteOrError } from "../auth/guards";
-import { getAppConfig, getAppRepos, getMediaStore, type AppEnv } from "../context";
+import {
+  getAppConfig,
+  getAppRepos,
+  getDeployHookNotifier,
+  getMediaStore,
+  type AppEnv,
+} from "../context";
+import type { DeployHookEvent } from "../deploy/deploy-hook";
+import type { SiteRecord } from "../sites/site-repo";
 import {
   buildMediaUrl,
   MediaError,
@@ -22,6 +30,35 @@ import { nextMonotonicTimestamp, POST_TYPE_DEFINITIONS, type PhotoItem } from ".
 
 function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Error && /unique constraint failed/i.test(error.message);
+}
+
+function scheduleDeployHook(
+  c: Context<AppEnv>,
+  site: SiteRecord,
+  event: DeployHookEvent,
+  postUrl: string,
+): void {
+  const deployWebhookUrl = site.deployWebhookUrl;
+  if (!deployWebhookUrl) return;
+
+  const notifier = getDeployHookNotifier(c);
+  const task = Promise.resolve()
+    .then(() =>
+      notifier.notify({
+        siteId: site.id,
+        siteUrl: site.siteUrl,
+        deployWebhookUrl,
+        event,
+        postUrl,
+      }),
+    )
+    .catch(() => {});
+
+  try {
+    c.executionCtx.waitUntil(task);
+  } catch {
+    void task;
+  }
 }
 
 export function createMicropubRoutes(): Hono<AppEnv> {
@@ -202,6 +239,15 @@ export function createMicropubRoutes(): Hono<AppEnv> {
             const patch = applyMicropubUpdate(post, payload.raw);
             const updated = await postRepo.update(post.id, resolved.site.id, patch, post.updatedAt);
             if (updated) {
+              if (post.status === "published" || updated.status === "published") {
+                const hookEvent: DeployHookEvent =
+                  post.status === "draft"
+                    ? "post.published"
+                    : updated.status === "draft"
+                      ? "post.unpublished"
+                      : "post.updated";
+                scheduleDeployHook(c, resolved.site, hookEvent, updated.canonicalUrl);
+              }
               return c.json({ url: updated.canonicalUrl }, 200);
             }
           } catch (error) {
@@ -226,7 +272,14 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         if (!post) {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
         }
-        await postRepo.softDelete(post.id, resolved.site.id, new Date().toISOString());
+        const deleted = await postRepo.softDelete(
+          post.id,
+          resolved.site.id,
+          new Date().toISOString(),
+        );
+        if (deleted && post.status === "published") {
+          scheduleDeployHook(c, resolved.site, "post.deleted", post.canonicalUrl);
+        }
         return c.json({ deleted: true }, 200);
       }
 
@@ -239,11 +292,14 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
         }
         if (post.deletedAt) {
-          await postRepo.undelete(
+          const restored = await postRepo.undelete(
             post.id,
             resolved.site.id,
             nextMonotonicTimestamp(post.updatedAt),
           );
+          if (restored && post.status === "published") {
+            scheduleDeployHook(c, resolved.site, "post.undeleted", post.canonicalUrl);
+          }
         }
         return c.json({ url: post.canonicalUrl }, 200);
       }
@@ -340,6 +396,9 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           tags: payload.data.tags,
           publishedAt: payload.data.publishedAt,
         });
+        if (payload.data.status === "published") {
+          scheduleDeployHook(c, resolved.site, "post.created", canonicalUrl);
+        }
         return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });
       } catch (error) {
         if (isUniqueConstraintError(error) && attempt < maxCreateAttempts - 1) {
