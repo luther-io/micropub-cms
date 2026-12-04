@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { HttpDeployHookNotifier, type DeployHookTrigger } from "../src/deploy/deploy-hook";
 import type { Bindings } from "../src/env";
@@ -137,6 +137,23 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
     await exec2.flush();
     expect(triggers).toHaveLength(2);
     expect(triggers[1]?.event).toBe("post.updated");
+
+    // 2b. Re-saving identical content or an empty replace on a published post does NOT fire webhook
+    for (const replace of [{ content: ["Updated published body"] }, {}]) {
+      const execNoop = createCapturingCtx();
+      const noopEdit = await app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "update", url: pubUrl, replace }),
+        }),
+        testEnv,
+        execNoop.ctx,
+      );
+      expect(noopEdit.status).toBe(200);
+      await execNoop.flush();
+      expect(triggers).toHaveLength(2);
+    }
 
     // 3. Published -> draft unpublishes and fires post.unpublished
     const exec3 = createCapturingCtx();
@@ -323,6 +340,105 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(triggers).toHaveLength(7);
     expect(triggers[6]?.event).toBe("post.created");
+  });
+
+  it("ISC-17: logs a rejected notifier and lets a site with a legacy webhook URL still be edited", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({
+      githubClient,
+      deployHook: {
+        async notify() {
+          throw new TypeError("notifier exploded");
+        },
+      },
+    });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const adminHeaders = {
+      Cookie: cookieHeader,
+      "X-CSRF-Token": csrfToken,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    };
+
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({
+          name: "Legacy Blog",
+          site_url: "https://blog.example.com",
+          deploy_webhook_url: "https://hooks.example.com/deploy/secret-a",
+        }),
+      }),
+      testEnv,
+    );
+    expect(siteRes.status).toBe(201);
+    const { site } = (await siteRes.json()) as { site: { id: string } };
+
+    const tokenRes = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({ name: "OutPost", scopes: "create" }),
+      }),
+      testEnv,
+    );
+    const { token } = (await tokenRes.json()) as { token: string };
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const exec = createCapturingCtx();
+      const createRes = await app.fetch(
+        new Request("http://localhost:8787/micropub", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ type: ["h-entry"], properties: { content: ["Hello"] } }),
+        }),
+        testEnv,
+        exec.ctx,
+      );
+      expect(createRes.status).toBe(201);
+      await exec.flush();
+      expect(warnSpy).toHaveBeenCalledWith("Deploy hook notifier rejected", {
+        siteId: site.id,
+        event: "post.created",
+        error: "TypeError",
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    // A row stored before the HTTPS-only rule keeps its URL when the edit form resubmits it unchanged.
+    const legacyUrl = "http://localhost:9000/hook";
+    await testEnv.DB.prepare("UPDATE sites SET deploy_webhook_url = ? WHERE id = ?")
+      .bind(legacyUrl, site.id)
+      .run();
+
+    const renameRes = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${site.id}`, {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({ name: "Renamed Blog", deploy_webhook_url: legacyUrl }),
+      }),
+      testEnv,
+    );
+    expect(renameRes.status).toBe(200);
+    const row = await testEnv.DB.prepare("SELECT name, deploy_webhook_url FROM sites WHERE id = ?")
+      .bind(site.id)
+      .first<{ name: string; deploy_webhook_url: string }>();
+    expect(row).toEqual({ name: "Renamed Blog", deploy_webhook_url: legacyUrl });
+
+    const changeRes = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${site.id}`, {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({ deploy_webhook_url: "http://localhost:9001/hook" }),
+      }),
+      testEnv,
+    );
+    expect(changeRes.status).toBe(400);
   });
 
   it("ISC-17: HttpDeployHookNotifier uses manual redirects, cancels response bodies, enforces timeout, and never leaks secret paths in logs", async () => {

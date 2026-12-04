@@ -217,10 +217,12 @@ export class D1SiteRepository implements SiteRepository {
       patch.mediaBaseUrl !== undefined
         ? normalizeOptionalHttpUrl(patch.mediaBaseUrl, true)
         : existing.mediaBaseUrl;
+    // An unchanged value is kept as stored, so a site saved before the HTTPS-only rule can still be edited.
     const deployWebhookUrl =
-      patch.deployWebhookUrl !== undefined
-        ? normalizeDeployWebhookUrl(patch.deployWebhookUrl)
-        : existing.deployWebhookUrl;
+      patch.deployWebhookUrl === undefined ||
+      (patch.deployWebhookUrl?.trim() || null) === existing.deployWebhookUrl
+        ? existing.deployWebhookUrl
+        : normalizeDeployWebhookUrl(patch.deployWebhookUrl);
 
     const now = new Date().toISOString();
     const statements: D1PreparedStatement[] = [];

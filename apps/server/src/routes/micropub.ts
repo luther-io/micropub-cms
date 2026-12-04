@@ -26,10 +26,31 @@ import {
   toMicroformatsEntry,
 } from "../posts/mf2";
 import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/slug";
-import { nextMonotonicTimestamp, POST_TYPE_DEFINITIONS, type PhotoItem } from "../posts/types";
+import {
+  nextMonotonicTimestamp,
+  POST_TYPE_DEFINITIONS,
+  type PhotoItem,
+  type PostRecord,
+} from "../posts/types";
 
 function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Error && /unique constraint failed/i.test(error.message);
+}
+
+/** Whether an update changed anything a site build would render, ignoring the updated timestamp. */
+function hasPublicChange(before: PostRecord, after: PostRecord): boolean {
+  return (
+    before.status !== after.status ||
+    before.title !== after.title ||
+    before.summary !== after.summary ||
+    before.content !== after.content ||
+    before.contentFormat !== after.contentFormat ||
+    before.bookmarkOf !== after.bookmarkOf ||
+    before.inReplyTo !== after.inReplyTo ||
+    before.publishedAt !== after.publishedAt ||
+    JSON.stringify(before.tags) !== JSON.stringify(after.tags) ||
+    JSON.stringify(before.photos) !== JSON.stringify(after.photos)
+  );
 }
 
 function scheduleDeployHook(
@@ -52,7 +73,13 @@ function scheduleDeployHook(
         postUrl,
       }),
     )
-    .catch(() => {});
+    .catch((error: unknown) => {
+      console.warn("Deploy hook notifier rejected", {
+        siteId: site.id,
+        event,
+        error: error instanceof Error ? error.name : "UnknownError",
+      });
+    });
 
   try {
     c.executionCtx.waitUntil(task);
@@ -239,7 +266,10 @@ export function createMicropubRoutes(): Hono<AppEnv> {
             const patch = applyMicropubUpdate(post, payload.raw);
             const updated = await postRepo.update(post.id, resolved.site.id, patch, post.updatedAt);
             if (updated) {
-              if (post.status === "published" || updated.status === "published") {
+              if (
+                (post.status === "published" || updated.status === "published") &&
+                hasPublicChange(post, updated)
+              ) {
                 const hookEvent: DeployHookEvent =
                   post.status === "draft"
                     ? "post.published"
