@@ -465,6 +465,16 @@ These pages are read-only; there are no create, edit, or delete controls.
 
 ---
 
+### Step J — Deploy Webhooks (Issue #12)
+
+1. In `/admin/sites`, set a site's **Deploy Webhook URL** to an `https://` endpoint (for local inspection, a temporary HTTPS request bin such as Webhook.site or a Cloudflare Pages Deploy Hook; plain `http://` and private/local IPs are rejected with `400`).
+2. Publish a post (`POST /micropub`), edit a published post, transition a post between `draft` and `published`, or delete/undelete a published post.
+   - **Expected:** The Worker sends an async `POST` (via `ctx.waitUntil`) with `{ event, site_url, post_url, timestamp }` to `deploy_webhook_url`.
+3. Create, edit, or delete a **draft** without publishing it.
+   - **Expected:** No deploy webhook request is sent.
+
+---
+
 ## 8. Running Automated Tests, Linting & Typechecking
 
 Run formatting/lint checks, TypeScript typechecking, and the automated Vitest suite (uses `@cloudflare/vitest-plugin` against isolated Workers/D1/R2 per test) from the repo root:
@@ -488,8 +498,9 @@ pnpm db:migrate:local
 
 ---
 
-## 10. Not Implemented Yet (Upcoming Issues)
+## 10. Next Up (Remaining v1 Milestones)
 
-The following features are upcoming:
+All core server endpoints and `/admin` workflows are complete locally. Remaining milestones are deployment & external interoperability verification:
 
-- **Issue #12:** Deploy webhook triggers on post mutations
+- **Issue #13:** Document Cloudflare deployment, deploy staging Worker/D1/R2, and run `micropub.rocks` conformance tests
+- **Issue #14:** End-to-end OutPost (macOS/iOS) walkthrough against staging with media uploads and deploy webhook triggers

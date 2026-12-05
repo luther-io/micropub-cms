@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { createGitHubOAuthClient, type GitHubOAuthClient } from "./auth/github";
 import { createIndieAuthRoutes } from "./auth/indieauth";
 import { createD1Repositories, type AppEnv, type AppRepositories } from "./context";
+import type { DeployHookNotifier } from "./deploy/deploy-hook";
 import { parseConfig, type Bindings } from "./env";
 import { createAdminRoutes } from "./routes/admin";
 import type { MediaStore } from "./media/media-store";
@@ -14,6 +15,7 @@ export interface AppDeps {
   githubClient?: GitHubOAuthClient;
   createRepos?: (db: D1Database) => Partial<AppRepositories>;
   createMediaStore?: (bucket: R2Bucket) => MediaStore;
+  deployHook?: DeployHookNotifier;
 }
 
 export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
@@ -24,6 +26,9 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
     c.set("repos", createD1Repositories(c.env.DB, deps.createRepos?.(c.env.DB)));
     if (deps.createMediaStore) {
       c.set("mediaStore", deps.createMediaStore(c.env.MEDIA));
+    }
+    if (deps.deployHook) {
+      c.set("deployHook", deps.deployHook);
     }
     if (c.req.path !== "/health") {
       c.set("config", parseConfig(c.env));

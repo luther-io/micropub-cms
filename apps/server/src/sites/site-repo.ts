@@ -1,5 +1,5 @@
 import { randomHex } from "../crypto";
-import { normalizeHttpUrl, normalizeOptionalHttpUrl } from "../http-url";
+import { normalizeDeployWebhookUrl, normalizeHttpUrl, normalizeOptionalHttpUrl } from "../http-url";
 import { slugifyText } from "../posts/slug";
 
 export interface SiteRecord {
@@ -143,7 +143,7 @@ export class D1SiteRepository implements SiteRepository {
     }
     const siteUrl = normalizeSiteUrl(input.siteUrl);
     const mediaBaseUrl = normalizeOptionalHttpUrl(input.mediaBaseUrl, true);
-    const deployWebhookUrl = normalizeOptionalHttpUrl(input.deployWebhookUrl, false);
+    const deployWebhookUrl = normalizeDeployWebhookUrl(input.deployWebhookUrl);
     const existing = await this.listByUser(userId);
     const shouldBeDefault = existing.length === 0 || Boolean(input.isDefault);
 
@@ -217,10 +217,12 @@ export class D1SiteRepository implements SiteRepository {
       patch.mediaBaseUrl !== undefined
         ? normalizeOptionalHttpUrl(patch.mediaBaseUrl, true)
         : existing.mediaBaseUrl;
+    // An unchanged value is kept as stored, so a site saved before the HTTPS-only rule can still be edited.
     const deployWebhookUrl =
-      patch.deployWebhookUrl !== undefined
-        ? normalizeOptionalHttpUrl(patch.deployWebhookUrl, false)
-        : existing.deployWebhookUrl;
+      patch.deployWebhookUrl === undefined ||
+      (patch.deployWebhookUrl?.trim() || null) === existing.deployWebhookUrl
+        ? existing.deployWebhookUrl
+        : normalizeDeployWebhookUrl(patch.deployWebhookUrl);
 
     const now = new Date().toISOString();
     const statements: D1PreparedStatement[] = [];

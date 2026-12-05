@@ -106,7 +106,7 @@ When it is done, three everyday workflows work seamlessly end-to-end:
 - ~~ISC-14~~ — dropped (2026-11-30)
 - ~~ISC-15~~ — dropped (2026-11-30)
 - ~~ISC-16~~ — dropped (2026-11-30)
-- ISC-17 — untested — 2026-11-29 @ 99d4e52 (pending `#12` per-site `Deploy Hook` triggering)
+- ISC-17 — pass — 2026-12-03 @ 0da3c65 (`apps/server/test/isc-17-deploy-hook.test.ts` — 3 passed: public mutation triggers, non-blocking `ctx.waitUntil`, manual redirects, secret-safe logging, and SSRF protection)
 - ISC-18 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-08-09-18-micropub-source.test.ts` — published-only pagination & draft gating passed)
 - ~~ISC-19~~ — dropped (2026-11-24)
 - ISC-20 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-20-config.test.ts` — 4 passed; `grep -rn "luther\.io" apps/` returned 0 matches)
