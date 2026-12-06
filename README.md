@@ -95,6 +95,7 @@ Deployment-level bindings and secrets live in Wrangler config and secrets (see [
 ## Project Docs
 
 - [Local Development & Manual Testing Guide](./DEVELOPMENT.md) — step-by-step instructions to run and test the server locally (`curl`, Bruno, Postman)
+- [Cloudflare Deployment & Conformance Guide](./DEPLOY.md) — deploying to Cloudflare Workers, D1, and R2 and running `micropub.rocks`
 - [API Test Collections](./collections/) — executable [Bruno](./collections/bruno) and [Postman](./collections/postman/micropub-cms.postman_collection.json) suites (plus live `GET /openapi.json`)
 - [Ideal State Artifact (ISA)](./docs/isa/micropub-server.md) — what v1 "done" looks like and how every requirement is verified
 - [Domain Glossary (`CONTEXT.md`)](./CONTEXT.md) — shared terminology across the project
