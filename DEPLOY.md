@@ -50,7 +50,7 @@ Save the **`database_id`** printed by `wrangler d1 create` (a UUID like `xxxxxxx
 
 ## Step 3 — Create `apps/server/wrangler.staging.jsonc` & Apply Remote Migrations
 
-Copy the checked-in template to create your local gitignored staging config (you can create a separate gitignored `apps/server/wrangler.production.jsonc` the same way for production deploys):
+Copy the checked-in template to create your local gitignored staging config (for production, follow [Step 11 — Deploying Production](#step-11--deploying-production), which uses separate resource names):
 
 ```bash
 cp apps/server/wrangler.staging.example.jsonc apps/server/wrangler.staging.jsonc
@@ -205,13 +205,74 @@ Verify the live endpoints:
 
 After pulling new changes from `main`:
 
-```bash
-pnpm db:migrate:remote -c wrangler.staging.jsonc
-pnpm run deploy -c wrangler.staging.jsonc
-```
+1. Apply migrations and confirm the prompt:
 
-To rotate `SESSION_SECRET` or `GITHUB_CLIENT_SECRET`:
+   ```bash
+   pnpm db:migrate:remote -c wrangler.staging.jsonc
+   ```
+
+2. Only after Wrangler reports the migrations applied (or that there are none to apply), deploy:
+
+   ```bash
+   pnpm run deploy -c wrangler.staging.jsonc
+   ```
+
+### Rotate `SESSION_SECRET`
+
+Rotating this signs out every admin session.
 
 ```bash
 pnpm --filter @micropub-cms/server exec wrangler secret put SESSION_SECRET -c wrangler.staging.jsonc
 ```
+
+### Rotate `GITHUB_CLIENT_SECRET`
+
+1. In the GitHub OAuth App, click **Generate a new client secret** and copy it.
+2. Upload it to the Worker:
+
+   ```bash
+   pnpm --filter @micropub-cms/server exec wrangler secret put GITHUB_CLIENT_SECRET -c wrangler.staging.jsonc
+   ```
+
+3. Sign out and back in to `/admin` to confirm a fresh login works.
+4. Delete the old client secret in GitHub.
+
+---
+
+## Step 11 — Deploying Production
+
+Production is a separate Worker with its own D1 database, R2 bucket, GitHub OAuth App, and secrets. Do not reuse any staging resource name.
+
+1. Create the production resources:
+
+   ```bash
+   pnpm --filter @micropub-cms/server exec wrangler d1 create micropub-cms-production
+   pnpm --filter @micropub-cms/server exec wrangler r2 bucket create micropub-cms-media-production
+   ```
+
+2. Copy the template:
+
+   ```bash
+   cp apps/server/wrangler.staging.example.jsonc apps/server/wrangler.production.jsonc
+   ```
+
+3. Edit `apps/server/wrangler.production.jsonc` and change **every** field below from its staging value:
+
+   | Field                           | Production value                                      |
+   | ------------------------------- | ----------------------------------------------------- |
+   | `name`                          | `micropub-cms-production`                             |
+   | `d1_databases[0].database_name` | `micropub-cms-production`                             |
+   | `d1_databases[0].database_id`   | UUID printed by the production `wrangler d1 create`   |
+   | `r2_buckets[0].bucket_name`     | `micropub-cms-media-production`                       |
+   | `vars.SERVER_BASE_URL`          | production origin (no trailing slash)                 |
+   | `vars.MEDIA_BASE_URL`           | production origin + `/media-files`, or your R2 domain |
+   | `vars.GITHUB_CLIENT_ID`         | Client ID of a separate production GitHub OAuth App   |
+   | `vars.ALLOWED_GITHUB_USERS`     | GitHub usernames allowed into production `/admin`     |
+
+4. Before the first real write, re-check that `name` in the file is `micropub-cms-production` (the dry run does not print it), then dry-run the deploy and confirm the printed D1 and R2 bindings are the production ones:
+
+   ```bash
+   pnpm run deploy -c wrangler.production.jsonc --dry-run
+   ```
+
+5. Repeat Steps 3–8 with `-c wrangler.production.jsonc` in place of `-c wrangler.staging.jsonc`: apply migrations, deploy, create the production GitHub OAuth App (callback on the production origin), upload both secrets (generate a new `SESSION_SECRET`; do not reuse staging's), redeploy, and create the production Site.
