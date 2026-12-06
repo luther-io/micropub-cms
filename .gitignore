@@ -11,6 +11,8 @@ coverage/
 # Cloudflare / Wrangler local state & secrets
 .wrangler/
 .dev.vars
+wrangler.staging.jsonc
+wrangler.production.jsonc
 
 # Environment files
 .env

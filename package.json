@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "pnpm --filter @micropub-cms/server dev",
     "db:migrate:local": "pnpm --filter @micropub-cms/server db:migrate:local",
+    "db:migrate:remote": "pnpm --filter @micropub-cms/server db:migrate:remote",
+    "deploy": "pnpm --filter @micropub-cms/server run deploy",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "oxlint",

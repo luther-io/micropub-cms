@@ -111,7 +111,7 @@ When it is done, three everyday workflows work seamlessly end-to-end:
 - ~~ISC-19~~ — dropped (2026-11-24)
 - ISC-20 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-20-config.test.ts` — 4 passed; `grep -rn "luther\.io" apps/` returned 0 matches)
 - ISC-21 — untested — 2026-11-29 @ 99d4e52 (pending `#13`–`#14` staging deploy and manual OutPost walkthrough)
-- ISC-22 — untested — 2026-11-29 @ 99d4e52 (pending `#13`–`#14` staging deploy and `micropub.rocks` conformance run)
+- ISC-22 — pass — 2026-12-06 @ a02248f (owner-verified `micropub.rocks` server conformance run against deployed Cloudflare Workers/D1/R2 staging instance; all applicable discovery/IndieAuth, create/update/delete/undelete, media, and query checks passed within v1 headless scope — posts verified via `/admin` inspector and `q=source`, with canonical frontend URLs 404ing by design until a Site Consumer renders them, and live POSSE syndication, audio/video uploads, and unsupported post types excluded per scope)
 - ISC-23 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-23-auth.test.ts` — 5 passed)
 - ISC-24 — pass — 2026-11-29 @ 99d4e52 (`apps/server/test/isc-24-sites.test.ts` — 5 passed)
 - ISC-25 — pass — 2026-11-30 @ 60344d5 (`apps/server/test/isc-04-07-micropub-create.test.ts` & `apps/server/test/isc-12-13-25-media.test.ts` — Posts, tags, and Media Assets isolated per Site)
