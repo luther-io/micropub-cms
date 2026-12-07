@@ -44,7 +44,10 @@ async function withMockServer(overrides, fn) {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
-          issuer: overrides.issuer ?? baseUrl,
+          issuer:
+            typeof overrides.issuer === "function"
+              ? overrides.issuer(baseUrl)
+              : (overrides.issuer ?? baseUrl),
           authorization_endpoint: `${baseUrl}/auth`,
           token_endpoint: `${baseUrl}/token`,
           code_challenge_methods_supported: ["S256"],
@@ -165,6 +168,40 @@ describe("ISC-28: Bruno smoke check CLI", () => {
     await withMockServer({ issuer: "https://wrong.example.com" }, async (baseUrl) => {
       const result = await runSmokeCheck(["--url", baseUrl]);
       assert.notEqual(result.status, 0);
+    });
+  });
+
+  it("accepts a metadata issuer that differs from baseUrl only by a trailing slash", async () => {
+    await withMockServer({ issuer: (baseUrl) => `${baseUrl}/` }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl]);
+      assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+    });
+  });
+
+  it("rejects fractional, empty, and non-numeric option values before running Bruno", async () => {
+    for (const args of [
+      ["--retries=1.5"],
+      ["--retries", "2x"],
+      ["--retry-delay-ms=0.5"],
+      ["--retry-delay-ms="],
+      ["--timeout-ms=0"],
+    ]) {
+      const result = await runSmokeCheck(["--url", "http://127.0.0.1:9", ...args]);
+      assert.equal(result.status, 1, `Expected exit 1 for ${args.join(" ")}`);
+      assert.match(result.stderr, /must be (a non-negative integer|greater than 0)/);
+      assert.doesNotMatch(result.stdout, /Requests/);
+    }
+  });
+
+  it("times out a hung endpoint and still runs the retry", async () => {
+    await withMockServer({ health() {} }, async (baseUrl) => {
+      const result = await runSmokeCheck(
+        ["--url", baseUrl, "--timeout-ms", "4000", "--retries", "1", "--retry-delay-ms", "0"],
+        30_000,
+      );
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /attempt 1\/2 timed out after 4000ms/);
+      assert.match(result.stderr, /attempt 2\/2 timed out after 4000ms/);
     });
   });
 

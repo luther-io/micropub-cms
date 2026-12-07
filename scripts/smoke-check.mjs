@@ -10,10 +10,18 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
 const brunoDir = path.join(repoRoot, "collections", "bruno");
 
+function parseNonNegativeInt(raw, flag) {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${flag} must be a non-negative integer (got ${raw})`);
+  }
+  return Number(raw);
+}
+
 function parseArgs(argv) {
   let url = process.env.SMOKE_BASE_URL || process.env.SERVER_BASE_URL || "http://localhost:8787";
   let retries = 0;
   let retryDelayMs = 3000;
+  let timeoutMs = 60000;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -29,19 +37,27 @@ function parseArgs(argv) {
       continue;
     }
     if (arg === "--retries" && i + 1 < argv.length) {
-      retries = Number.parseInt(argv[++i], 10);
+      retries = parseNonNegativeInt(argv[++i], "--retries");
       continue;
     }
     if (arg.startsWith("--retries=")) {
-      retries = Number.parseInt(arg.slice("--retries=".length), 10);
+      retries = parseNonNegativeInt(arg.slice("--retries=".length), "--retries");
       continue;
     }
     if (arg === "--retry-delay-ms" && i + 1 < argv.length) {
-      retryDelayMs = Number.parseInt(argv[++i], 10);
+      retryDelayMs = parseNonNegativeInt(argv[++i], "--retry-delay-ms");
       continue;
     }
     if (arg.startsWith("--retry-delay-ms=")) {
-      retryDelayMs = Number.parseInt(arg.slice("--retry-delay-ms=".length), 10);
+      retryDelayMs = parseNonNegativeInt(arg.slice("--retry-delay-ms=".length), "--retry-delay-ms");
+      continue;
+    }
+    if (arg === "--timeout-ms" && i + 1 < argv.length) {
+      timeoutMs = parseNonNegativeInt(argv[++i], "--timeout-ms");
+      continue;
+    }
+    if (arg.startsWith("--timeout-ms=")) {
+      timeoutMs = parseNonNegativeInt(arg.slice("--timeout-ms=".length), "--timeout-ms");
       continue;
     }
     throw new Error(`Unknown argument: ${arg}`);
@@ -56,17 +72,15 @@ function parseArgs(argv) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`Smoke check URL must use http:// or https://: ${url}`);
   }
-  if (!Number.isInteger(retries) || retries < 0) {
-    throw new Error(`--retries must be a non-negative integer (got ${retries})`);
-  }
-  if (!Number.isInteger(retryDelayMs) || retryDelayMs < 0) {
-    throw new Error(`--retry-delay-ms must be a non-negative integer (got ${retryDelayMs})`);
+  if (timeoutMs === 0) {
+    throw new Error("--timeout-ms must be greater than 0");
   }
 
   return {
     baseUrl: parsed.toString().replace(/\/+$/, ""),
     retries,
     retryDelayMs,
+    timeoutMs,
   };
 }
 
@@ -80,7 +94,7 @@ function resolveBrunoBin() {
 }
 
 async function main() {
-  const { baseUrl, retries, retryDelayMs } = parseArgs(process.argv.slice(2));
+  const { baseUrl, retries, retryDelayMs, timeoutMs } = parseArgs(process.argv.slice(2));
   const bruBin = resolveBrunoBin();
   const totalAttempts = retries + 1;
 
@@ -91,13 +105,22 @@ async function main() {
       {
         cwd: brunoDir,
         stdio: "inherit",
+        // Bruno requests have no timeout of their own; bound the attempt so a hung
+        // endpoint counts as a failure and the retry loop still runs.
+        timeout: timeoutMs,
+        killSignal: "SIGKILL",
       },
     );
 
-    if (result.error) {
+    const timedOut = result.error?.code === "ETIMEDOUT";
+    if (result.error && !timedOut) {
       throw result.error;
     }
-    if (result.status === 0) {
+    if (timedOut) {
+      console.error(
+        `Smoke check attempt ${attempt}/${totalAttempts} timed out after ${timeoutMs}ms.`,
+      );
+    } else if (result.status === 0) {
       return;
     }
 

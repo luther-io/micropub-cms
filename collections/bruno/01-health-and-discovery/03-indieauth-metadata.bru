@@ -26,6 +26,7 @@ tests {
 
   test("Metadata issuer matches baseUrl", function () {
     const expectedBase = String(bru.getEnvVar("baseUrl") || "").replace(/\/+$/, "");
-    expect(res.getBody().issuer).to.equal(expectedBase);
+    const issuer = String(res.getBody().issuer || "").replace(/\/+$/, "");
+    expect(issuer).to.equal(expectedBase);
   });
 }
