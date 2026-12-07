@@ -12,6 +12,7 @@ coverage/
 .wrangler/
 .dev.vars
 wrangler.deploy.jsonc
+pre-restore-backup*.sql
 wrangler.staging.jsonc
 wrangler.production.jsonc
 
