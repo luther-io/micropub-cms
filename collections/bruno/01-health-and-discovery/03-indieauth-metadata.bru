@@ -2,6 +2,9 @@ meta {
   name: IndieAuth Server Metadata
   type: http
   seq: 3
+  tags: [
+    smoke
+  ]
 }
 
 get {
@@ -19,5 +22,10 @@ assert {
 tests {
   test("Metadata advertises S256 PKCE support", function () {
     expect(res.getBody().code_challenge_methods_supported).to.include("S256");
+  });
+
+  test("Metadata issuer matches baseUrl", function () {
+    const expectedBase = String(bru.getEnvVar("baseUrl") || "").replace(/\/+$/, "");
+    expect(res.getBody().issuer).to.equal(expectedBase);
   });
 }
