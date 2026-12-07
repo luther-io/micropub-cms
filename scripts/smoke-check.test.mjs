@@ -182,6 +182,7 @@ describe("ISC-28: Bruno smoke check CLI", () => {
     for (const args of [
       ["--retries=1.5"],
       ["--retries", "2x"],
+      ["--retries", "9".repeat(400)],
       ["--retry-delay-ms=0.5"],
       ["--retry-delay-ms="],
       ["--timeout-ms=0"],

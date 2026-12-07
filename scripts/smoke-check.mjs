@@ -14,7 +14,11 @@ function parseNonNegativeInt(raw, flag) {
   if (!/^\d+$/.test(raw)) {
     throw new Error(`${flag} must be a non-negative integer (got ${raw})`);
   }
-  return Number(raw);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`${flag} must be a non-negative integer (got ${raw})`);
+  }
+  return value;
 }
 
 function parseArgs(argv) {

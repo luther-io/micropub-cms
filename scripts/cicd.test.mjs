@@ -122,16 +122,12 @@ describe("ISC-27: render-wrangler-config --out in another directory", () => {
       assert.equal(renderResult.status, 0, renderResult.stderr);
 
       const rendered = JSON.parse(fs.readFileSync(outPath, "utf8"));
-      const outDir = fs.realpathSync(tmpDir);
-      const realServerDir = fs.realpathSync(serverDir);
+      assert.equal(path.resolve(tmpDir, rendered.main), path.join(serverDir, "src", "index.ts"));
       assert.equal(
-        fs.realpathSync(path.resolve(outDir, rendered.main)),
-        path.join(realServerDir, "src", "index.ts"),
+        path.resolve(tmpDir, rendered.d1_databases[0].migrations_dir),
+        path.join(serverDir, "migrations"),
       );
-      assert.equal(
-        fs.realpathSync(path.resolve(outDir, rendered.d1_databases[0].migrations_dir)),
-        path.join(realServerDir, "migrations"),
-      );
+      assert.ok(fs.existsSync(path.resolve(tmpDir, rendered.main)));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

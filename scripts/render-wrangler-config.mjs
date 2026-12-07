@@ -68,11 +68,9 @@ try {
     ? parseJsonc(fs.readFileSync(baseConfigPath, "utf8"))
     : {};
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  // Compare and rebase physical paths so symlinked directories (such as /tmp on macOS) resolve correctly.
-  const outDir = fs.realpathSync(path.dirname(outPath));
-  const baseDir = fs.existsSync(path.dirname(baseConfigPath))
-    ? fs.realpathSync(path.dirname(baseConfigPath))
-    : path.dirname(baseConfigPath);
+  // Rebase against the logical directories: Wrangler resolves relative paths from where the config file appears.
+  const outDir = path.dirname(outPath);
+  const baseDir = path.dirname(baseConfigPath);
   const rendered = renderWranglerConfigJsonc(
     process.env,
     rebaseRelativePaths(baseConfig, baseDir, outDir),
