@@ -154,11 +154,37 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
       /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
     );
 
+    // Push-triggered staging deploys skip themselves once main has moved on.
+    assert.match(deployYml, /git ls-remote origin refs\/heads\/main/);
+    const stagingBlock = deployYml.match(
+      /\n  deploy-staging:\n([\s\S]*?)(?=\n  deploy-production:)/,
+    )[1];
+    for (const stepName of ["Apply remote D1 migrations (staging)", "Deploy Worker (staging)"]) {
+      assert.ok(
+        stagingBlock.includes(
+          `- name: ${stepName}\n        if: \${{ steps.stale.outputs.stale != 'true' }}`,
+        ),
+        `Step "${stepName}" must be skipped for stale push runs`,
+      );
+    }
+
     for (const job of ["deploy-staging", "deploy-production"]) {
       const match = deployYml.match(
         new RegExp(`(?:^|\\n)  ${job}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`),
       );
       assert.ok(match, `Missing job ${job} in deploy.yml`);
+      // Without a status-check function GitHub applies success() and skips the job
+      // whenever release-please is skipped (every workflow_dispatch run).
+      assert.match(
+        match[1],
+        /if: >-\n\s+\$\{\{\n\s+!cancelled\(\) &&/,
+        `Job ${job} must use a status-check function so manual deploys are not skipped`,
+      );
+      assert.match(
+        match[1],
+        /timeout-minutes:\s*\d+/,
+        `Job ${job} must bound its runtime so a hung deploy frees the concurrency group`,
+      );
       assert.match(
         match[1],
         /needs\.verify\.result == 'success'/,
