@@ -71,11 +71,32 @@ Record the D1 **`database_id`** UUID and Cloudflare **`account_id`** (from `wran
 ### Step 3 — Determine Live Worker URL Before Creating the GitHub OAuth App
 
 - **Using a custom domain** (typical for `production`): pick your Cloudflare-proxied hostname (e.g., `cms.example.com`), set `CUSTOM_DOMAIN=cms.example.com`, and use `https://cms.example.com` as `SERVER_BASE_URL`.
-- **Using `*.workers.dev`** (typical for `staging`): if the Worker URL is not yet known, render a temporary gitignored `apps/server/wrangler.deploy.jsonc` via `pnpm wrangler:render` (with a placeholder `GITHUB_CLIENT_ID`), run remote migrations and one initial deploy to obtain the exact `https://<worker_name>.<subdomain>.workers.dev` URL, then remove the temporary config file once GitHub Actions is wired.
+- **Using `*.workers.dev`** (typical for `staging`): if the Worker URL is not yet known, do one throwaway deploy to discover it:
+  1. Render a temporary gitignored `apps/server/wrangler.deploy.jsonc` with the real resource values and placeholder URLs (the renderer rejects empty values):
+     ```bash
+     WORKER_NAME=<worker_name> D1_DATABASE_NAME=<d1_name> D1_DATABASE_ID=<database_id> R2_BUCKET_NAME=<r2_name> \
+       SERVER_BASE_URL=https://placeholder.invalid MEDIA_BASE_URL=https://placeholder.invalid/media-files \
+       GITHUB_CLIENT_ID=placeholder ALLOWED_GITHUB_USERS=<github_username> \
+       pnpm wrangler:render
+     ```
+  2. Apply remote migrations and deploy once; Wrangler prints the exact `https://<worker_name>.<subdomain>.workers.dev` URL:
+     ```bash
+     pnpm --filter @micropub-cms/server exec wrangler d1 migrations apply DB --remote -c wrangler.deploy.jsonc
+     pnpm --filter @micropub-cms/server exec wrangler deploy -c wrangler.deploy.jsonc
+     ```
+  3. Use that URL as `SERVER_BASE_URL` from here on and delete the temporary config. The placeholder deploy cannot serve logins; the first GitHub Actions deploy in Step 9 replaces it with the real values.
 
 ### Step 4 — Generate & Upload `SESSION_SECRET` (Zero Echo)
 
-Generate a 64-character random hex secret and pipe it straight into Cloudflare without printing it to stdout or chat:
+First check whether the Worker already has one. Replacing it signs out every admin session and breaks in-flight OAuth logins, so skip this step when `SESSION_SECRET` is listed (rotation is a separate, deliberate operation):
+
+```bash
+pnpm --filter @micropub-cms/server exec wrangler secret list --name <worker_name>
+```
+
+An error saying the Worker does not exist yet also means the secret is missing.
+
+Only when it is missing, generate a 64-character random hex secret and pipe it straight into Cloudflare without printing it to stdout or chat:
 
 ```bash
 openssl rand -hex 32 | pnpm --filter @micropub-cms/server exec wrangler secret put SESSION_SECRET --name <worker_name>
@@ -117,9 +138,23 @@ Next, **prune any existing non-`main` deployment branch policies** so a reused E
    gh api "repos/{owner}/{repo}/environments/<env>/deployment-branch-policies" --jq '[.branch_policies[] | {name, type}]'
    ```
 
-### Step 6 — Human-Only Credential Handoffs (Out of Band)
+### Step 6 — Enforce `main` Branch Protection Ruleset (Before Storing Any Secrets)
 
-Now that `<env>` exists and its protection rules are verified, pause and print these exact instructions for the human to complete outside agent chat:
+The Environment only accepts deployments from `main`, so anyone who can push straight to `main` can still run a workflow that reads its secrets. Verify, or ask the user to enable, a branch ruleset on `main` that requires pull requests and a passing `CI` (`check`) status check and blocks direct pushes and force pushes. Do not continue until it is active:
+
+```bash
+gh api repos/{owner}/{repo}/rulesets
+```
+
+Release PRs opened with the default `GITHUB_TOKEN` do not trigger `CI`, so the required `check` would never start on them. Ask the human to create a fine-grained personal access token (or GitHub App token) limited to this repository with **Contents: Read and write** and **Pull requests: Read and write**, and store it out-of-band as a repository secret:
+
+```bash
+gh secret set RELEASE_PLEASE_TOKEN
+```
+
+### Step 7 — Human-Only Credential Handoffs (Out of Band)
+
+Now that `<env>` exists and both its protection rules and the `main` ruleset are verified, pause and print these exact instructions for the human to complete outside agent chat:
 
 1. **Create a dedicated GitHub OAuth App** for `<env>` (GitHub → Settings → Developer settings → OAuth Apps → New OAuth App):
    - **Homepage URL:** `<SERVER_BASE_URL>`
@@ -130,13 +165,14 @@ Now that `<env>` exists and its protection rules are verified, pause and print t
      ```
 2. **Create a narrowly scoped Cloudflare API Token** for `<env>` (Cloudflare Dashboard → My Profile → API Tokens → Create Custom Token):
    - **For `*.workers.dev` deployments:** restrict to account-scoped **Workers Scripts: Edit**, **D1: Edit**, and **Workers R2 Storage: Edit**.
+   - **These grants cover every Worker, D1 database, and R2 bucket in the account.** If `staging` and `production` share one Cloudflare account, the `staging` token can modify `production` resources. Put `production` in its own Cloudflare account when that isolation is required; otherwise tell the user they are accepting this risk before continuing.
    - **For custom domains or zone routes (`CUSTOM_DOMAIN` / `ROUTES_JSON`):** also add zone-scoped **Workers Routes: Edit** on the target zone (and zone-scoped **DNS: Edit** on that zone when using `custom_domain: true`). Retain the narrower 3-permission token whenever deploying only to `*.workers.dev`.
    - Store the token directly in the verified `<env>` GitHub Environment without pasting it into chat:
      ```bash
      gh secret set CLOUDFLARE_API_TOKEN --env <env>
      ```
 
-### Step 7 — Configure GitHub Environment Variables, Non-Credential Secrets, and Opt-In Flag
+### Step 8 — Configure GitHub Environment Variables, Non-Credential Secrets, and Opt-In Flag
 
 Set the discrete **Environment Variables** (`gh variable set <NAME> --env <env> --body "<VALUE>"`):
 
@@ -152,7 +188,7 @@ Set the discrete **Environment Variables** (`gh variable set <NAME> --env <env> 
 | `CUSTOM_DOMAIN`        | Optional | Single custom domain hostname (mutually exclusive with `ROUTES_JSON`)         |
 | `ROUTES_JSON`          | Optional | Custom Wrangler `routes` JSON array (mutually exclusive with `CUSTOM_DOMAIN`) |
 
-Set the remaining **Environment Secrets** (`CLOUDFLARE_API_TOKEN` was set out-of-band by the human in Step 6):
+Set the remaining **Environment Secrets** (`CLOUDFLARE_API_TOKEN` was set out-of-band by the human in Step 7):
 
 | Secret                  | Required | Scope                                                 |
 | ----------------------- | -------- | ----------------------------------------------------- |
@@ -164,14 +200,6 @@ Enable the deploy workflow at the **Repository** level (keeps public forks green
 
 ```bash
 gh variable set DEPLOY_ENABLED --body "true"
-```
-
-### Step 8 — Enforce `main` Branch Protection Ruleset
-
-Verify or ask the user to enable a branch ruleset on `main` requiring pull requests and passing `CI` (`check`) status checks while blocking direct pushes and force pushes:
-
-```bash
-gh api repos/{owner}/{repo}/rulesets
 ```
 
 ### Step 9 — Trigger Initial Deploy & Verify
@@ -194,7 +222,7 @@ Finally, open `<SERVER_BASE_URL>/admin` in a browser, sign in with your allowlis
 
 ## Emergency Rollback & Recovery
 
-- **Re-deploy a prior release tag via GitHub Actions:** Run **Actions → Deploy → Run workflow**, keep **Use workflow from** set to `main`, choose `staging` or `production`, and pass the previous release tag (for example `v0.1.0`) as `ref`. The workflow verifies the tag is an ancestor of `origin/main` before deploying, and because D1 migrations follow expand-and-contract, `wrangler d1 migrations apply` cleanly no-ops on already-applied migrations.
+- **Re-deploy a prior release tag via GitHub Actions:** Run **Actions → Deploy → Run workflow**, keep **Use workflow from** set to `main`, choose `staging` or `production`, and pass the previous release tag (for example `v0.1.0`) as `ref`. The workflow verifies the tag is an ancestor of `origin/main` before deploying, and `wrangler d1 migrations apply` no-ops on already-applied migrations. Redeploying old code does not undo schema changes: before rolling back, check the migrations added since that tag. If any of them dropped or renamed something the old release still uses (a contract migration), restore D1 with Time Travel first or roll forward with a fix instead.
 - **Sub-minute Worker code rollback via CLI:**
   ```bash
   pnpm --filter @micropub-cms/server exec wrangler rollback --name <worker_name>
