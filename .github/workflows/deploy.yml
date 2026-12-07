@@ -13,7 +13,7 @@ on:
           - staging
           - production
       ref:
-        description: Git ref, branch, commit SHA, or release tag (e.g. v0.1.0)
+        description: Git ref to deploy (main, release tag like v0.1.0, or 40-char commit SHA on main)
         required: false
         default: main
         type: string
@@ -43,10 +43,57 @@ jobs:
     needs: [release-please]
     if: ${{ !failure() && !cancelled() && vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
+    outputs:
+      resolved_sha: ${{ steps.resolve-ref.outputs.resolved_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || needs.release-please.outputs.tag_name || github.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve and validate deploy ref
+        id: resolve-ref
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref || 'main' }}
+          RELEASE_CREATED: ${{ needs.release-please.outputs.release_created }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch origin main --tags
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_REF" = "main" ]; then
+              TARGET_SHA="$(git rev-parse 'origin/main^{commit}')"
+            elif [[ "$INPUT_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+              TARGET_SHA="$(git rev-parse --verify "refs/tags/${INPUT_REF}^{commit}")"
+            elif [[ "$INPUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
+              TARGET_SHA="$(git rev-parse --verify "${INPUT_REF}^{commit}")"
+            else
+              echo "Invalid ref: manual deploys only allow main, a vX.Y.Z release tag, or a 40-char commit SHA on main." >&2
+              exit 1
+            fi
+
+            if ! git merge-base --is-ancestor "$TARGET_SHA" origin/main; then
+              echo "Refused to deploy commit outside origin/main history." >&2
+              exit 1
+            fi
+          elif [ "$RELEASE_CREATED" = "true" ] && [ -n "$TAG_NAME" ]; then
+            git fetch origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}"
+            TARGET_SHA="$(git rev-parse --verify "refs/tags/${TAG_NAME}^{commit}")"
+          else
+            TARGET_SHA="$(git rev-parse --verify "${DEFAULT_SHA}^{commit}")"
+          fi
+
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Failed to resolve a valid 40-character commit SHA." >&2
+            exit 1
+          fi
+
+          git checkout --detach "$TARGET_SHA"
+          echo "resolved_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -63,6 +110,9 @@ jobs:
     needs: [release-please, verify]
     if: >-
       ${{
+        needs.verify.result == 'success' &&
+        needs.release-please.result != 'failure' &&
+        needs.release-please.result != 'cancelled' &&
         vars.DEPLOY_ENABLED == 'true' && (
           (github.event_name == 'push' && needs.release-please.outputs.release_created != 'true') ||
           (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging')
@@ -78,7 +128,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || github.sha }}
+          ref: ${{ needs.verify.outputs.resolved_sha }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -97,7 +147,8 @@ jobs:
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
           SERVER_BASE_URL: ${{ vars.SERVER_BASE_URL }}
           MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL }}
-          GITHUB_CLIENT_ID: ${{ vars.GITHUB_CLIENT_ID }}
+          # GitHub forbids variable names starting with GITHUB_, so the variable is OAUTH_CLIENT_ID.
+          GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
           ALLOWED_GITHUB_USERS: ${{ vars.ALLOWED_GITHUB_USERS }}
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
           ROUTES_JSON: ${{ vars.ROUTES_JSON }}
@@ -124,6 +175,9 @@ jobs:
     needs: [release-please, verify]
     if: >-
       ${{
+        needs.verify.result == 'success' &&
+        needs.release-please.result != 'failure' &&
+        needs.release-please.result != 'cancelled' &&
         vars.DEPLOY_ENABLED == 'true' && (
           (github.event_name == 'push' && needs.release-please.outputs.release_created == 'true') ||
           (github.event_name == 'workflow_dispatch' && inputs.environment == 'production')
@@ -139,7 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || needs.release-please.outputs.tag_name || github.sha }}
+          ref: ${{ needs.verify.outputs.resolved_sha }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -158,7 +212,8 @@ jobs:
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
           SERVER_BASE_URL: ${{ vars.SERVER_BASE_URL }}
           MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL }}
-          GITHUB_CLIENT_ID: ${{ vars.GITHUB_CLIENT_ID }}
+          # GitHub forbids variable names starting with GITHUB_, so the variable is OAUTH_CLIENT_ID.
+          GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
           ALLOWED_GITHUB_USERS: ${{ vars.ALLOWED_GITHUB_USERS }}
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
           ROUTES_JSON: ${{ vars.ROUTES_JSON }}
