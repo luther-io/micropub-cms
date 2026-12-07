@@ -1,0 +1,47 @@
+export interface WranglerBaseConfig {
+  main?: string;
+  compatibility_date?: string;
+  compatibility_flags?: string[];
+  d1_databases?: Array<{
+    binding?: string;
+    database_name?: string;
+    database_id?: string;
+    migrations_dir?: string;
+  }>;
+}
+
+export interface RenderedWranglerConfig {
+  $schema: string;
+  name: string;
+  main: string;
+  compatibility_date: string;
+  compatibility_flags: string[];
+  routes?: Array<Record<string, unknown>>;
+  d1_databases: Array<{
+    binding: "DB";
+    database_name: string;
+    database_id: string;
+    migrations_dir: string;
+  }>;
+  r2_buckets: Array<{
+    binding: "MEDIA";
+    bucket_name: string;
+  }>;
+  vars: {
+    SERVER_BASE_URL: string;
+    MEDIA_BASE_URL: string;
+    GITHUB_CLIENT_ID: string;
+    ALLOWED_GITHUB_USERS: string;
+  };
+}
+
+export function stripJsoncCommentsAndTrailingCommas(text: string): string;
+export function parseJsonc(text: string): unknown;
+export function buildWranglerConfig(
+  env: Record<string, string | undefined>,
+  baseConfig?: WranglerBaseConfig,
+): RenderedWranglerConfig;
+export function renderWranglerConfigJsonc(
+  env: Record<string, string | undefined>,
+  baseConfig?: WranglerBaseConfig,
+): string;

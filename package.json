@@ -8,6 +8,7 @@
     "db:migrate:local": "pnpm --filter @micropub-cms/server db:migrate:local",
     "db:migrate:remote": "pnpm --filter @micropub-cms/server db:migrate:remote",
     "deploy": "pnpm --filter @micropub-cms/server run deploy",
+    "wrangler:render": "node scripts/render-wrangler-config.mjs",
     "smoke:check": "node scripts/smoke-check.mjs",
     "test": "pnpm -r test",
     "test:scripts": "node --test scripts/*.test.mjs",
