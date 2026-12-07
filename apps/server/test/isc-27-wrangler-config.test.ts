@@ -82,6 +82,19 @@ describe("ISC-27: discrete Wrangler deployment config renderer", () => {
     ).toThrow(/Set either CUSTOM_DOMAIN or ROUTES_JSON, not both/);
   });
 
+  it("rejects ROUTES_JSON route objects that Wrangler would refuse", () => {
+    for (const routesJson of [
+      "[{}]",
+      '[{"pattern":""}]',
+      '[{"pattern":"cms.example.com/*","zone_name":42}]',
+      '[{"pattern":"cms.example.com","custom_domain":"yes"}]',
+    ]) {
+      expect(() => buildWranglerConfig({ ...VALID_ENV, ROUTES_JSON: routesJson })).toThrow(
+        /ROUTES_JSON routes need a non-empty string pattern/,
+      );
+    }
+  });
+
   it("fails fast with clear messages when required fields are missing or malformed without echoing secret values", () => {
     const badSecretId = "not-a-uuid-super-secret-value";
     let caught: Error | null = null;

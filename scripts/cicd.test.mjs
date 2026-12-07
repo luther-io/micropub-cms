@@ -95,6 +95,49 @@ describe("ISC-27: render-wrangler-config CLI + wrangler deploy --dry-run", () =>
   });
 });
 
+describe("ISC-27: render-wrangler-config --out in another directory", () => {
+  it("rebases main and migrations_dir so they still resolve to apps/server", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mpub-wrangler-out-"));
+    const outPath = path.join(tmpDir, "wrangler.deploy.jsonc");
+    try {
+      const renderResult = spawnSync(
+        process.execPath,
+        [path.join(repoRoot, "scripts", "render-wrangler-config.mjs"), "--out", outPath],
+        {
+          cwd: repoRoot,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            WORKER_NAME: "micropub-cms-ci-test",
+            D1_DATABASE_NAME: "micropub-cms-ci-test",
+            D1_DATABASE_ID: "11111111-2222-4333-8444-555555555555",
+            R2_BUCKET_NAME: "micropub-cms-media-ci-test",
+            SERVER_BASE_URL: "https://cms-ci.example.com",
+            MEDIA_BASE_URL: "https://cms-ci.example.com/media-files",
+            GITHUB_CLIENT_ID: "Iv23liExampleClientId",
+            ALLOWED_GITHUB_USERS: "octocat",
+          },
+        },
+      );
+      assert.equal(renderResult.status, 0, renderResult.stderr);
+
+      const rendered = JSON.parse(fs.readFileSync(outPath, "utf8"));
+      const outDir = fs.realpathSync(tmpDir);
+      const realServerDir = fs.realpathSync(serverDir);
+      assert.equal(
+        fs.realpathSync(path.resolve(outDir, rendered.main)),
+        path.join(realServerDir, "src", "index.ts"),
+      );
+      assert.equal(
+        fs.realpathSync(path.resolve(outDir, rendered.d1_databases[0].migrations_dir)),
+        path.join(realServerDir, "migrations"),
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security boundaries", () => {
   it("pins every GitHub Action in .github/workflows to a 40-char commit SHA", () => {
     const workflowFiles = fs
@@ -153,6 +196,12 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
       deployYml,
       /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
     );
+
+    // Release PRs can trigger CI when RELEASE_PLEASE_TOKEN is set; forks fall back to the default token.
+    assert.match(deployYml, /token: \$\{\{ secrets\.RELEASE_PLEASE_TOKEN \|\| github\.token \}\}/);
+
+    // Manual deploys refuse commits that predate the deploy automation.
+    assert.match(deployYml, /git cat-file -e "\$\{TARGET_SHA\}:\$\{required\}"/);
 
     // Push-triggered staging deploys skip themselves once main has moved on.
     assert.match(deployYml, /git ls-remote origin refs\/heads\/main/);

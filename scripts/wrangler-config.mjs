@@ -124,6 +124,18 @@ function normalizeHttpUrl(raw, key, errors) {
   return parsed.toString().replace(/\/+$/, "");
 }
 
+function isValidRoute(route) {
+  const optionalString = (value) =>
+    value === undefined || (typeof value === "string" && value.trim() !== "");
+  return (
+    typeof route.pattern === "string" &&
+    route.pattern.trim() !== "" &&
+    optionalString(route.zone_name) &&
+    optionalString(route.zone_id) &&
+    (route.custom_domain === undefined || typeof route.custom_domain === "boolean")
+  );
+}
+
 export function buildWranglerConfig(env, baseConfig = {}) {
   const errors = [];
 
@@ -199,6 +211,10 @@ export function buildWranglerConfig(env, baseConfig = {}) {
         parsed.some((item) => !item || typeof item !== "object" || Array.isArray(item))
       ) {
         errors.push("ROUTES_JSON must be a non-empty JSON array of route objects");
+      } else if (!parsed.every(isValidRoute)) {
+        errors.push(
+          "ROUTES_JSON routes need a non-empty string pattern, optional string zone_name / zone_id, and optional boolean custom_domain",
+        );
       } else {
         routes = parsed;
       }

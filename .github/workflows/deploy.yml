@@ -37,6 +37,9 @@ jobs:
         id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
+          # PRs opened with the default token do not trigger CI, so a required `check`
+          # never starts on Release PRs. RELEASE_PLEASE_TOKEN (PAT or App token) fixes that.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
@@ -93,6 +96,14 @@ jobs:
             echo "Failed to resolve a valid 40-character commit SHA." >&2
             exit 1
           fi
+
+          # Commits from before the deploy automation cannot render a config or run smoke checks.
+          for required in scripts/render-wrangler-config.mjs scripts/smoke-check.mjs; do
+            if ! git cat-file -e "${TARGET_SHA}:${required}" 2>/dev/null; then
+              echo "Refused to deploy ${TARGET_SHA}: it predates the deploy automation (missing ${required})." >&2
+              exit 1
+            fi
+          done
 
           git checkout --detach "$TARGET_SHA"
           echo "resolved_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
