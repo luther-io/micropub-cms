@@ -142,6 +142,50 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
       );
     }
 
+    // GitHub rejects configuration variables and secrets named GITHUB_*.
+    assert.doesNotMatch(deployYml, /(?:vars|secrets)\.GITHUB_/);
+    assert.match(deployYml, /GITHUB_CLIENT_ID: \$\{\{ vars\.OAUTH_CLIENT_ID \}\}/);
+
+    // Deploy jobs require verify to succeed, tolerate skipped release-please on workflow_dispatch,
+    // and check out only the verified immutable commit SHA from verify (never raw inputs.ref).
+    assert.match(deployYml, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/main/);
+    assert.match(
+      deployYml,
+      /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
+    );
+
+    for (const job of ["deploy-staging", "deploy-production"]) {
+      const match = deployYml.match(
+        new RegExp(`(?:^|\\n)  ${job}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`),
+      );
+      assert.ok(match, `Missing job ${job} in deploy.yml`);
+      assert.match(
+        match[1],
+        /needs\.verify\.result == 'success'/,
+        `Job ${job} must require verify to succeed`,
+      );
+      assert.match(
+        match[1],
+        /needs\.release-please\.result != 'failure'/,
+        `Job ${job} must abort if release-please fails`,
+      );
+      assert.match(
+        match[1],
+        /needs\.release-please\.result != 'cancelled'/,
+        `Job ${job} must abort if release-please is cancelled`,
+      );
+      assert.match(
+        match[1],
+        /ref:\s*\$\{\{\s*needs\.verify\.outputs\.resolved_sha\s*\}\}/,
+        `Job ${job} must check out only the validated resolved_sha`,
+      );
+      assert.doesNotMatch(
+        match[1],
+        /inputs\.ref/,
+        `Job ${job} must not directly reference unvalidated inputs.ref`,
+      );
+    }
+
     // Separate staging and production environments with non-cancelling concurrency.
     assert.match(
       deployYml,
@@ -169,6 +213,7 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
       path.join(repoRoot, "release-please-config.json"),
       path.join(repoRoot, ".release-please-manifest.json"),
       path.join(repoRoot, "docs", "isa", "cicd-deployments.md"),
+      path.join(repoRoot, ".agents", "skills", "bootstrap-environment", "SKILL.md"),
     ];
 
     for (const file of filesToCheck) {
@@ -181,5 +226,79 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
         );
       }
     }
+  });
+});
+
+describe("ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () => {
+  it("ships bootstrap-environment SKILL.md with env contract, secret guardrails, and rollback docs", () => {
+    const skillPath = path.join(repoRoot, ".agents", "skills", "bootstrap-environment", "SKILL.md");
+    assert.ok(fs.existsSync(skillPath), "bootstrap-environment SKILL.md must exist");
+    const skill = fs.readFileSync(skillPath, "utf8");
+
+    for (const requiredToken of [
+      "name: bootstrap-environment",
+      "WORKER_NAME",
+      "D1_DATABASE_NAME",
+      "D1_DATABASE_ID",
+      "R2_BUCKET_NAME",
+      "SERVER_BASE_URL",
+      "MEDIA_BASE_URL",
+      "GITHUB_CLIENT_ID",
+      "ALLOWED_GITHUB_USERS",
+      "DEPLOY_ENABLED",
+      "CLOUDFLARE_API_TOKEN",
+      "SESSION_SECRET",
+      "GITHUB_CLIENT_SECRET",
+      "pnpm smoke:check",
+      "wrangler rollback",
+      "Time Travel",
+    ]) {
+      assert.ok(skill.includes(requiredToken), `SKILL.md missing required token: ${requiredToken}`);
+    }
+
+    assert.match(skill, /never ask the user to paste secret/i);
+    assert.match(skill, /Cloudflare-only/i);
+
+    // Environments are created and restricted to main (pruning non-main policies) before storing
+    // credentials; production configures its reviewer via valid JSON --input - (not broken reviewers[][]).
+    assert.match(skill, /`OAUTH_CLIENT_ID`/);
+    assert.match(skill, /deployment_branch_policy\[custom_branch_policies\]=true/);
+    assert.match(skill, /deployment-branch-policies/);
+    assert.match(
+      skill,
+      /--method DELETE "repos\/\{owner\}\/\{repo\}\/environments\/<env>\/deployment-branch-policies\//,
+    );
+    assert.match(skill, /--input -/);
+    assert.doesNotMatch(skill, /reviewers\[\]\[/);
+    assert.match(skill, /Workers Routes: Edit/);
+    assert.match(skill, /DNS: Edit/);
+
+    const envLockIdx = skill.indexOf("deployment_branch_policy[custom_branch_policies]=true");
+    const pruneIdx = skill.indexOf("--method DELETE");
+    const secretSetIdx = skill.indexOf("gh secret set CLOUDFLARE_API_TOKEN --env <env>");
+    assert.ok(envLockIdx !== -1 && pruneIdx !== -1 && secretSetIdx !== -1);
+    assert.ok(
+      envLockIdx < secretSetIdx && pruneIdx < secretSetIdx,
+      "Environment creation and branch-policy pruning must precede storing CLOUDFLARE_API_TOKEN",
+    );
+  });
+
+  it("removes temporary DEPLOY.md and wrangler.staging.example.jsonc and links the skill from README.md", () => {
+    assert.equal(
+      fs.existsSync(path.join(repoRoot, "DEPLOY.md")),
+      false,
+      "Temporary DEPLOY.md should be deleted",
+    );
+    assert.equal(
+      fs.existsSync(path.join(repoRoot, "apps", "server", "wrangler.staging.example.jsonc")),
+      false,
+      "Temporary wrangler.staging.example.jsonc should be deleted",
+    );
+
+    const readme = readUtf8("README.md");
+    assert.doesNotMatch(readme, /DEPLOY\.md/);
+    assert.match(readme, /\.agents\/skills\/bootstrap-environment\/SKILL\.md/);
+    assert.match(readme, /wrangler rollback/);
+    assert.match(readme, /Time Travel/);
   });
 });
