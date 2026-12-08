@@ -228,29 +228,9 @@ Finally, open `<SERVER_BASE_URL>/admin` in a browser, sign in with your allowlis
 
 ---
 
-## Emergency Rollback & Recovery
+## Rollback (Manual, Out of Scope)
 
-Before any rollback or restore, pause automated deploys so a queued or running job cannot migrate D1 or overwrite the Worker mid-recovery, and confirm nothing is still running:
+This skill does not run rollbacks. A scripted rollback feature is deferred until the deploy pipeline has been verified live (`ISC-29`–`ISC-31`). Until then, follow Cloudflare's docs by hand:
 
-```bash
-gh workflow disable deploy.yml
-gh run list --workflow deploy.yml --status in_progress
-gh run list --workflow deploy.yml --status queued
-```
-
-Cancel any listed run (`gh run cancel <run_id>`), and re-enable with `gh workflow enable deploy.yml` once recovery is verified.
-
-- **Re-deploy a prior release tag via GitHub Actions:** Re-enable the workflow for this one run, then run **Actions → Deploy → Run workflow**, keep **Use workflow from** set to `main`, choose `staging` or `production`, and pass the previous release tag (for example `v0.1.0`) as `ref`. The workflow verifies the tag is an ancestor of `origin/main` and refuses tags that predate the deploy automation (use the CLI rollback below for those). `wrangler d1 migrations apply` no-ops on already-applied migrations, but redeploying old code does not undo schema changes: check the migrations added since that tag first. If any dropped or renamed something the old release still uses (a contract migration), follow the D1 restore below or roll forward with a fix instead.
-- **Sub-minute Worker code rollback via CLI:**
-  ```bash
-  pnpm --filter @micropub-cms/server exec wrangler rollback --name <worker_name>
-  ```
-- **D1 point-in-time recovery (Cloudflare D1 Time Travel):** Worker rollbacks revert code only, not database rows or schema. **A restore discards every write made after the chosen bookmark**, including valid posts and media metadata. Export the current database first so those writes can be replayed:
-  ```bash
-  pnpm --filter @micropub-cms/server exec wrangler d1 export <d1_name> --remote --output pre-restore-backup.sql
-  pnpm --filter @micropub-cms/server exec wrangler d1 time-travel info <d1_name>
-  ```
-  If the restored schema will not match the Worker that is currently live, stop writes before restoring: roll the Worker back to a release that matches the restored schema (`wrangler rollback`) first. Then restore, verify with `pnpm smoke:check -- --url <SERVER_BASE_URL>`, and only then re-enable deploys:
-  ```bash
-  pnpm --filter @micropub-cms/server exec wrangler d1 time-travel restore <d1_name> --bookmark=<bookmark-id>
-  ```
+- **Worker code:** [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`)
+- **D1 data:** [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)

@@ -301,7 +301,7 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
 });
 
 describe("ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () => {
-  it("ships bootstrap-environment SKILL.md with env contract, secret guardrails, and rollback docs", () => {
+  it("ships bootstrap-environment SKILL.md with env contract, secret guardrails, and Cloudflare rollback doc links", () => {
     const skillPath = path.join(repoRoot, ".agents", "skills", "bootstrap-environment", "SKILL.md");
     assert.ok(fs.existsSync(skillPath), "bootstrap-environment SKILL.md must exist");
     const skill = fs.readFileSync(skillPath, "utf8");
@@ -326,6 +326,17 @@ describe("ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () => {
     ]) {
       assert.ok(skill.includes(requiredToken), `SKILL.md missing required token: ${requiredToken}`);
     }
+
+    assert.match(
+      skill,
+      /developers\.cloudflare\.com\/workers\/versions-and-deployments\/rollbacks\//,
+    );
+    assert.match(skill, /developers\.cloudflare\.com\/d1\/reference\/time-travel\//);
+    assert.doesNotMatch(
+      skill,
+      /time-travel restore/,
+      "Rollback runbook is deferred; link Cloudflare docs instead",
+    );
 
     assert.match(skill, /never ask the user to paste secret/i);
     assert.match(skill, /Cloudflare-only/i);
@@ -371,5 +382,10 @@ describe("ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () => {
     assert.match(readme, /\.agents\/skills\/bootstrap-environment\/SKILL\.md/);
     assert.match(readme, /wrangler rollback/);
     assert.match(readme, /Time Travel/);
+    assert.match(
+      readme,
+      /developers\.cloudflare\.com\/workers\/versions-and-deployments\/rollbacks\//,
+    );
+    assert.match(readme, /developers\.cloudflare\.com\/d1\/reference\/time-travel\//);
   });
 });

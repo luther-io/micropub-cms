@@ -99,7 +99,7 @@ Deployments to Cloudflare Workers, D1, and R2 run through GitHub Actions ([`.git
 - **Staging:** Every merge into `main` runs `pnpm check`, applies pending remote D1 migrations, deploys Staging, runs the unauthenticated Bruno smoke checks (`pnpm smoke:check`), and updates an open `release-please` Release PR.
 - **Production:** Merging the `release-please` Release PR cuts a semver tag (`vX.Y.Z`) and GitHub Release, applies pending Production D1 migrations, deploys Production atomically, and runs `pnpm smoke:check`.
 - **Bootstrapping a new environment:** Use the checked-in Agent Skill [`.agents/skills/bootstrap-environment/SKILL.md`](./.agents/skills/bootstrap-environment/SKILL.md) (works with coding agents using Cloudflare skills/MCP or `wrangler` + `gh` CLI) to configure `local`, `staging`, or `production` without committing personal IDs or secrets. Public forks stay green automatically until `DEPLOY_ENABLED=true` is set.
-- **Emergency rollback:** Re-deploy any prior tag via `workflow_dispatch` on `deploy.yml`, roll back Worker code immediately with `pnpm --filter @micropub-cms/server exec wrangler rollback --name <worker-name>`, and recover D1 data with Cloudflare **D1 Time Travel** (`wrangler d1 time-travel info` / `restore`).
+- **Rollback:** Manual for now, using Cloudflare's docs for Worker [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). A scripted rollback feature will follow once the deploy pipeline is verified live.
 
 ---
 
