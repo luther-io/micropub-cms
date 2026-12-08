@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import http from "node:http";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(scriptDir, "..");
+const smokeScript = path.join(repoRoot, "scripts", "smoke-check.mjs");
+
+async function withMockServer(overrides, fn) {
+  let baseUrl = "";
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url ?? "/", baseUrl);
+    const pathname = reqUrl.pathname;
+
+    if (pathname === "/health") {
+      if (overrides.health) {
+        overrides.health(res);
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+      return;
+    }
+
+    if (pathname === "/") {
+      const links = overrides.rootLinks ?? [
+        `<${baseUrl}/.well-known/oauth-authorization-server>; rel="indieauth-metadata"`,
+        `<${baseUrl}/auth>; rel="authorization_endpoint"`,
+        `<${baseUrl}/token>; rel="token_endpoint"`,
+        `<${baseUrl}/micropub>; rel="micropub"`,
+      ];
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        Link: links.join(", "),
+      });
+      res.end("<!doctype html><html><body>ok</body></html>");
+      return;
+    }
+
+    if (pathname === "/.well-known/oauth-authorization-server") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          issuer:
+            typeof overrides.issuer === "function"
+              ? overrides.issuer(baseUrl)
+              : (overrides.issuer ?? baseUrl),
+          authorization_endpoint: `${baseUrl}/auth`,
+          token_endpoint: `${baseUrl}/token`,
+          code_challenge_methods_supported: ["S256"],
+        }),
+      );
+      return;
+    }
+
+    if (pathname === "/openapi.json") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ openapi: "3.0.3", paths: { "/micropub": {} } }));
+      return;
+    }
+
+    if (pathname === "/micropub") {
+      if (overrides.micropub) {
+        overrides.micropub(res);
+        return;
+      }
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "not_found" }));
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    await fn(baseUrl);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+function runSmokeCheck(args, timeoutMs = 20_000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [smokeScript, ...args], {
+      cwd: repoRoot,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(
+        new Error(
+          `smoke-check timed out after ${timeoutMs}ms\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+        ),
+      );
+    }, timeoutMs);
+
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ status: code, stdout, stderr });
+    });
+  });
+}
+
+describe("ISC-28: Bruno smoke check CLI", () => {
+  it("passes all 5 tagged smoke requests against a healthy server", async () => {
+    await withMockServer({}, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", `${baseUrl}/`]);
+      assert.equal(
+        result.status,
+        0,
+        `Expected exit 0, got ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+      );
+      for (const expectedRequest of [
+        "01-health-and-discovery/01-health-check",
+        "01-health-and-discovery/02-root-indieauth-links",
+        "01-health-and-discovery/03-indieauth-metadata",
+        "01-health-and-discovery/04-openapi-spec",
+        "02-auth-checks/01-unauthenticated-401",
+      ]) {
+        assert.match(result.stdout, new RegExp(expectedRequest));
+      }
+      assert.doesNotMatch(result.stdout, /FAIL/);
+    });
+  });
+
+  it("fails non-zero when a required IndieAuth Link header is missing", async () => {
+    await withMockServer(
+      {
+        rootLinks: [
+          `<http://127.0.0.1/.well-known/oauth-authorization-server>; rel="indieauth-metadata"`,
+          `<http://127.0.0.1/auth>; rel="authorization_endpoint"`,
+          `<http://127.0.0.1/micropub>; rel="micropub"`,
+        ],
+      },
+      async (baseUrl) => {
+        const result = await runSmokeCheck(["--url", baseUrl]);
+        assert.notEqual(result.status, 0);
+      },
+    );
+  });
+
+  it("fails non-zero when metadata issuer does not match baseUrl", async () => {
+    await withMockServer({ issuer: "https://wrong.example.com" }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl]);
+      assert.notEqual(result.status, 0);
+    });
+  });
+
+  it("accepts a metadata issuer that differs from baseUrl only by a trailing slash", async () => {
+    await withMockServer({ issuer: (baseUrl) => `${baseUrl}/` }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl]);
+      assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+    });
+  });
+
+  it("rejects fractional, empty, and non-numeric option values before running Bruno", async () => {
+    for (const args of [
+      ["--retries=1.5"],
+      ["--retries", "2x"],
+      ["--retries", "9".repeat(400)],
+      ["--retry-delay-ms=0.5"],
+      ["--retry-delay-ms="],
+      ["--timeout-ms=0"],
+    ]) {
+      const result = await runSmokeCheck(["--url", "http://127.0.0.1:9", ...args]);
+      assert.equal(result.status, 1, `Expected exit 1 for ${args.join(" ")}`);
+      assert.match(result.stderr, /must be (a non-negative integer|greater than 0)/);
+      assert.doesNotMatch(result.stdout, /Requests/);
+    }
+  });
+
+  it("times out a hung endpoint and still runs the retry", async () => {
+    await withMockServer({ health() {} }, async (baseUrl) => {
+      const result = await runSmokeCheck(
+        ["--url", baseUrl, "--timeout-ms", "4000", "--retries", "1", "--retry-delay-ms", "0"],
+        30_000,
+      );
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /attempt 1\/2 timed out after 4000ms/);
+      assert.match(result.stderr, /attempt 2\/2 timed out after 4000ms/);
+    });
+  });
+
+  it("fails non-zero when unauthenticated /micropub does not return 401", async () => {
+    await withMockServer(
+      {
+        micropub(res) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true }));
+        },
+      },
+      async (baseUrl) => {
+        const result = await runSmokeCheck(["--url", baseUrl]);
+        assert.notEqual(result.status, 0);
+      },
+    );
+  });
+});

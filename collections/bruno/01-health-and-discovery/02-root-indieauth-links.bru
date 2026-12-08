@@ -2,6 +2,9 @@ meta {
   name: Root IndieAuth Link Headers
   type: http
   seq: 2
+  tags: [
+    smoke
+  ]
 }
 
 get {
@@ -18,6 +21,8 @@ tests {
   test("Root advertises IndieAuth and Micropub Link headers", function () {
     const link = res.getHeader("link") || "";
     expect(link).to.include('rel="indieauth-metadata"');
+    expect(link).to.include('rel="authorization_endpoint"');
+    expect(link).to.include('rel="token_endpoint"');
     expect(link).to.include('rel="micropub"');
   });
 }

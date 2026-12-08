@@ -8,14 +8,18 @@
     "db:migrate:local": "pnpm --filter @micropub-cms/server db:migrate:local",
     "db:migrate:remote": "pnpm --filter @micropub-cms/server db:migrate:remote",
     "deploy": "pnpm --filter @micropub-cms/server run deploy",
+    "wrangler:render": "node scripts/render-wrangler-config.mjs",
+    "smoke:check": "node scripts/smoke-check.mjs",
     "test": "pnpm -r test",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "typecheck": "pnpm -r typecheck",
     "lint": "oxlint",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:scripts"
   },
   "devDependencies": {
+    "@usebruno/cli": "^4.4.0",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.95.0"
   },

@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildWranglerConfig,
+  parseJsonc,
+  renderWranglerConfigJsonc,
+} from "../../../scripts/wrangler-config.mjs";
+
+const VALID_ENV = {
+  WORKER_NAME: "micropub-cms-staging",
+  D1_DATABASE_NAME: "micropub-cms-staging",
+  D1_DATABASE_ID: "11111111-2222-4333-8444-555555555555",
+  R2_BUCKET_NAME: "micropub-cms-media-staging",
+  SERVER_BASE_URL: "https://cms-staging.example.com/",
+  MEDIA_BASE_URL: "https://media-staging.example.com/",
+  GITHUB_CLIENT_ID: "Iv23liExampleClientId",
+  ALLOWED_GITHUB_USERS: " octocat , hubot ",
+  SESSION_SECRET: "must-never-leak-into-wrangler-vars",
+  GITHUB_CLIENT_SECRET: "must-never-leak-into-wrangler-vars",
+};
+
+describe("ISC-27: discrete Wrangler deployment config renderer", () => {
+  it("renders valid Wrangler JSONC inheriting base compatibility settings without runtime secrets", () => {
+    const rendered = renderWranglerConfigJsonc(VALID_ENV, {
+      main: "src/index.ts",
+      compatibility_date: "2026-09-01",
+      compatibility_flags: ["nodejs_compat"],
+      d1_databases: [{ migrations_dir: "migrations" }],
+    });
+
+    const parsed = JSON.parse(rendered) as Record<string, unknown>;
+    expect(parsed).toEqual({
+      $schema: "node_modules/wrangler/config-schema.json",
+      name: "micropub-cms-staging",
+      main: "src/index.ts",
+      compatibility_date: "2026-09-01",
+      compatibility_flags: ["nodejs_compat"],
+      d1_databases: [
+        {
+          binding: "DB",
+          database_name: "micropub-cms-staging",
+          database_id: "11111111-2222-4333-8444-555555555555",
+          migrations_dir: "migrations",
+        },
+      ],
+      r2_buckets: [
+        {
+          binding: "MEDIA",
+          bucket_name: "micropub-cms-media-staging",
+        },
+      ],
+      vars: {
+        SERVER_BASE_URL: "https://cms-staging.example.com",
+        MEDIA_BASE_URL: "https://media-staging.example.com",
+        GITHUB_CLIENT_ID: "Iv23liExampleClientId",
+        ALLOWED_GITHUB_USERS: "octocat,hubot",
+      },
+    });
+    expect(rendered).not.toContain("SESSION_SECRET");
+    expect(rendered).not.toContain("GITHUB_CLIENT_SECRET");
+    expect(rendered).not.toContain("must-never-leak");
+  });
+
+  it("supports CUSTOM_DOMAIN and ROUTES_JSON while rejecting conflicting routing options", () => {
+    const withDomain = buildWranglerConfig({
+      ...VALID_ENV,
+      CUSTOM_DOMAIN: "cms.example.com",
+    });
+    expect(withDomain.routes).toEqual([{ pattern: "cms.example.com", custom_domain: true }]);
+
+    const withRoutes = buildWranglerConfig({
+      ...VALID_ENV,
+      ROUTES_JSON: '[{"pattern":"cms.example.com/*","zone_name":"example.com"}]',
+    });
+    expect(withRoutes.routes).toEqual([{ pattern: "cms.example.com/*", zone_name: "example.com" }]);
+
+    expect(() =>
+      buildWranglerConfig({
+        ...VALID_ENV,
+        CUSTOM_DOMAIN: "cms.example.com",
+        ROUTES_JSON: '[{"pattern":"cms.example.com","custom_domain":true}]',
+      }),
+    ).toThrow(/Set either CUSTOM_DOMAIN or ROUTES_JSON, not both/);
+  });
+
+  it("rejects ROUTES_JSON route objects that Wrangler would refuse", () => {
+    for (const routesJson of [
+      "[{}]",
+      '[{"pattern":""}]',
+      '[{"pattern":"cms.example.com/*","zone_name":42}]',
+      '[{"pattern":"cms.example.com","custom_domain":"yes"}]',
+    ]) {
+      expect(() => buildWranglerConfig({ ...VALID_ENV, ROUTES_JSON: routesJson })).toThrow(
+        /ROUTES_JSON routes need a non-empty string pattern/,
+      );
+    }
+  });
+
+  it("fails fast with clear messages when required fields are missing or malformed without echoing secret values", () => {
+    const badSecretId = "not-a-uuid-super-secret-value";
+    let caught: Error | null = null;
+    try {
+      buildWranglerConfig({
+        WORKER_NAME: "INVALID_UPPER",
+        D1_DATABASE_NAME: "",
+        D1_DATABASE_ID: badSecretId,
+        R2_BUCKET_NAME: "a",
+        SERVER_BASE_URL: "ftp://cms.example.com",
+        MEDIA_BASE_URL: "not-a-url",
+        GITHUB_CLIENT_ID: "",
+        ALLOWED_GITHUB_USERS: " , ",
+      });
+    } catch (error) {
+      caught = error as Error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    const message = caught?.message ?? "";
+    expect(message).toContain("WORKER_NAME");
+    expect(message).toContain("D1_DATABASE_NAME");
+    expect(message).toContain("D1_DATABASE_ID must be a valid UUID");
+    expect(message).toContain("R2_BUCKET_NAME");
+    expect(message).toContain("SERVER_BASE_URL");
+    expect(message).toContain("MEDIA_BASE_URL");
+    expect(message).toContain("GITHUB_CLIENT_ID");
+    expect(message).toContain("ALLOWED_GITHUB_USERS");
+    expect(message).not.toContain(badSecretId);
+  });
+
+  it("parses JSONC with comments, trailing commas, and URLs containing double slashes", () => {
+    const sample = `{
+      // line comment
+      "vars": {
+        "SERVER_BASE_URL": "https://cms.example.com", /* block comment */
+      },
+    }`;
+    expect(parseJsonc(sample)).toEqual({
+      vars: {
+        SERVER_BASE_URL: "https://cms.example.com",
+      },
+    });
+  });
+});

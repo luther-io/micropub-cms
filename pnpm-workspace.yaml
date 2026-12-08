@@ -4,6 +4,7 @@ packages:
 
 allowBuilds:
   esbuild: true
+  protobufjs: false
   workerd: true
 
 onlyBuiltDependencies:
@@ -12,3 +13,13 @@ onlyBuiltDependencies:
 
 # Wait 3 days before installing newly published transitive deps (matches luther-io/renovate-config)
 minimumReleaseAge: 4320
+
+# Security overrides for advisories in @usebruno/cli's dependency tree (no upstream fix as of 4.4.0).
+# Remove each entry once Bruno ships a release that depends on a fixed version.
+overrides:
+  "@faker-js/faker": ^10.5.0 # GHSA-qxc2-j82w-r537
+  csv-parse: ^7.0.2 # GHSA-8cw4-87c7-c6xx
+  glob@<14.0.6: ^14.0.6 # GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g
+  minimatch@<11.0.8: ^11.0.8 # GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249
+  uuid@<11.1.1: ^11.1.1 # GHSA-w5hq-g745-h8pq
+  ws@<8.23.0: ^8.23.0 # GHSA-37g9-w4hg-h9qr
