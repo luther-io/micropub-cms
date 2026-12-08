@@ -8,7 +8,7 @@ export async function resolveTargetSite(
   siteRepo: SiteRepository,
   params: {
     userId: string;
-    tokenSiteId?: string | null;
+    tokenSiteId: string;
     mpDestination?: string | null;
   },
 ): Promise<ResolveSiteResult> {
@@ -36,7 +36,7 @@ export async function resolveTargetSite(
       };
     }
 
-    if (params.tokenSiteId && site.id !== params.tokenSiteId) {
+    if (site.id !== params.tokenSiteId) {
       return {
         ok: false,
         status: 403,
@@ -48,28 +48,14 @@ export async function resolveTargetSite(
     return { ok: true, site };
   }
 
-  if (params.tokenSiteId) {
-    const pinnedSite = await siteRepo.findByIdForUser(params.tokenSiteId, params.userId);
-    if (!pinnedSite) {
-      return {
-        ok: false,
-        status: 400,
-        error: "invalid_request",
-        errorDescription: "Site pinned to this access token no longer exists",
-      };
-    }
-    return { ok: true, site: pinnedSite };
-  }
-
-  const defaultSite = await siteRepo.findDefaultForUser(params.userId);
-  if (!defaultSite) {
+  const pinnedSite = await siteRepo.findByIdForUser(params.tokenSiteId, params.userId);
+  if (!pinnedSite) {
     return {
       ok: false,
       status: 400,
       error: "invalid_request",
-      errorDescription: "No site is configured for this account yet",
+      errorDescription: "Site pinned to this access token no longer exists",
     };
   }
-
-  return { ok: true, site: defaultSite };
+  return { ok: true, site: pinnedSite };
 }

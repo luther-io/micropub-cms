@@ -45,7 +45,7 @@ export function requireBearerToken(
 
     const tokenRepo = getAppRepos(c).tokens;
     const record = await tokenRepo.findActiveByPlaintext(plaintext);
-    if (!record) {
+    if (!record?.siteId) {
       return c.json(
         { error: "unauthorized", error_description: "Invalid or revoked access token" },
         401,
@@ -56,7 +56,7 @@ export function requireBearerToken(
       return insufficientScopeResponse(c, requiredScopes);
     }
 
-    c.set("authToken", record);
+    c.set("authToken", { ...record, siteId: record.siteId });
     await tokenRepo.touchLastUsed(record.id);
     return next();
   };

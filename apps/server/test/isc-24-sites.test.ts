@@ -139,7 +139,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     expect(listJson.sites.find((s) => s.id === mainJson.site.id)?.isDefault).toBe(true);
   });
 
-  it("resolves target site by mp-destination, pinned token, and default fallback", async () => {
+  it("resolves target site by mp-destination and pinned token", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -182,6 +182,7 @@ describe("ISC-24: multi-site management in /admin", () => {
 
     const byDest = await resolveTargetSite(siteRepo, {
       userId: s1.site.userId,
+      tokenSiteId: s2.site.id,
       mpDestination: "https://two.example.com/",
     });
     expect(byDest.ok && byDest.site.id).toBe(s2.site.id);
@@ -202,13 +203,14 @@ describe("ISC-24: multi-site management in /admin", () => {
 
     const unknown = await resolveTargetSite(siteRepo, {
       userId: s1.site.userId,
+      tokenSiteId: s1.site.id,
       mpDestination: "https://missing.example.com",
     });
     expect(unknown.ok).toBe(false);
     if (!unknown.ok) expect(unknown.status).toBe(400);
   });
 
-  it("deletes sites cleanly, cascades posts, revokes site-pinned tokens, and promotes a new default", async () => {
+  it("deletes sites cleanly, cascades posts, deletes site-pinned tokens, and promotes a new default", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -343,6 +345,11 @@ describe("ISC-24: multi-site management in /admin", () => {
       testEnv,
     );
     expect(pinnedAfterDelete.status).toBe(401);
+
+    const pinnedTokenRow = await testEnv.DB.prepare(
+      "SELECT id FROM access_tokens WHERE name = 'Pinned Site Two'",
+    ).first();
+    expect(pinnedTokenRow).toBeNull();
 
     const sourceAfterDelete = (await (
       await app.fetch(

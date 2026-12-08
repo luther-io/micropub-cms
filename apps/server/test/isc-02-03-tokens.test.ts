@@ -1,11 +1,14 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { sha256Hex } from "../src/crypto";
 import { D1TokenRepository } from "../src/auth/token-repo";
 import type { Bindings } from "../src/env";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
-const testEnv = env as unknown as Bindings;
+const testEnv = env as unknown as Bindings & {
+  TEST_MIGRATIONS?: Array<{ name: string; queries: string[] }>;
+};
 
 describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protection", () => {
   beforeEach(async () => {
@@ -587,5 +590,50 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     await expect(
       repo.mintToken({ userId: user!.id, siteId: "", name: "x", scopes: ["read"] }),
     ).rejects.toThrow("Token site is required");
+  });
+
+  async function insertToken(id: string, userId: string, siteId: string | null, plaintext: string) {
+    await testEnv.DB.prepare(
+      `INSERT INTO access_tokens (id, user_id, site_id, name, token_hash, scopes, created_at)
+       VALUES (?, ?, ?, 'old', ?, 'create read', ?)`,
+    )
+      .bind(id, userId, siteId, await sha256Hex(plaintext), new Date().toISOString())
+      .run();
+  }
+
+  it("ISC-3: rejects an active token with no site", async () => {
+    const { app } = await setupOwnerAndSites();
+    const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
+    const plaintext = "mp_unpinned_test_token";
+    await insertToken("t-null", user!.id, null, plaintext);
+    const res = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=config", {
+        headers: { Authorization: `Bearer ${plaintext}` },
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({
+      error: "unauthorized",
+      error_description: "Invalid or revoked access token",
+    });
+  });
+
+  it("ISC-3: migration 0008 deletes tokens with no site", async () => {
+    const { siteId } = await setupOwnerAndSites();
+    const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
+    await insertToken("t-null", user!.id, null, "mp_null_token");
+    await insertToken("t-pinned", user!.id, siteId, "mp_pinned_token");
+    const migration = testEnv.TEST_MIGRATIONS?.find((m) =>
+      m.name.startsWith("0008_delete_unpinned_tokens"),
+    );
+    expect(migration).toBeDefined();
+    for (const query of migration!.queries) {
+      await testEnv.DB.exec(query);
+    }
+    const { results } = await testEnv.DB.prepare("SELECT id FROM access_tokens").all<{
+      id: string;
+    }>();
+    expect(results.map((r) => r.id)).toEqual(["t-pinned"]);
   });
 });

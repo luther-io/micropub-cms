@@ -293,11 +293,7 @@ export class D1SiteRepository implements SiteRepository {
     const now = new Date().toISOString();
     await this.db.batch([
       this.db.prepare("DELETE FROM posts WHERE site_id = ?").bind(id),
-      this.db
-        .prepare(
-          "UPDATE access_tokens SET site_id = NULL, revoked_at = COALESCE(revoked_at, ?) WHERE site_id = ?",
-        )
-        .bind(now, id),
+      this.db.prepare("DELETE FROM access_tokens WHERE site_id = ?").bind(id),
       this.db.prepare("DELETE FROM auth_codes WHERE site_id = ?").bind(id),
       this.db.prepare("DELETE FROM sites WHERE id = ? AND user_id = ?").bind(id, userId),
     ]);

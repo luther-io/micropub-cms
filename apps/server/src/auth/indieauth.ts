@@ -346,9 +346,7 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     const config = getAppConfig(c);
     const siteRepo = getAppRepos(c).sites;
     const authToken = c.get("authToken");
-    const site = authToken.siteId
-      ? await siteRepo.findByIdForUser(authToken.siteId, authToken.userId)
-      : await siteRepo.findDefaultForUser(authToken.userId);
+    const site = await siteRepo.findByIdForUser(authToken.siteId, authToken.userId);
 
     return c.json({
       me: site?.siteUrl ?? config.serverBaseUrl,

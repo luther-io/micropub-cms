@@ -12,6 +12,8 @@ export interface AccessTokenRecord {
   revokedAt: string | null;
 }
 
+export type PinnedAccessTokenRecord = AccessTokenRecord & { siteId: string };
+
 export interface MintTokenInput {
   userId: string;
   siteId: string;
