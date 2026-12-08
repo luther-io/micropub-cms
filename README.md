@@ -96,6 +96,8 @@ Deployment-level bindings and secrets live in Wrangler config and secrets (see [
 
 Deployments to Cloudflare Workers, D1, and R2 run through GitHub Actions ([`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)):
 
+For a walkthrough with screenshots, see [Manual deployment and first-time staging setup](./docs/deploy.md).
+
 - **Staging:** Every merge into `main` runs `pnpm check`, applies pending remote D1 migrations, deploys Staging, runs the unauthenticated Bruno smoke checks (`pnpm smoke:check`), and updates an open `release-please` Release PR.
 - **Production:** Merging the `release-please` Release PR cuts a semver tag (`vX.Y.Z`) and GitHub Release, applies pending Production D1 migrations, deploys Production atomically, and runs `pnpm smoke:check`.
 - **Bootstrapping a new environment:** Use the checked-in Agent Skill [`.agents/skills/bootstrap-environment/SKILL.md`](./.agents/skills/bootstrap-environment/SKILL.md) (works with coding agents using Cloudflare skills/MCP or `wrangler` + `gh` CLI) to configure `local`, `staging`, or `production` without committing personal IDs or secrets. Public forks stay green automatically until `DEPLOY_ENABLED=true` is set.
