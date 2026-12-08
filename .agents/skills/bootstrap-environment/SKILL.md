@@ -148,13 +148,13 @@ Next, **prune any existing non-`main` deployment branch policies** so a reused E
 
 ### Step 6 — Enforce `main` Branch Protection Ruleset (Before Storing Any Secrets)
 
-The Environment only accepts deployments from `main`, so anyone who can push straight to `main` can still run a workflow that reads its secrets. Verify, or ask the user to enable, a branch ruleset on `main` that requires pull requests and a passing `CI` (`check`) status check and blocks direct pushes and force pushes. Do not continue until it is active:
+The Environment only accepts deployments from `main`, so anyone who can push straight to `main` can still run a workflow that reads its secrets. Verify, or ask the user to enable, a branch ruleset on `main` that requires pull requests and the `tests_before_deploy` status check from the `CI` workflow and blocks direct pushes and force pushes. Do not continue until it is active:
 
 ```bash
 gh api repos/{owner}/{repo}/rulesets
 ```
 
-Release PRs opened with the default `GITHUB_TOKEN` do not trigger `CI`, so the required `check` would never start on them. Ask the human to create a fine-grained personal access token (or GitHub App token) limited to this repository with **Contents: Read and write** and **Pull requests: Read and write**, and store it out-of-band as a repository secret:
+Release PRs opened with the default `GITHUB_TOKEN` do not trigger `CI`, so the required job would never start on them. Ask the human to create a fine-grained personal access token (or GitHub App token) limited to this repository with **Contents: Read and write** and **Pull requests: Read and write**, and store it out-of-band as a repository secret:
 
 ```bash
 gh secret set RELEASE_PLEASE_TOKEN
