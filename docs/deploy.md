@@ -76,7 +76,9 @@ Only if `SESSION_SECRET` is missing, generate it directly into Cloudflare. Repla
 openssl rand -hex 32 | pnpm --filter @micropub-cms/server exec wrangler secret put SESSION_SECRET --name $WORKER_NAME
 ```
 
-In [GitHub OAuth Apps](https://github.com/settings/developers), create or reuse a dedicated staging OAuth app. Set **Homepage URL** to your actual `SERVER_BASE_URL` and **Authorization callback URL** to that URL followed by `/auth/github/callback`. Copy its public **Client ID** for step 5. For a fresh Worker, put the app's **Client secret** into Wrangler's hidden prompt:
+In [GitHub OAuth Apps](https://github.com/settings/developers), create or reuse a dedicated staging OAuth app. Set **Homepage URL** to your actual `SERVER_BASE_URL` and **Authorization callback URL** to that URL followed by `/auth/github/callback`. Copy its public **Client ID** for step 5.
+
+For a new or existing Worker, skip the command below only if `GITHUB_CLIENT_SECRET` is already set to a valid secret for that same OAuth app. Otherwise, paste the selected app's **Client secret** at Wrangler's hidden prompt before deploying its Client ID:
 
 ```fish
 pnpm --filter @micropub-cms/server exec wrangler secret put GITHUB_CLIENT_SECRET --name $WORKER_NAME
@@ -140,10 +142,12 @@ gh secret set D1_DATABASE_ID --env staging --body "$D1_DATABASE_ID"
 gh secret set CLOUDFLARE_ACCOUNT_ID --env staging
 ```
 
-Finally, opt this **repository** into deployment, then [run the staging workflow](#deploy-an-already-configured-environment). Enabling this flag also enables automated deployments on future pushes to `main` and releases. After the first successful sign-in, configure your default Site at `/admin/sites`.
+This **repository** flag enables both staging and production deployments. You can enable it to test staging now, but **leave the release-please release pull request open until production is configured**. Merging it creates a release and triggers the production deploy, which fails if the production variables or secrets are missing.
 
 ```fish
 gh variable set DEPLOY_ENABLED --body true
 ```
+
+[Run the staging workflow](#deploy-an-already-configured-environment). After the first successful sign-in, configure your default Site at `/admin/sites`.
 
 For a new production environment, use [the production bootstrap instructions](../.agents/skills/bootstrap-environment/SKILL.md): provision separate resources, OAuth app, and token; restrict the `production` Environment to `main` and require a reviewer. A custom domain needs additional zone permissions beyond the three shown here.
