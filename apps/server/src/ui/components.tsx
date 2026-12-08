@@ -35,6 +35,9 @@ const STATUS_ROLE = "status" as const;
 const FOUC_THEME_SCRIPT =
   'document.documentElement.classList.add("js");try{var s=localStorage.getItem("color-scheme");if(s==="dark"||s==="light"){var m=document.querySelector(\'meta[name="color-scheme"]\');if(m)m.content=s;var tc=document.querySelector(\'meta[name="theme-color"]\');if(tc)tc.content=s==="dark"?"#090a0f":"#f4f6fb";}}catch{}';
 
+export const READ_ONLY_SCOPES: readonly string[] = ["read"];
+export const READ_WRITE_SCOPES: readonly string[] = TOKEN_SCOPE_VALUES;
+
 const UI_RUNTIME_SCRIPT = [
   "(function(){",
   "  function applyColorScheme(scheme){",
@@ -112,7 +115,8 @@ const UI_RUNTIME_SCRIPT = [
   '      if(parentDlg&&typeof parentDlg.close==="function"){parentDlg.close();}',
   "    }",
   "  });",
-  '  var READ_ONLY_VALUES=["read"];',
+  `  var READ_ONLY_VALUES=${JSON.stringify(READ_ONLY_SCOPES)};`,
+  `  var READ_WRITE_VALUES=${JSON.stringify(READ_WRITE_SCOPES)};`,
   "  document.querySelectorAll('fieldset[data-access-picker]').forEach(function(picker){",
   "    var boxes=Array.from(picker.querySelectorAll('input[type=\"checkbox\"]'));",
   "    var radios=Array.from(picker.querySelectorAll('input[type=\"radio\"]'));",
@@ -125,14 +129,15 @@ const UI_RUNTIME_SCRIPT = [
   "      if(!(t instanceof HTMLInputElement)){return;}",
   '      if(t.type==="radio"){',
   '        if(t.value==="custom"){return;}',
-  '        boxes.forEach(function(b){b.checked=t.value==="read-write"||READ_ONLY_VALUES.indexOf(b.value)!==-1;});',
+  '        boxes.forEach(function(b){b.checked=(t.value==="read-write"?READ_WRITE_VALUES:READ_ONLY_VALUES).indexOf(b.value)!==-1;});',
   "        setCustomVisible(false);",
   "        return;",
   "      }",
   '      if(t.type!=="checkbox"){return;}',
   "      var on=boxes.filter(function(b){return b.checked;}).map(function(b){return b.value;});",
-  '      if(on.length===READ_ONLY_VALUES.length&&on[0]===READ_ONLY_VALUES[0]){pick("read-only");setCustomVisible(false);}',
-  '      else if(boxes.length>0&&on.length===boxes.length){pick("read-write");setCustomVisible(false);}',
+  "      function matches(preset){return on.length===preset.length&&preset.every(function(v){return on.indexOf(v)!==-1;});}",
+  '      if(matches(READ_ONLY_VALUES)){pick("read-only");setCustomVisible(false);}',
+  '      else if(matches(READ_WRITE_VALUES)){pick("read-write");setCustomVisible(false);}',
   '      else{setCustomVisible(true);pick("custom");}',
   "    });",
   "  });",
@@ -388,9 +393,6 @@ export function ConfirmDialog({
 
 /** Access level implied by a scope set. */
 export type AccessLevel = "read-only" | "read-write" | "custom";
-
-export const READ_ONLY_SCOPES: readonly string[] = ["read"];
-export const READ_WRITE_SCOPES: readonly string[] = TOKEN_SCOPE_VALUES;
 
 /** Maps a scope set to its access level (order-insensitive). */
 export function accessLevelFor(scopes: readonly string[]): AccessLevel {

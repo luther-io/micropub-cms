@@ -1252,13 +1252,15 @@ html:not(.js) [data-js-only] {
   display: none;
 }
 
-html:not(.js) .scope-details::details-content {
-  content-visibility: visible;
-  display: block;
-}
+@supports selector(::details-content) {
+  html:not(.js) .scope-details::details-content {
+    content-visibility: visible;
+    display: block;
+  }
 
-html:not(.js) .scope-details > summary {
-  display: none;
+  html:not(.js) .scope-details > summary {
+    display: none;
+  }
 }
 
 /* Native confirmation modal */
@@ -1425,6 +1427,7 @@ dialog .actions {
   .nav-tabs a,
   .filter-pill,
   .access-level,
+  .scope-details > summary,
   .theme-toggle,
   details.edit-drawer > summary {
     min-height: 44px;

@@ -579,6 +579,11 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(html).toMatch(/class="access-level"[^>]*hidden[^>]*>[\s\S]*value="custom"/);
     expect(html.match(/name="scopes"[^>]*checked/g)).toHaveLength(6);
     expect(html).not.toContain("data-scope-preset");
+    expect(html).not.toMatch(
+      /<label[^>]*class="access-level"[^>]*hidden[^>]*>\s*<input[^>]*value="read-(only|write)"/,
+    );
+    expect(html).not.toMatch(/<input[^>]*type="radio"[^>]*name="scopes"/);
+    expect(html).not.toMatch(/<input[^>]*name="scopes"[^>]*type="radio"/);
     expect(html).toContain("Read posts and settings. For site builds.");
     expect(html).toContain("Create, edit, delete and upload. For writing apps.");
   });
