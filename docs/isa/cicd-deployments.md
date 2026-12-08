@@ -52,9 +52,9 @@ Inherits all constraints from [micropub-server.md](./micropub-server.md) (includ
 
 - ISC-27 — pass — 2026-12-07 (`apps/server/test/isc-27-wrangler-config.test.ts` 4 passed + `scripts/cicd.test.mjs` `wrangler deploy --dry-run` passed)
 - ISC-28 — pass — 2026-12-07 (`scripts/smoke-check.test.mjs` 4 passed via `@usebruno/cli` on Node 26)
-- ISC-29 — untested — 2026-12-07 (pending live GitHub Actions PR merge verification in `#48`)
-- ISC-30 — untested — 2026-12-07 (pending live GitHub Actions Release PR merge verification in `#48`)
-- ISC-31 — untested — 2026-12-07 (pending live GitHub Actions `workflow_dispatch` verification in `#48`)
+- ISC-29 — pass — 2026-12-08 (Actions run 48005174026, merge of #53: `pnpm check`, Staging D1 migrations, Staging deploy, and Staging smoke checks passed; `release-please` updated the Release PR)
+- ISC-30 — pass — 2026-12-08 (Actions run 48012294366, merge of Release PR #52: cut `v0.0.2` and its GitHub Release, skipped Staging, applied Production D1 migrations, deployed Production, and passed Production smoke checks)
+- ISC-31 — pass — 2026-12-08 (Actions run 48015109455, `workflow_dispatch` to `staging` with ref `v0.0.2`: resolved the tag, ran `pnpm check`, applied migrations, deployed, and passed smoke checks)
 - ISC-32 — pass — 2026-12-07 (`scripts/cicd.test.mjs` verified `DEPLOY_ENABLED == 'true'` gating and zero personal identifiers)
-- ISC-33 — untested — 2026-12-07 (workflow SHA-pinning, permissions, concurrency, and secret-boundary assertions pass in `scripts/cicd.test.mjs`; pending live `main` branch protection ruleset check in `#48`)
+- ISC-33 — pass — 2026-12-08 (static assertions pass in `scripts/cicd.test.mjs`; `gh api` confirmed `staging` and `production` each have their own `CLOUDFLARE_API_TOKEN` and a `main`-only branch policy, `production` requires a reviewer, and the `main` ruleset requires PRs and `tests_before_deploy` and blocks force pushes and deletion. Accepted exception for this solo repo: the owner is an `always` bypass actor and PRs need 0 approvals)
 - ISC-34 — pass — 2026-12-07 (`scripts/cicd.test.mjs` verified `.agents/skills/bootstrap-environment/SKILL.md`, removal of `DEPLOY.md` and `wrangler.staging.example.jsonc`, and `README.md` `Deployment` section)
