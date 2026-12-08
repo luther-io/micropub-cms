@@ -22,6 +22,7 @@ import { normalizeScopes, SUPPORTED_TOKEN_SCOPES } from "../auth/token-repo";
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
 import { buildMediaUrl } from "../media/media-service";
+import { assertSiteUrlIsNotServer } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
   renderAdminOverviewPage,
@@ -160,7 +161,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           heading: "Sign-in failed",
           message: "Your sign-in session expired or was invalid. Please try again.",
           backHref: "/login",
-          backLabel: "Back to Sign In",
+          backLabel: "Back to sign in",
         }),
         400,
       );
@@ -182,7 +183,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           heading: "GitHub sign-in failed",
           message: "Could not complete sign-in with GitHub. Please try again.",
           backHref: "/login",
-          backLabel: "Back to Sign In",
+          backLabel: "Back to sign in",
         }),
         401,
       );
@@ -195,7 +196,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           heading: "Access denied",
           message: "This GitHub account is not authorized for this instance.",
           backHref: "/login",
-          backLabel: "Back to Sign In",
+          backLabel: "Back to sign in",
         }),
         403,
       );
@@ -219,7 +220,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
             heading: "Access denied",
             message: "Public signups are disabled on this instance.",
             backHref: "/login",
-            backLabel: "Back to Sign In",
+            backLabel: "Back to sign in",
           }),
           403,
         );
@@ -290,6 +291,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminSitesPage({
         sites,
         csrfToken,
+        serverHost: new URL(config.serverBaseUrl).host,
         notice: resolveNotice(c.req.query("notice")),
       }),
     );
@@ -322,6 +324,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.is_default === true || body.is_default === "true" || body.isDefault === true;
 
     try {
+      assertSiteUrlIsNotServer(siteUrlInput, config.serverBaseUrl);
       const site = await siteRepo.create(user.id, {
         name: nameInput,
         siteUrl: siteUrlInput,
@@ -348,6 +351,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         renderAdminSitesPage({
           sites,
           csrfToken,
+          serverHost: new URL(config.serverBaseUrl).host,
           createError: message,
           createValues: {
             name: nameInput,
@@ -381,6 +385,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.deploy_webhook_url !== undefined ? body.deploy_webhook_url : body.deployWebhookUrl;
 
     try {
+      if (body.site_url !== undefined || body.siteUrl !== undefined) {
+        assertSiteUrlIsNotServer(String(body.site_url ?? body.siteUrl), config.serverBaseUrl);
+      }
       const updated = await siteRepo.update(siteId, user.id, {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
         ...(body.site_url !== undefined || body.siteUrl !== undefined
@@ -411,7 +418,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           error: "not_found",
           heading: "Site not found",
           backHref: "/admin/sites",
-          backLabel: "Back to Sites",
+          backLabel: "Back to sites",
         });
       }
       if (wantsJsonResponse(c, isJsonBody)) {
@@ -431,6 +438,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         renderAdminSitesPage({
           sites,
           csrfToken,
+          serverHost: new URL(config.serverBaseUrl).host,
           editingSiteId: siteId,
           editError: message,
           editValues: {
@@ -459,7 +467,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         error: "not_found",
         heading: "Site not found",
         backHref: "/admin/sites",
-        backLabel: "Back to Sites",
+        backLabel: "Back to sites",
       });
     }
     if (prefersJson(c)) {
@@ -478,7 +486,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         error: "not_found",
         heading: "Site not found",
         backHref: "/admin/sites",
-        backLabel: "Back to Sites",
+        backLabel: "Back to sites",
       });
     }
     if (prefersJson(c) || c.req.method === "DELETE") {
@@ -705,7 +713,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         error: "not_found",
         heading: "Access token not found",
         backHref: "/admin/tokens",
-        backLabel: "Back to Access Tokens",
+        backLabel: "Back to access tokens",
       });
     }
     if (prefersJson(c)) {
@@ -724,7 +732,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         error: "not_found",
         heading: "Access token not found",
         backHref: "/admin/tokens",
-        backLabel: "Back to Access Tokens",
+        backLabel: "Back to access tokens",
       });
     }
     if (prefersJson(c) || c.req.method === "DELETE") {

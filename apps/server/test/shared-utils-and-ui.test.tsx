@@ -310,7 +310,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     ).text();
 
     expect(overviewHtml).toContain("Signed in as owner");
-    expect(overviewHtml).toContain("Configured Sites");
+    expect(overviewHtml).toContain("Configured sites");
     expect(overviewHtml).toContain("Main Site");
     expect(overviewHtml).toContain("http://localhost:8787/micropub");
     expect(overviewHtml).toContain("http://localhost:8787/.well-known/oauth-authorization-server");
@@ -345,7 +345,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     const invalidHtml = await invalidCreate.text();
     expect(invalidHtml).toContain("Draft Preserved Name");
     expect(invalidHtml).toContain("ftp://invalid.example.com");
-    expect(invalidHtml).toContain("Deploy Hook URL (optional)");
+    expect(invalidHtml).toContain("Deploy hook URL (optional)");
 
     await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
@@ -421,7 +421,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     );
     expect(mintedRes.status).toBe(201);
     const mintedHtml = await mintedRes.text();
-    expect(mintedHtml).toContain("Access Token Minted");
+    expect(mintedHtml).toContain("Access token minted");
     expect(mintedHtml).toContain("CLI Consumer");
     expect(mintedHtml).toContain("creates another token; this one stays active");
     expect(mintedHtml).toContain("dirtyForms=new Set()");
@@ -468,7 +468,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(html).toContain("quill.example.test");
     expect(html).toContain("Configure a site");
     expect(html).toContain('id="consent-scope-create"');
-    expect(html).toContain("Authorize Application");
+    expect(html).toContain("Authorize application");
 
     const csrfToken = html.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
     const params = new URLSearchParams({

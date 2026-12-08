@@ -345,14 +345,14 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
 
     const postsHtml = await (await page(`/admin/sites/${siteA.id}/posts`)).text();
-    expect(postsHtml).toContain("No Posts on this Site yet.");
+    expect(postsHtml).toContain("No posts on this site yet.");
     expect(postsHtml).toContain(
       `<a href="/admin/sites/${siteA.id}/media" class="filter-pill">Media</a>`,
     );
     expect(postsHtml).toContain('<a href="/admin/sites" aria-current="page">Sites</a>');
 
     const mediaHtml = await (await page(`/admin/sites/${siteA.id}/media`)).text();
-    expect(mediaHtml).toContain("No Media Assets on this Site yet.");
+    expect(mediaHtml).toContain("No images on this site yet.");
 
     // The old top-level viewer routes are gone.
     for (const path of ["/admin/posts", "/admin/media"]) {

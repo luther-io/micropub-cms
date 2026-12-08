@@ -1161,6 +1161,14 @@ details.edit-drawer[open] > summary {
   display: none;
 }
 
+.field-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .scope-group,
 .checkbox-list {
   display: flex;
@@ -1354,6 +1362,101 @@ dialog .actions {
   .panel-footer {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+/* Touch screens get 44px targets; pointer devices keep the denser sizing. */
+@media (pointer: coarse) {
+  .btn,
+  .btn-sm,
+  button.danger,
+  .nav-tabs a,
+  .filter-pill,
+  .preset-btn,
+  .theme-toggle,
+  details.edit-drawer > summary {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 560px) {
+  /* Topbar: brand + sign out on the first row, full-width nav underneath. */
+  .topbar-left {
+    display: contents;
+  }
+
+  .brand-link {
+    order: 1;
+  }
+
+  .topbar-actions {
+    order: 2;
+  }
+
+  .nav-tabs {
+    order: 3;
+    flex-basis: 100%;
+    display: flex;
+  }
+
+  .nav-tabs a {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Row actions and filters become even, full-width button rows. */
+  .page-header-row > .actions,
+  .site-item-header > .actions,
+  .token-item-header > .actions,
+  dialog .actions {
+    width: 100%;
+  }
+
+  .page-header-row > .actions > *,
+  .site-item-header > .actions > *,
+  .token-item-header > .actions > *,
+  dialog .actions > * {
+    flex: 1 1 auto;
+  }
+
+  .actions > form > button {
+    width: 100%;
+  }
+
+  .filter-bar {
+    display: flex;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .filter-pill {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+
+  dialog .actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .panel-header,
+  .panel-footer,
+  .site-item,
+  .token-item {
+    padding-inline: 1rem;
+  }
+
+  .panel-body {
+    padding: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }
 `;
