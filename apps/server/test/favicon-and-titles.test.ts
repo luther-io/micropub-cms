@@ -107,6 +107,7 @@ describe("favicon and page titles", () => {
           codeChallengeMethod: "S256",
           requestedScopes: ["create"],
           sites: [site],
+          defaultSiteId: site.id,
           consentCsrfToken: "x",
         }),
       ),

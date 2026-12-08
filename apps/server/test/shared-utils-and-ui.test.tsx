@@ -456,12 +456,16 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(activeFilterHtml).toContain("Delete CLI Consumer?");
   });
 
-  it("renders #20 /auth consent with 0-site notice, editable scope checkboxes, and multi-checkbox approval", async () => {
+  it("renders #20 /auth consent with no-site notice, editable scope checkboxes, and multi-checkbox approval", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken: adminCsrf } = await loginViaMockGitHub(
+      app,
+      testEnv,
+      "owner-code",
+    );
 
     const challenge = await sha256Base64Url("consent-pkce-verifier-string-123456");
     const authRes = await app.fetch(
@@ -482,9 +486,24 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(authRes.status).toBe(200);
     const html = await authRes.text();
     expect(html).toContain("quill.example.test");
-    expect(html).toContain("Configure a site");
+    expect(html).toContain("Add a site before authorizing apps.");
+    expect(html).not.toContain('value="approve"');
     expect(html).toContain('id="consent-scope-create"');
-    expect(html).toContain("Authorize application");
+
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": adminCsrf,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Quill Site", site_url: "https://quill-site.example.com" }),
+      }),
+      testEnv,
+    );
+    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
 
     const csrfToken = html.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
     const params = new URLSearchParams({
@@ -495,6 +514,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       state: "s1",
       code_challenge: challenge,
       code_challenge_method: "S256",
+      site_id: siteId,
       decision: "approve",
     });
     params.append("scope", "create");
@@ -522,6 +542,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       state: "s1",
       code_challenge: challenge,
       code_challenge_method: "S256",
+      site_id: siteId,
       decision: "approve",
     });
     const emptyScopeRes = await app.fetch(

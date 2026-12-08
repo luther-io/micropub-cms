@@ -857,6 +857,7 @@ export interface IndieAuthConsentPageProps {
   codeChallengeMethod: string;
   requestedScopes: readonly string[];
   sites: readonly SiteRecord[];
+  defaultSiteId: string | null;
   consentCsrfToken: string;
 }
 
@@ -870,6 +871,7 @@ export function IndieAuthConsentPage({
   codeChallengeMethod,
   requestedScopes,
   sites,
+  defaultSiteId,
   consentCsrfToken,
 }: IndieAuthConsentPageProps) {
   let clientHost = clientId;
@@ -920,8 +922,7 @@ export function IndieAuthConsentPage({
           {sites.length === 0 && (
             <div class="notice notice-info">
               <span>
-                You have not configured any Sites yet. <a href="/admin/sites">Configure a site</a>{" "}
-                before publishing.
+                <a href="/admin/sites">Add a site before authorizing apps.</a>
               </span>
             </div>
           )}
@@ -943,11 +944,10 @@ export function IndieAuthConsentPage({
 
             {sites.length > 0 && (
               <div class="field">
-                <label htmlFor="consent-site-id">Limit to one site (optional)</label>
-                <select id="consent-site-id" name="site_id">
-                  <option value="">All sites</option>
+                <label htmlFor="consent-site-id">Site</label>
+                <select id="consent-site-id" name="site_id" required>
                   {sites.map((s) => (
-                    <option key={s.id} value={s.id}>
+                    <option key={s.id} value={s.id} selected={s.id === defaultSiteId}>
                       {s.name} ({s.siteUrl})
                     </option>
                   ))}
@@ -976,15 +976,17 @@ export function IndieAuthConsentPage({
           >
             Deny
           </button>
-          <button
-            type="submit"
-            form="indieauth-consent-form"
-            name="decision"
-            value="approve"
-            class="btn btn-primary"
-          >
-            Authorize application
-          </button>
+          {sites.length > 0 && (
+            <button
+              type="submit"
+              form="indieauth-consent-form"
+              name="decision"
+              value="approve"
+              class="btn btn-primary"
+            >
+              Authorize application
+            </button>
+          )}
         </div>
       </section>
     </PageShell>
