@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { D1TokenRepository } from "../src/auth/token-repo";
 import type { Bindings } from "../src/env";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
@@ -87,7 +88,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Site Build", scopes: "read" }),
+        body: JSON.stringify({ name: "Site Build", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
@@ -134,7 +135,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("ISC-3: rejects missing, invalid, revoked, or under-scoped requests across Micropub, media, and admin", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     // Unauthenticated admin JSON returns 401; Micropub and Media return 401
     expect(
@@ -178,7 +179,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify({ name: "ReadOnly", scopes: "read" }),
+          body: JSON.stringify({ name: "ReadOnly", scopes: "read", site_id: siteId }),
         }),
         testEnv,
       )
@@ -218,7 +219,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("renders a copy button and live status region when minting a token from the HTML form", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -232,6 +233,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           csrf_token: csrfToken,
           name: "Browser Mint",
           scopes: "create update delete media read draft",
+          site_id: siteId,
         }).toString(),
       }),
       testEnv,
@@ -248,7 +250,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("renders scopes as accessible checkboxes in /admin/tokens and handles multi-checkbox form submission and invalid scopes", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const pageRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -271,6 +273,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     const params = new URLSearchParams();
     params.append("csrf_token", csrfToken);
     params.append("name", "Checked Token");
+    params.append("site_id", siteId);
     params.append("scopes", "create");
     params.append("scopes", "read");
     params.append("scopes", "draft");
@@ -313,7 +316,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Typo Token", scopes: "craete" }),
+        body: JSON.stringify({ name: "Typo Token", scopes: "craete", site_id: siteId }),
       }),
       testEnv,
     );
@@ -327,7 +330,11 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "text/html",
         },
-        body: new URLSearchParams({ csrf_token: csrfToken, name: "Empty Scopes" }).toString(),
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Empty Scopes",
+          site_id: siteId,
+        }).toString(),
       }),
       testEnv,
     );
@@ -335,7 +342,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("tracks lastUsedAt (Last seen) and supports permanently deleting active or revoked tokens", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const mint1Res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -346,7 +353,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Tracked Token", scopes: "read" }),
+        body: JSON.stringify({ name: "Tracked Token", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
@@ -366,7 +373,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Active To Delete", scopes: "read" }),
+        body: JSON.stringify({ name: "Active To Delete", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
@@ -489,11 +496,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("sets Cache-Control: no-store and Pragma: no-cache on minted token HTML and JSON responses", async () => {
-    const githubClient = createMockGitHubClient({
-      "owner-code": { id: "1001", login: "owner" },
-    });
-    const app = createApp({ githubClient });
-    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const htmlMintRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -506,6 +509,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           csrf_token: csrfToken,
           name: "Browser Mint",
           scopes: "read",
+          site_id: siteId,
         }).toString(),
       }),
       testEnv,
@@ -523,12 +527,65 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "JSON Mint", scopes: "read" }),
+        body: JSON.stringify({ name: "JSON Mint", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
     expect(jsonMintRes.status).toBe(201);
     expect(jsonMintRes.headers.get("cache-control")).toBe("no-store");
     expect(jsonMintRes.headers.get("pragma")).toBe("no-cache");
+  });
+
+  it("ISC-2: POST /admin/tokens requires site_id", async () => {
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "No site", scopes: "read" }),
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "invalid_request",
+      error_description: "site_id is required",
+    });
+  });
+
+  it("ISC-2: POST /admin/tokens rejects a site that is not the user's", async () => {
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Wrong site", scopes: "read", site_id: "nope" }),
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "invalid_request",
+      error_description: "Unknown site_id",
+    });
+  });
+
+  it("ISC-2: mintToken rejects a missing siteId", async () => {
+    await setupOwnerAndSites();
+    const repo = new D1TokenRepository(testEnv.DB);
+    const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
+    await expect(
+      repo.mintToken({ userId: user!.id, siteId: "", name: "x", scopes: ["read"] }),
+    ).rejects.toThrow("Token site is required");
   });
 });

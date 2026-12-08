@@ -634,7 +634,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const scopes = normalizeScopes(rawScopes);
     const rawSiteValue = firstValue(body.site_id) ?? firstValue(body.siteId);
     const rawSiteId = typeof rawSiteValue === "string" ? rawSiteValue.trim() : "";
-    const siteId = rawSiteId || null;
 
     const renderTokenFormError = async (message: string) => {
       if (wantsJsonResponse(c, isJsonBody)) {
@@ -666,19 +665,19 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       return renderTokenFormError(`Unsupported scope(s): ${unsupportedScopes.join(", ")}`);
     }
 
-    let resolvedSiteName = "All sites";
-    if (siteId) {
-      const site = await siteRepo.findByIdForUser(siteId, user.id);
-      if (!site) {
-        return renderTokenFormError("Unknown site_id");
-      }
-      resolvedSiteName = site.name;
+    if (!rawSiteId) {
+      return renderTokenFormError("site_id is required");
     }
+    const site = await siteRepo.findByIdForUser(rawSiteId, user.id);
+    if (!site) {
+      return renderTokenFormError("Unknown site_id");
+    }
+    const resolvedSiteName = site.name;
 
     try {
       const { record, plaintext } = await tokenRepo.mintToken({
         userId: user.id,
-        siteId,
+        siteId: site.id,
         name,
         scopes,
       });

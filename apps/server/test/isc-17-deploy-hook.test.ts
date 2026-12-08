@@ -72,23 +72,28 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
     );
     const quietSite = await createSite("Quiet Notes", "https://notes.example.com");
 
-    const tokenRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
-        method: "POST",
-        headers: {
-          Cookie: cookieHeader,
-          "X-CSRF-Token": csrfToken,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          name: "OutPost",
-          scopes: "create update delete media read draft",
+    const mintToken = async (name: string, siteId: string) => {
+      const tokenRes = await app.fetch(
+        new Request("http://localhost:8787/admin/tokens", {
+          method: "POST",
+          headers: {
+            Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            name,
+            scopes: "create update delete media read draft",
+            site_id: siteId,
+          }),
         }),
-      }),
-      testEnv,
-    );
-    const { token } = (await tokenRes.json()) as { token: string };
+        testEnv,
+      );
+      return ((await tokenRes.json()) as { token: string }).token;
+    };
+    const token = await mintToken("OutPost Hook", hookSite.id);
+    const quietToken = await mintToken("OutPost Quiet", quietSite.id);
 
     // 1. Publishing a non-draft post fires post.created via ctx.waitUntil
     const exec1 = createCapturingCtx();
@@ -310,7 +315,7 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
     const quietCreate = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${quietToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
           "mp-destination": quietSite.siteUrl,
@@ -381,7 +386,7 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
       new Request("http://localhost:8787/admin/tokens", {
         method: "POST",
         headers: adminHeaders,
-        body: JSON.stringify({ name: "OutPost", scopes: "create" }),
+        body: JSON.stringify({ name: "OutPost", scopes: "create", site_id: site.id }),
       }),
       testEnv,
     );

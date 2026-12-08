@@ -50,17 +50,26 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       })
     ).site;
     const { token } = await adminPost<{ token: string }>("/admin/tokens", {
-      name: "OutPost",
+      name: "OutPost A",
       scopes: "create update delete media read draft",
+      site_id: siteA.id,
+    });
+    const { token: tokenB } = await adminPost<{ token: string }>("/admin/tokens", {
+      name: "OutPost B",
+      scopes: "create update delete media read draft",
+      site_id: siteB.id,
     });
 
-    async function micropub(body: Record<string, unknown> | FormData): Promise<string> {
+    async function micropub(
+      body: Record<string, unknown> | FormData,
+      bearer = token,
+    ): Promise<string> {
       const isForm = body instanceof FormData;
       const res = await app.fetch(
         new Request("http://localhost:8787/micropub", {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${bearer}`,
             ...(isForm ? {} : { "Content-Type": "application/json" }),
           },
           body: isForm ? body : JSON.stringify(body),
@@ -72,7 +81,10 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
 
     const createPost = (properties: Record<string, unknown[]>) =>
-      micropub({ type: ["h-entry"], properties });
+      micropub(
+        { type: ["h-entry"], properties },
+        properties["mp-destination"]?.[0] === siteB.siteUrl ? tokenB : token,
+      );
 
     async function page(path: string, accept = "text/html"): Promise<Response> {
       return app.fetch(
@@ -90,7 +102,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       return row!.id;
     }
 
-    return { app, siteA, siteB, token, micropub, createPost, page, postIdFor };
+    return { app, siteA, siteB, token, tokenB, micropub, createPost, page, postIdFor };
   }
 
   it("ISC-26: lists a Site's Posts newest first with type, status, and Canonical URL", async () => {
@@ -226,7 +238,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
   });
 
   it("ISC-26: shows a Site's Media Assets newest first as thumbnails", async () => {
-    const { app, token, siteA, siteB, page } = await seed();
+    const { app, token, tokenB, siteA, siteB, page } = await seed();
 
     async function upload(file: File, destination?: string): Promise<string> {
       const fd = new FormData();
@@ -235,7 +247,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       const res = await app.fetch(
         new Request("http://localhost:8787/media", {
           method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${destination ? tokenB : token}` },
           body: fd,
         }),
         testEnv,

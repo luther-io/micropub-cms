@@ -14,7 +14,7 @@ export interface AccessTokenRecord {
 
 export interface MintTokenInput {
   userId: string;
-  siteId?: string | null;
+  siteId: string;
   name: string;
   scopes: string[];
   clientId?: string | null;
@@ -99,6 +99,9 @@ export class D1TokenRepository implements TokenRepository {
     input: MintTokenInput,
   ): Promise<{ record: AccessTokenRecord; plaintext: string }> {
     const name = input.name.trim();
+    if (!input.siteId?.trim()) {
+      throw new Error("Token site is required");
+    }
     if (!name) {
       throw new Error("Token name is required");
     }

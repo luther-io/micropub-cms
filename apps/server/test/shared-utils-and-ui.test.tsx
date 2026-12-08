@@ -381,6 +381,21 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     const app = createApp({ githubClient });
     const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Main", site_url: "https://main.example.com" }),
+      }),
+      testEnv,
+    );
+    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
+
     const badMintRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
         method: "POST",
@@ -415,6 +430,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
           csrf_token: csrfToken,
           name: "CLI Consumer",
           scopes: "read",
+          site_id: siteId,
         }).toString(),
       }),
       testEnv,

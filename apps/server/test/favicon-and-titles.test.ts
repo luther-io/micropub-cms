@@ -77,7 +77,7 @@ describe("favicon and page titles", () => {
     const record: AccessTokenRecord = {
       id: "tok-1",
       userId: "user-1",
-      siteId: null,
+      siteId: "site-1",
       name: "OutPost on Mac",
       scopes: ["create"],
       clientId: null,
@@ -90,7 +90,7 @@ describe("favicon and page titles", () => {
         renderMintedTokenPage({
           plaintext: "secret",
           record,
-          siteLabel: "All sites",
+          siteLabel: "Notes",
           csrfToken: "x",
         }),
       ),

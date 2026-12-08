@@ -12,6 +12,32 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
     await resetDb(testEnv.DB);
   });
 
+  async function createSite(
+    app: ReturnType<typeof createApp>,
+    cookieHeader: string,
+    siteUrl: string,
+  ): Promise<string> {
+    const adminRes = await app.fetch(
+      new Request("http://localhost:8787/admin", { headers: { Cookie: cookieHeader } }),
+      testEnv,
+    );
+    const adminCsrf = (await adminRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": adminCsrf,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Real Site", site_url: siteUrl }),
+      }),
+      testEnv,
+    );
+    return ((await siteRes.json()) as { site: { id: string } }).site.id;
+  }
+
   async function obtainAuthCode(
     app: ReturnType<typeof createApp>,
     codeChallenge: string,
@@ -57,6 +83,12 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
     expect(cbRes.status).toBe(302);
     expect(cbRes.headers.get("location")).toBe(returnTo);
 
+    const siteId = await createSite(
+      app,
+      formatCookieHeader(jar),
+      `https://site-${crypto.randomUUID()}.example.com`,
+    );
+
     // Fetch consent page to read hidden CSRF token
     const consentPageRes = await app.fetch(
       new Request(`http://localhost:8787${returnTo}`, {
@@ -85,6 +117,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
           code_challenge: codeChallenge,
           code_challenge_method: "S256",
           scope: "create update delete media read",
+          site_id: siteId,
           decision: "approve",
         }).toString(),
       }),
@@ -256,25 +289,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
     );
     parseCookieJar(cbRes, jar);
     const cookieHeader = formatCookieHeader(jar);
-    const adminRes = await app.fetch(
-      new Request("http://localhost:8787/admin", { headers: { Cookie: cookieHeader } }),
-      testEnv,
-    );
-    const adminCsrf = (await adminRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
-
-    await app.fetch(
-      new Request("http://localhost:8787/admin/sites", {
-        method: "POST",
-        headers: {
-          Cookie: cookieHeader,
-          "X-CSRF-Token": adminCsrf,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ name: "Real Site", site_url: "https://real-owner.example.com" }),
-      }),
-      testEnv,
-    );
+    const siteId = await createSite(app, cookieHeader, "https://real-owner.example.com");
 
     const consentRes = await app.fetch(
       new Request(
@@ -310,6 +325,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
           code_challenge: challenge,
           code_challenge_method: "S256",
           scope: "create read",
+          site_id: siteId,
           me: "https://victim.example.com",
           decision: "approve",
         }).toString(),
@@ -361,6 +377,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
     parseCookieJar(cbRes, jar);
     const cookieHeader = formatCookieHeader(jar);
 
+    const siteId = await createSite(app, cookieHeader, "https://default-scope.example.com");
     const verifier = "pkce-verifier-for-default-scope-test-12345";
     const challenge = await sha256Base64Url(verifier);
     const consentRes = await app.fetch(
@@ -400,6 +417,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
           state: "default-scope",
           code_challenge: challenge,
           code_challenge_method: "S256",
+          site_id: siteId,
           decision: "approve",
         }).toString(),
       }),

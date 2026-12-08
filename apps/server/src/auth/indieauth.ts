@@ -314,6 +314,13 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       return c.json({ error: "invalid_grant", error_description: "PKCE verification failed" }, 400);
     }
 
+    if (!record.siteId) {
+      return c.json(
+        { error: "invalid_grant", error_description: "Authorization code has no site" },
+        400,
+      );
+    }
+
     const clientHost = new URL(clientId).hostname;
     const scopes = normalizeScopes(record.scope);
     const { plaintext, record: tokenRecord } = await tokenRepo.mintToken({

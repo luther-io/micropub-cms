@@ -65,7 +65,33 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
               "Content-Type": "application/json",
               Accept: "application/json",
             },
-            body: JSON.stringify({ name: "OutPost", scopes: "create update delete read draft" }),
+            body: JSON.stringify({
+              name: "OutPost",
+              scopes: "create update delete read draft",
+              site_id: siteA.id,
+            }),
+          }),
+          testEnv,
+        )
+      ).json()) as { token: string }
+    ).token;
+
+    const writeTokenB = (
+      (await (
+        await app.fetch(
+          new Request("http://localhost:8787/admin/tokens", {
+            method: "POST",
+            headers: {
+              Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              name: "OutPost B",
+              scopes: "create update delete read draft",
+              site_id: siteB.id,
+            }),
           }),
           testEnv,
         )
@@ -83,7 +109,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
               "Content-Type": "application/json",
               Accept: "application/json",
             },
-            body: JSON.stringify({ name: "SSG Read", scopes: "read" }),
+            body: JSON.stringify({ name: "SSG Read", scopes: "read", site_id: siteA.id }),
           }),
           testEnv,
         )
@@ -101,18 +127,18 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
               "Content-Type": "application/json",
               Accept: "application/json",
             },
-            body: JSON.stringify({ name: "SSG Preview", scopes: "read draft" }),
+            body: JSON.stringify({ name: "SSG Preview", scopes: "read draft", site_id: siteA.id }),
           }),
           testEnv,
         )
       ).json()) as { token: string }
     ).token;
 
-    const createPost = async (props: Record<string, unknown>) => {
+    const createPost = async (props: Record<string, unknown>, token = writeToken) => {
       const res = await app.fetch(
         new Request("http://localhost:8787/micropub", {
           method: "POST",
-          headers: { Authorization: `Bearer ${writeToken}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ type: ["h-entry"], properties: props }),
         }),
         testEnv,
@@ -156,12 +182,15 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
       published: ["2026-11-25T10:00:00Z"],
     });
     // Post on Site B (must not appear in Site A)
-    await createPost({
-      name: ["Site B Post"],
-      content: ["Isolated"],
-      "mp-destination": [siteB.siteUrl],
-      published: ["2026-11-26T10:00:00Z"],
-    });
+    await createPost(
+      {
+        name: ["Site B Post"],
+        content: ["Isolated"],
+        "mp-destination": [siteB.siteUrl],
+        published: ["2026-11-26T10:00:00Z"],
+      },
+      writeTokenB,
+    );
 
     return {
       app,
