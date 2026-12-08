@@ -15,8 +15,10 @@ import { deriveSiteSlug } from "../src/sites/site-repo";
 import {
   ConfirmDialog,
   ConfirmTriggerButton,
+  AccessPicker,
   PageShell,
-  ScopeCheckboxes,
+  READ_WRITE_SCOPES,
+  accessLevelFor,
   renderDocument,
 } from "../src/ui";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
@@ -232,7 +234,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(await authErrRes.text()).toContain("Invalid authorization request");
   });
 
-  it("renders PageShell nav, ScopeCheckboxes, and native ConfirmDialog without redundant modal ARIA", () => {
+  it("renders PageShell nav, AccessPicker, and native ConfirmDialog without redundant modal ARIA", () => {
     const rendered = String(
       renderDocument(
         <PageShell
@@ -242,7 +244,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
           csrfToken="csrf-123"
           notice={{ tone: "success", text: "Site created." }}
         >
-          <ScopeCheckboxes idPrefix="mint" selectedScopes={["create", "read"]} />
+          <AccessPicker idPrefix="mint" name="scopes" selectedScopes={["create", "read"]} />
           <ConfirmTriggerButton dialogId="del-1" label="Delete Site" />
           <ConfirmDialog
             id="del-1"
@@ -416,7 +418,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     const badMintHtml = await badMintRes.text();
     expect(badMintHtml).toContain("Preserved Token Name");
     expect(badMintHtml).toContain("Unsupported scope(s)");
-    expect(badMintHtml).toContain('data-scope-preset="create update delete media read draft"');
+    expect(badMintHtml).toContain("data-access-picker");
 
     const mintedRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -557,5 +559,36 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       testEnv,
     );
     expect(emptyScopeRes.status).toBe(400);
+  });
+
+  it("accessLevelFor maps scope sets to levels", () => {
+    expect(accessLevelFor(["read"])).toBe("read-only");
+    expect(accessLevelFor(["draft", "read", "media", "delete", "update", "create"])).toBe(
+      "read-write",
+    );
+    expect(accessLevelFor(["create", "media", "read"])).toBe("custom");
+    expect(accessLevelFor([])).toBe("custom");
+  });
+
+  it("AccessPicker defaults to read-write with details collapsed and Custom hidden", () => {
+    const html = String(
+      <AccessPicker idPrefix="token" name="scopes" selectedScopes={READ_WRITE_SCOPES} />,
+    );
+    expect(html).toMatch(/value="read-write"[^>]*checked/);
+    expect(html).not.toMatch(/<details[^>]*open/);
+    expect(html).toMatch(/class="access-level"[^>]*hidden[^>]*>[\s\S]*value="custom"/);
+    expect(html.match(/name="scopes"[^>]*checked/g)).toHaveLength(6);
+    expect(html).not.toContain("data-scope-preset");
+    expect(html).toContain("Read posts and settings. For site builds.");
+    expect(html).toContain("Create, edit, delete and upload. For writing apps.");
+  });
+
+  it("AccessPicker re-renders a custom scope set", () => {
+    const html = String(
+      <AccessPicker idPrefix="token" name="scopes" selectedScopes={["create", "media", "read"]} />,
+    );
+    expect(html).toMatch(/value="custom"[^>]*checked/);
+    expect(html).toMatch(/<details[^>]*open/);
+    expect(html.match(/name="scopes"[^>]*checked/g)).toHaveLength(3);
   });
 });

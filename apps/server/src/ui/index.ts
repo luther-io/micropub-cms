@@ -24,7 +24,10 @@ export {
   CopyButton,
   ErrorPage,
   PageShell,
-  ScopeCheckboxes,
+  AccessPicker,
+  READ_ONLY_SCOPES,
+  READ_WRITE_SCOPES,
+  accessLevelFor,
   StatusBanner,
   renderDocument,
   type AdminNavSection,
@@ -35,7 +38,8 @@ export {
   type HeadLink,
   type PageLayout,
   type PageShellProps,
-  type ScopeCheckboxesProps,
+  type AccessLevel,
+  type AccessPickerProps,
 } from "./components";
 export {
   AdminMediaPage,

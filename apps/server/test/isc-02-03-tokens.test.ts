@@ -263,12 +263,12 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     );
     expect(pageRes.status).toBe(200);
     const pageHtml = await pageRes.text();
-    expect(pageHtml).toContain('<fieldset class="scope-group"');
-    expect(pageHtml).toContain("<legend>Scopes</legend>");
+    expect(pageHtml).toContain('<fieldset class="access-picker"');
+    expect(pageHtml).toContain("<legend>Access</legend>");
     for (const scope of ["create", "update", "delete", "media", "read", "draft"]) {
       expect(pageHtml).toMatch(
         new RegExp(
-          `<input(?=[^>]*type="checkbox")(?=[^>]*id="scope-${scope}")(?=[^>]*name="scopes")(?=[^>]*value="${scope}")(?=[^>]*checked(?:="")?)[^>]*>`,
+          `<input(?=[^>]*type="checkbox")(?=[^>]*id="token-scope-${scope}")(?=[^>]*name="scopes")(?=[^>]*value="${scope}")(?=[^>]*checked(?:="")?)[^>]*>`,
         ),
       );
     }

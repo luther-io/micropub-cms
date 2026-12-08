@@ -1,11 +1,12 @@
-import { TOKEN_SCOPE_VALUES, type AccessTokenRecord } from "../auth/token-repo";
+import type { AccessTokenRecord } from "../auth/token-repo";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   ConfirmDialog,
   ConfirmTriggerButton,
   CopyButton,
   PageShell,
-  ScopeCheckboxes,
+  AccessPicker,
+  READ_WRITE_SCOPES,
   StatusBanner,
   renderDocument,
 } from "./components";
@@ -617,7 +618,7 @@ export function AdminTokensPage({
   const siteNameById = new Map(sites.map((s) => [s.id, s.name]));
   const activeTokens = tokens.filter((t) => !t.revokedAt);
   const revokedTokens = tokens.filter((t) => Boolean(t.revokedAt));
-  const selectedScopes = mintValues?.scopes ?? TOKEN_SCOPE_VALUES;
+  const selectedScopes = mintValues?.scopes ?? READ_WRITE_SCOPES;
 
   const showActive = statusFilter === "all" || statusFilter === "active";
   const showRevoked = statusFilter === "all" || statusFilter === "revoked";
@@ -707,12 +708,10 @@ export function AdminTokensPage({
               </div>
             </div>
 
-            <ScopeCheckboxes
-              idPrefix=""
-              legend="Scopes"
+            <AccessPicker
+              idPrefix="token"
               name="scopes"
               selectedScopes={selectedScopes}
-              showPresets
               errorId="scopes-error"
             />
 
@@ -955,10 +954,9 @@ export function IndieAuthConsentPage({
               </div>
             )}
 
-            <ScopeCheckboxes
+            <AccessPicker
               idPrefix="consent"
               name="scope"
-              legend="Permissions requested"
               selectedScopes={requestedScopes}
               errorId="consent-scopes-error"
             />
