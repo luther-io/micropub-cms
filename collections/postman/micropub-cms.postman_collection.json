@@ -2,7 +2,7 @@
   "info": {
     "name": "Micropub CMS Local API",
     "_postman_id": "4e8e3f44-94a7-4b4e-8b5b-3a9d6f4e1c01",
-    "description": "Executable Postman & Bruno collection for testing Micropub CMS (Issues #1-#9). Set `mpcmsToken` (and optionally `mpcmsReadToken`) in Collection Variables from /admin/tokens before running. Set Postman's working directory to the repository root so `collections/bruno/fixtures/*` resolve for folder 6 media uploads.",
+    "description": "Executable Postman & Bruno collection for testing Micropub CMS (Issues #1-#9). Set `mpcmsToken` (and optionally `mpcmsReadToken`) in Collection Variables from a site's Tokens page (/admin/sites/{id}/tokens) before running. Set Postman's working directory to the repository root so `collections/bruno/fixtures/*` resolve for folder 6 media uploads.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {

@@ -156,18 +156,17 @@ On **`/admin`** (or navigate to **`http://localhost:8787/admin/sites`**):
    - Leave **Default site** unchecked.
 3. Try editing `Notes Site` (e.g., rename it or add a `Deploy Webhook URL` like `https://example.com/hook`) and verify the change persists after refreshing the page.
 4. Click **Set as Default** on `Notes Site`, verify it becomes default, then switch the default back to `Main Blog` (`https://example.com`) for the remaining steps.
-5. Optional: test **Delete Site** on a temporary third site — clicking **Delete Site** opens a confirmation modal explaining that deleting a site permanently removes its posts, revokes any tokens pinned exclusively to that site, and promotes the oldest remaining site to default if the deleted site was default.
+5. Optional: test **Delete Site** on a temporary third site — clicking **Delete Site** opens a confirmation modal explaining that deleting a site permanently removes its posts, deletes that site's access tokens, and promotes the oldest remaining site to default if the deleted site was default.
 
 ---
 
 ### Step D — Access Tokens & Auth Protection (Issue #4)
 
-Navigate to **`http://localhost:8787/admin/tokens`**:
+Navigate to the site's Tokens page, **`http://localhost:8787/admin/sites/{id}/tokens`** (or open `/admin/tokens`, which redirects to your default site's Tokens page):
 
 1. **Create a scoped access token:**
    - **Name:** `Local CLI`
-   - **Scopes:** keep all checkboxes checked (`create`, `update`, `delete`, `media`, `read`, `draft`)
-   - **Site:** All sites (or leave unrestricted)
+   - **Access:** Read-write (or open **Choose scopes** to pick individual scopes)
    - Click **Copy token** immediately (the plaintext token is only shown once) and set `MPCMS_TOKEN` in your shell:
 
    ```bash
@@ -180,6 +179,8 @@ Navigate to **`http://localhost:8787/admin/tokens`**:
    set -x MPCMS_TOKEN "paste-your-token-here"
    ```
 
+   - This token belongs to the site whose Tokens page you used. Mint a second token on the Notes site's Tokens page and set it as `MPCMS_NOTES_TOKEN` the same way.
+
 2. **Verify unauthenticated requests are rejected (`401`):**
 
    ```bash
@@ -189,7 +190,7 @@ Navigate to **`http://localhost:8787/admin/tokens`**:
    **Expected:** `401 Unauthorized`.
 
 3. **Verify insufficient scopes are rejected (`403`):**
-   - Mint a second read-only token by checking only `read` (`export MPCMS_READ_TOKEN="..."` in bash/zsh, or `set -x MPCMS_READ_TOKEN "..."` in fish).
+   - Mint a second token on the same site with **Access:** Read-only (`export MPCMS_READ_TOKEN="..."` in bash/zsh, or `set -x MPCMS_READ_TOKEN "..."` in fish).
    - Try creating a post with it:
 
    ```bash
@@ -202,15 +203,15 @@ Navigate to **`http://localhost:8787/admin/tokens`**:
    **Expected:** `403 Forbidden`.
 
 4. **Revoke & delete a token, and inspect Last seen (`401`):**
-   - Click **Revoke** next to the read-only token in `/admin/tokens`, then retry `GET /micropub?q=config` with `$MPCMS_READ_TOKEN` (**Expected:** `401 Unauthorized`).
+   - Click **Revoke** next to the read-only token on the site's Tokens page, then retry `GET /micropub?q=config` with `$MPCMS_READ_TOKEN` (**Expected:** `401 Unauthorized`).
    - Optionally click **Delete** on the revoked token to permanently remove it from the list.
-   - Note that new tokens display `Last seen: Never` until used; once you run Bearer requests in Step E, refreshing `/admin/tokens` shows each token's updated **Last seen** timestamp.
+   - Note that new tokens display `Last seen: Never` until used; once you run Bearer requests in Step E, refreshing the Tokens page shows each token's updated **Last seen** timestamp.
 
 ---
 
 ### Step E — Micropub Capabilities & Creating Posts (Issue #6)
 
-Use your full `$MPCMS_TOKEN` set in Step D:
+Use your full `$MPCMS_TOKEN` set in Step D (it targets its own site). Requests for the Notes site use `$MPCMS_NOTES_TOKEN`.
 
 1. **Query Micropub configuration (`q=config`):**
 
@@ -273,11 +274,11 @@ Use your full `$MPCMS_TOKEN` set in Step D:
 
    **Expected:** `201 Created` at `https://example.com/bookmarks/indieweb-micropub-spec/`.
 
-4. **Target the second site via `mp-destination` and save a draft:**
+4. **Save a draft on the second site with its own token:**
 
    ```bash
    curl -i -X POST http://localhost:8787/micropub \
-     -H "Authorization: Bearer $MPCMS_TOKEN" \
+     -H "Authorization: Bearer $MPCMS_NOTES_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{
        "type": ["h-entry"],
@@ -289,7 +290,7 @@ Use your full `$MPCMS_TOKEN` set in Step D:
      }'
    ```
 
-   **Expected:** `201 Created` with URL starting with `https://notes.example.com/notes/.../`.
+   **Expected:** `201 Created` with URL starting with `https://notes.example.com/notes/.../`. Sending the same request with `$MPCMS_TOKEN` returns `403` "Access token is pinned to a different site".
 
 5. **Check categories (`q=category`):**
 
@@ -298,7 +299,7 @@ Use your full `$MPCMS_TOKEN` set in Step D:
      -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
-   **Expected:** `{"categories":["indieweb","testing","writing"]}` (distinct sorted categories from the default site).
+   **Expected:** `{"categories":["indieweb","testing","writing"]}` (distinct sorted categories from the token's site).
 
 6. **Verify unsupported post types are rejected (`400`):**
 
@@ -320,7 +321,7 @@ Use your full `$MPCMS_TOKEN` set in Step D:
 
 ### Step F — Listing & Querying Posts (`q=source`, Issue #7)
 
-1. **List published posts on the default site:**
+1. **List published posts on the token's site:**
 
    ```bash
    curl -s "http://localhost:8787/micropub?q=source&limit=10&offset=0" \
@@ -333,7 +334,7 @@ Use your full `$MPCMS_TOKEN` set in Step D:
 
    ```bash
    curl -s "http://localhost:8787/micropub?q=source&mp-destination=https://notes.example.com&post-status=all" \
-     -H "Authorization: Bearer $MPCMS_TOKEN"
+     -H "Authorization: Bearer $MPCMS_NOTES_TOKEN"
    ```
 
    **Expected:** Includes the draft post from Step E.4 with `"post-status": ["draft"]`.
@@ -430,7 +431,7 @@ Use your full `$MPCMS_TOKEN` set in Step D:
      -H "Authorization: Bearer $MPCMS_TOKEN"
    ```
 
-   **Expected:** `items` newest first (`url`, `published`, `name`, `content-type`, `size`) for the default site only. Add `&mp-destination=https://notes.example.com` to list the second site.
+   **Expected:** `items` newest first (`url`, `published`, `name`, `content-type`, `size`) for the token's site only. Use `$MPCMS_NOTES_TOKEN` to list the second site; `&mp-destination=` with the other site's URL returns `403`.
 
 4. **Create a Photo with a multipart file upload (`POST /micropub`):**
 
