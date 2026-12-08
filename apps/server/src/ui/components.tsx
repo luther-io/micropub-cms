@@ -2,6 +2,7 @@ import type { Child } from "hono/jsx";
 import { raw } from "hono/html";
 import { TOKEN_SCOPES, type TokenScopeDefinition } from "../auth/token-repo";
 import type { NoticeBanner } from "./notices";
+import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
 
 /** Navigation tab identifier in the authenticated admin shell. */
@@ -191,21 +192,7 @@ const UI_RUNTIME_SCRIPT = [
 ].join("\n");
 
 function BrandIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <polyline points="7 8 3 12 7 16" />
-      <polyline points="17 8 21 12 17 16" />
-      <line x1="14" y1="4" x2="10" y2="20" />
-    </svg>
-  );
+  return raw(BRAND_MARK_SVG);
 }
 
 function SunIcon() {
@@ -495,6 +482,7 @@ export function PageShell({
         <meta name="color-scheme" content="light" />
         <script>{raw(FOUC_THEME_SCRIPT)}</script>
         <meta name="theme-color" content="#f4f6fb" />
+        <link rel="icon" href={FAVICON_PATH} type="image/svg+xml" />
         {headLinks?.map((link) => (
           <link key={`${link.rel}:${link.href}`} rel={link.rel} href={link.href} />
         ))}

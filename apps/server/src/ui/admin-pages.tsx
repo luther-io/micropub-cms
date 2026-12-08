@@ -783,7 +783,7 @@ export interface MintedTokenPageProps {
 export function MintedTokenPage({ plaintext, record, siteLabel, csrfToken }: MintedTokenPageProps) {
   return (
     <PageShell
-      title="Access token minted — Micropub CMS"
+      title={`Access token minted: ${record.name} — Micropub CMS`}
       showNav
       activeNav="tokens"
       csrfToken={csrfToken}
@@ -880,7 +880,7 @@ export function IndieAuthConsentPage({
   }
 
   return (
-    <PageShell title="Authorize application — Micropub CMS" showNav layout="centered">
+    <PageShell title={`Authorize ${clientHost} — Micropub CMS`} showNav layout="centered">
       <section class="panel consent-panel" aria-labelledby="consent-heading">
         <div class="panel-header">
           <h2 id="consent-heading">IndieAuth consent</h2>
