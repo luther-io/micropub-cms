@@ -154,10 +154,11 @@ The Environment only accepts deployments from `main`, so anyone who can push str
 gh api repos/{owner}/{repo}/rulesets
 ```
 
-Release PRs opened with the default `GITHUB_TOKEN` do not trigger `CI`, so the required job would never start on them. Ask the human to create a fine-grained personal access token (or GitHub App token) limited to this repository with **Contents: Read and write** and **Pull requests: Read and write**, and store it out-of-band as a repository secret:
+Ask the human to install a release GitHub App on this repository with **Contents: Read and write** and **Pull requests: Read and write**. Have them set the app's Client ID and downloaded private key out-of-band at repository scope:
 
 ```bash
-gh secret set RELEASE_PLEASE_TOKEN
+gh variable set RELEASE_APP_CLIENT_ID --body 'YOUR_APP_CLIENT_ID'
+gh secret set RELEASE_APP_PRIVATE_KEY < /path/to/downloaded-key.pem
 ```
 
 ### Step 7 — Human-Only Credential Handoffs (Out of Band)
