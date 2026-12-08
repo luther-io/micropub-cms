@@ -379,7 +379,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(sitesHtml).toContain('data-warn-unsaved="true"');
   });
 
-  it("renders #19 site Tokens page with presets, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
+  it("renders #19 site Tokens page with the access picker, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });

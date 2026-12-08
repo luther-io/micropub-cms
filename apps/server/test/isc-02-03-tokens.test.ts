@@ -251,7 +251,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     expect(html).toContain("navigator.clipboard.writeText");
   });
 
-  it("renders scopes as accessible checkboxes on the site Tokens page and handles multi-checkbox form submission and invalid scopes", async () => {
+  it("renders the access picker with scope checkboxes on the site Tokens page and handles multi-checkbox form submission and invalid scopes", async () => {
     const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const pageRes = await app.fetch(

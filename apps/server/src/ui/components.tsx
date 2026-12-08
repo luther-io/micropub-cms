@@ -153,6 +153,8 @@ const UI_RUNTIME_SCRIPT = [
   "        event.preventDefault();",
   '        errorEl.textContent="Select at least one scope.";',
   '        group.setAttribute("aria-invalid","true");',
+  '        var details=boxes[0]?boxes[0].closest("details"):null;',
+  "        if(details){details.open=true;}",
   "        if(boxes[0]){boxes[0].focus();}",
   "      }",
   "    });",

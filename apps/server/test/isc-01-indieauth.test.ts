@@ -593,6 +593,8 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
         testEnv,
       );
       expect(tokenRes.status).toBe(200);
+      const tokenBody = (await tokenRes.json()) as { me: string };
+      expect(tokenBody.me).toBe("https://site-b.example.com");
       const row = await testEnv.DB.prepare("SELECT site_id FROM access_tokens").first<{
         site_id: string;
       }>();

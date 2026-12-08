@@ -1150,7 +1150,6 @@ details.edit-drawer[open] > summary {
   overflow-wrap: anywhere;
 }
 
-.scope-group,
 .access-picker,
 .checkbox-list {
   display: flex;
@@ -1161,7 +1160,6 @@ details.edit-drawer[open] > summary {
   border: 0;
 }
 
-.scope-group legend,
 .access-picker legend,
 .checkbox-list legend {
   margin-bottom: 0.45rem;
