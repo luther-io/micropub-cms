@@ -354,7 +354,9 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     for (const site of [siteA, siteB]) {
       expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/posts"`);
       expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/media"`);
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/tokens"`);
     }
+    expect(sitesHtml).toContain("deletes its access tokens.");
 
     const postsHtml = await (await page(`/admin/sites/${siteA.id}/posts`)).text();
     expect(postsHtml).toContain("No posts on this site yet.");
@@ -366,9 +368,32 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     const mediaHtml = await (await page(`/admin/sites/${siteA.id}/media`)).text();
     expect(mediaHtml).toContain("No images on this site yet.");
 
+    expect(postsHtml).toContain(
+      `<a href="/admin/sites/${siteA.id}/tokens" class="filter-pill">Tokens</a>`,
+    );
+    expect(mediaHtml).toContain(
+      `<a href="/admin/sites/${siteA.id}/tokens" class="filter-pill">Tokens</a>`,
+    );
+
     // The old top-level viewer routes are gone.
     for (const path of ["/admin/posts", "/admin/media"]) {
       expect((await page(path)).status).toBe(404);
     }
+  });
+
+  it("ISC-2: drops the top-level Tokens nav and links the overview to each site's Tokens page", async () => {
+    const { siteA, siteB, page } = await seed();
+
+    const sitesHtml = await (await page("/admin/sites")).text();
+    expect(sitesHtml).not.toContain('href="/admin/tokens"');
+
+    const overviewHtml = await (await page("/admin")).text();
+    expect(overviewHtml).not.toContain('href="/admin/tokens"');
+    expect(overviewHtml).toContain(`href="/admin/sites/${siteA.id}/tokens#mint-token"`);
+    for (const site of [siteA, siteB]) {
+      expect(overviewHtml).toContain(`href="/admin/sites/${site.id}/tokens"`);
+    }
+    expect(overviewHtml).toMatch(/Site A<\/a>: 1 active/);
+    expect(overviewHtml).toMatch(/Site B<\/a>: 1 active/);
   });
 });

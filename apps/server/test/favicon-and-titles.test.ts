@@ -7,6 +7,7 @@ import type { PostRecord } from "../src/posts/types";
 import type { SiteRecord } from "../src/sites/site-repo";
 import {
   renderAdminPostDetailPage,
+  renderAdminTokensPage,
   renderIndieAuthConsentPage,
   renderMintedTokenPage,
 } from "../src/ui";
@@ -91,10 +92,15 @@ describe("favicon and page titles", () => {
           plaintext: "secret",
           record,
           siteLabel: "Notes",
+          backHref: "/admin/sites/site-1/tokens",
           csrfToken: "x",
         }),
       ),
     ).toBe("Access token minted: OutPost on Mac — Micropub CMS");
+
+    expect(titleOf(renderAdminTokensPage({ site, tokens: [record], csrfToken: "x" }))).toBe(
+      "Access tokens — Notes — Micropub CMS",
+    );
 
     expect(
       titleOf(

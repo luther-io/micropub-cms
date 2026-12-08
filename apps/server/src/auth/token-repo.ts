@@ -25,6 +25,7 @@ export interface MintTokenInput {
 export interface TokenRepository {
   mintToken(input: MintTokenInput): Promise<{ record: AccessTokenRecord; plaintext: string }>;
   listByUser(userId: string): Promise<AccessTokenRecord[]>;
+  findByIdForUser(id: string, userId: string): Promise<AccessTokenRecord | null>;
   findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null>;
   revoke(id: string, userId: string): Promise<boolean>;
   revokeByPlaintext(plaintext: string): Promise<boolean>;
@@ -157,6 +158,14 @@ export class D1TokenRepository implements TokenRepository {
       .bind(userId)
       .all<AccessTokenRow>();
     return results.map(mapTokenRow);
+  }
+
+  async findByIdForUser(id: string, userId: string): Promise<AccessTokenRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${TOKEN_COLS} FROM access_tokens WHERE id = ? AND user_id = ?`)
+      .bind(id, userId)
+      .first<AccessTokenRow>();
+    return row ? mapTokenRow(row) : null;
   }
 
   async findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null> {

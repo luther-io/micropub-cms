@@ -634,6 +634,20 @@ p {
   color: var(--text-secondary);
 }
 
+.stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stat-list a {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* Structured endpoint & metadata rows */
 .kv-list {
   display: flex;
@@ -1429,6 +1443,7 @@ dialog .actions {
   .access-level,
   .scope-details > summary,
   .theme-toggle,
+  .stat-list a,
   details.edit-drawer > summary {
     min-height: 44px;
   }

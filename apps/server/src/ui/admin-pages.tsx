@@ -11,8 +11,9 @@ import {
   renderDocument,
 } from "./components";
 import type { NoticeBanner } from "./notices";
+import { SiteViewerHeader, siteViewerPath } from "./viewer-pages";
 
-/** Filter modes for `/admin/tokens`. */
+/** Filter modes for a Site's Tokens page. */
 export type TokenStatusFilter = "all" | "active" | "revoked";
 
 /** Submitted site form values preserved across validation re-renders. */
@@ -28,7 +29,6 @@ export interface SiteFormValues {
 export interface MintTokenFormValues {
   name: string;
   scopes: string[];
-  siteId: string;
 }
 
 /** Props for `/admin` overview page. */
@@ -51,8 +51,12 @@ export function AdminOverviewPage({
   notice,
 }: AdminOverviewPageProps) {
   const defaultSite = sites.find((s) => s.isDefault) ?? null;
+  const mintSite = defaultSite ?? sites[0] ?? null;
   const activeTokens = tokens.filter((t) => !t.revokedAt);
-  const revokedCount = tokens.length - activeTokens.length;
+  const activeCountBySite = new Map<string, number>();
+  for (const t of activeTokens) {
+    if (t.siteId) activeCountBySite.set(t.siteId, (activeCountBySite.get(t.siteId) ?? 0) + 1);
+  }
   const micropubUrl = `${serverBaseUrl}/micropub`;
   const indieAuthUrl = `${serverBaseUrl}/.well-known/oauth-authorization-server`;
   const discoveryTags = [
@@ -81,7 +85,14 @@ export function AdminOverviewPage({
             <a href="/admin/sites#add-site" class="btn btn-secondary">
               Add site
             </a>
-            <a href="/admin/tokens#mint-token" class="btn btn-primary">
+            <a
+              href={
+                mintSite
+                  ? `${siteViewerPath(mintSite.id, "tokens")}#mint-token`
+                  : "/admin/sites#add-site"
+              }
+              class="btn btn-primary"
+            >
               Mint access token
             </a>
           </div>
@@ -115,18 +126,20 @@ export function AdminOverviewPage({
           <span class="stat-label">Active access tokens</span>
           <span class="stat-value">{activeTokens.length}</span>
           <div class="stat-meta">
-            {revokedCount > 0 ? (
-              <span>
-                {revokedCount} revoked {revokedCount === 1 ? "token" : "tokens"} in audit history.
-              </span>
+            {sites.length === 0 ? (
+              <span>Add a site to issue access tokens for it.</span>
             ) : (
-              <span>Issue scoped Bearer tokens for Micropub clients or static builds.</span>
+              <ul class="stat-list">
+                {sites.map((site) => (
+                  <li key={site.id}>
+                    <span>
+                      <a href={siteViewerPath(site.id, "tokens")}>{site.name}</a>:{" "}
+                      {activeCountBySite.get(site.id) ?? 0} active
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
-          </div>
-          <div>
-            <a href="/admin/tokens" class="btn btn-sm btn-secondary">
-              Manage access tokens
-            </a>
           </div>
         </div>
       </section>
@@ -381,6 +394,9 @@ export function AdminSitesPage({
                       <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/media`}>
                         Media
                       </a>
+                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/tokens`}>
+                        Tokens
+                      </a>
                       {!site.isDefault && (
                         <form method="post" action={`/admin/sites/${site.id}/default`}>
                           <input type="hidden" name="csrf_token" value={csrfToken} />
@@ -428,7 +444,7 @@ export function AdminSitesPage({
                     id={`delete-site-${site.id}`}
                     titleId={`delete-site-title-${site.id}`}
                     title={`Delete ${site.name}?`}
-                    description={`This permanently deletes ${site.name} (${site.siteUrl}) and all posts belonging to it, and revokes any access tokens pinned exclusively to this site.`}
+                    description={`This permanently deletes ${site.name} (${site.siteUrl}) and all posts belonging to it, and deletes its access tokens.`}
                     action={`/admin/sites/${site.id}/delete`}
                     csrfToken={csrfToken}
                     confirmLabel="Delete site"
@@ -490,10 +506,11 @@ export function renderAdminSitesPage(props: AdminSitesPageProps): string {
   return renderDocument(<AdminSitesPage {...props} />);
 }
 
-/** Props for `/admin/tokens` management page. */
+/** Props for a Site's Tokens page (`/admin/sites/:id/tokens`). */
 export interface AdminTokensPageProps {
+  site: SiteRecord;
+  /** The Site's access tokens only. */
   tokens: readonly AccessTokenRecord[];
-  sites: readonly SiteRecord[];
   csrfToken: string;
   statusFilter?: TokenStatusFilter;
   notice?: NoticeBanner | null;
@@ -501,16 +518,7 @@ export interface AdminTokensPageProps {
   mintValues?: MintTokenFormValues;
 }
 
-function TokenRow({
-  token,
-  siteNameById,
-  csrfToken,
-}: {
-  token: AccessTokenRecord;
-  siteNameById: ReadonlyMap<string, string>;
-  csrfToken: string;
-}) {
-  const siteLabel = token.siteId ? (siteNameById.get(token.siteId) ?? token.siteId) : "All sites";
+function TokenRow({ token, csrfToken }: { token: AccessTokenRecord; csrfToken: string }) {
   const isRevoked = Boolean(token.revokedAt);
 
   return (
@@ -528,7 +536,7 @@ function TokenRow({
           </div>
           <div class="token-meta-row">
             <span>
-              Site: {siteLabel} · Status:{" "}
+              Status:{" "}
               {token.revokedAt ? (
                 <>
                   Revoked (
@@ -605,17 +613,17 @@ function TokenRow({
   );
 }
 
-/** `/admin/tokens` management page with scope presets, confirmation dialogs, and status filters. */
+/** A Site's Tokens page with the create form, confirmation dialogs, and status filters. */
 export function AdminTokensPage({
+  site,
   tokens,
-  sites,
   csrfToken,
   statusFilter = "all",
   notice,
   mintError,
   mintValues,
 }: AdminTokensPageProps) {
-  const siteNameById = new Map(sites.map((s) => [s.id, s.name]));
+  const tokensPath = siteViewerPath(site.id, "tokens");
   const activeTokens = tokens.filter((t) => !t.revokedAt);
   const revokedTokens = tokens.filter((t) => Boolean(t.revokedAt));
   const selectedScopes = mintValues?.scopes ?? READ_WRITE_SCOPES;
@@ -625,46 +633,18 @@ export function AdminTokensPage({
 
   return (
     <PageShell
-      title="Access tokens — Micropub CMS"
+      title={`Access tokens — ${site.name} — Micropub CMS`}
       showNav
-      activeNav="tokens"
+      activeNav="sites"
       csrfToken={csrfToken}
       notice={notice}
     >
-      <div class="page-header">
-        <div class="page-header-row">
-          <div>
-            <h1>Access tokens</h1>
-            <p class="subtitle">
-              Create scoped tokens for Micropub clients and site builds, and revoke ones you no
-              longer use.
-            </p>
-          </div>
-          <nav class="filter-bar" aria-label="Token status filter">
-            <a
-              href="/admin/tokens?status=all"
-              class="filter-pill"
-              aria-current={statusFilter === "all" ? "true" : undefined}
-            >
-              All ({tokens.length})
-            </a>
-            <a
-              href="/admin/tokens?status=active"
-              class="filter-pill"
-              aria-current={statusFilter === "active" ? "true" : undefined}
-            >
-              Active ({activeTokens.length})
-            </a>
-            <a
-              href="/admin/tokens?status=revoked"
-              class="filter-pill"
-              aria-current={statusFilter === "revoked" ? "true" : undefined}
-            >
-              Revoked ({revokedTokens.length})
-            </a>
-          </nav>
-        </div>
-      </div>
+      <SiteViewerHeader
+        site={site}
+        active="tokens"
+        heading={`Access tokens for ${site.name}`}
+        subtitle="Create scoped tokens for Micropub clients and site builds, and revoke ones you no longer use."
+      />
 
       <section id="mint-token" class="panel" aria-labelledby="mint-token-heading">
         <div class="panel-header">
@@ -675,7 +655,7 @@ export function AdminTokensPage({
           <form
             id="mint-token-form"
             method="post"
-            action="/admin/tokens"
+            action={tokensPath}
             data-require-scopes="true"
             class="stack-sm"
           >
@@ -692,19 +672,6 @@ export function AdminTokensPage({
                   value={mintValues?.name ?? ""}
                   required
                 />
-              </div>
-              <div class="field">
-                <label htmlFor="token-site">Limit to one site (optional)</label>
-                <select id="token-site" name="site_id">
-                  <option value="" selected={!mintValues?.siteId}>
-                    All sites
-                  </option>
-                  {sites.map((s) => (
-                    <option key={s.id} value={s.id} selected={mintValues?.siteId === s.id}>
-                      {s.name} ({s.siteUrl})
-                    </option>
-                  ))}
-                </select>
               </div>
             </div>
 
@@ -724,6 +691,30 @@ export function AdminTokensPage({
         </div>
       </section>
 
+      <nav class="filter-bar" aria-label="Token status filter">
+        <a
+          href={`${tokensPath}?status=all`}
+          class="filter-pill"
+          aria-current={statusFilter === "all" ? "true" : undefined}
+        >
+          All ({tokens.length})
+        </a>
+        <a
+          href={`${tokensPath}?status=active`}
+          class="filter-pill"
+          aria-current={statusFilter === "active" ? "true" : undefined}
+        >
+          Active ({activeTokens.length})
+        </a>
+        <a
+          href={`${tokensPath}?status=revoked`}
+          class="filter-pill"
+          aria-current={statusFilter === "revoked" ? "true" : undefined}
+        >
+          Revoked ({revokedTokens.length})
+        </a>
+      </nav>
+
       {showActive && (
         <section class="panel" aria-labelledby="active-tokens-heading">
           <div class="panel-header">
@@ -736,7 +727,7 @@ export function AdminTokensPage({
           ) : (
             <div class="token-list">
               {activeTokens.map((t) => (
-                <TokenRow key={t.id} token={t} siteNameById={siteNameById} csrfToken={csrfToken} />
+                <TokenRow key={t.id} token={t} csrfToken={csrfToken} />
               ))}
             </div>
           )}
@@ -755,7 +746,7 @@ export function AdminTokensPage({
           ) : (
             <div class="token-list">
               {revokedTokens.map((t) => (
-                <TokenRow key={t.id} token={t} siteNameById={siteNameById} csrfToken={csrfToken} />
+                <TokenRow key={t.id} token={t} csrfToken={csrfToken} />
               ))}
             </div>
           )}
@@ -765,26 +756,34 @@ export function AdminTokensPage({
   );
 }
 
-/** Renders the `/admin/tokens` HTML document. */
+/** Renders a Site's Tokens page HTML document. */
 export function renderAdminTokensPage(props: AdminTokensPageProps): string {
   return renderDocument(<AdminTokensPage {...props} />);
 }
 
-/** Props for newly minted access token reveal screen (`POST /admin/tokens` 201 HTML). */
+/** Props for newly minted access token reveal screen (`POST /admin/sites/:id/tokens` 201 HTML). */
 export interface MintedTokenPageProps {
   plaintext: string;
   record: AccessTokenRecord;
   siteLabel: string;
+  /** The token's Site Tokens page. */
+  backHref: string;
   csrfToken: string;
 }
 
 /** Displays a newly minted plaintext Bearer token once with summary metadata and copy affordance. */
-export function MintedTokenPage({ plaintext, record, siteLabel, csrfToken }: MintedTokenPageProps) {
+export function MintedTokenPage({
+  plaintext,
+  record,
+  siteLabel,
+  backHref,
+  csrfToken,
+}: MintedTokenPageProps) {
   return (
     <PageShell
       title={`Access token minted: ${record.name} — Micropub CMS`}
       showNav
-      activeNav="tokens"
+      activeNav="sites"
       csrfToken={csrfToken}
     >
       <div class="page-header">
@@ -832,7 +831,7 @@ export function MintedTokenPage({ plaintext, record, siteLabel, csrfToken }: Min
         </div>
 
         <div class="panel-footer">
-          <a href="/admin/tokens" class="btn btn-secondary">
+          <a href={backHref} class="btn btn-secondary">
             Back to access tokens
           </a>
         </div>

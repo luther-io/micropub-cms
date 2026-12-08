@@ -205,7 +205,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(tokenFormErrRes.headers.get("content-type")).toContain("text/html");
     const tokenFormErrHtml = await tokenFormErrRes.text();
     expect(tokenFormErrHtml).toContain("Unsupported scope(s): bogus");
-    expect(tokenFormErrHtml).toContain('href="/admin/tokens"');
+    expect(tokenFormErrHtml).toContain('href="/admin/sites"');
 
     // JSON callers continue receiving JSON
     const tokenJsonErrRes = await app.fetch(
@@ -376,7 +376,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(sitesHtml).toContain('data-warn-unsaved="true"');
   });
 
-  it("renders #19 /admin/tokens with presets, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
+  it("renders #19 site Tokens page with presets, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -399,7 +399,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
 
     const badMintRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -421,7 +421,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(badMintHtml).toContain("data-access-picker");
 
     const mintedRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -432,7 +432,6 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
           csrf_token: csrfToken,
           name: "CLI Consumer",
           scopes: "read",
-          site_id: siteId,
         }).toString(),
       }),
       testEnv,
@@ -447,13 +446,13 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
 
     const activeFilterHtml = await (
       await app.fetch(
-        new Request("http://localhost:8787/admin/tokens?status=active", {
+        new Request(`http://localhost:8787/admin/sites/${siteId}/tokens?status=active`, {
           headers: { Cookie: cookieHeader },
         }),
         testEnv,
       )
     ).text();
-    expect(activeFilterHtml).toContain('href="/admin/tokens?status=active"');
+    expect(activeFilterHtml).toContain(`href="/admin/sites/${siteId}/tokens?status=active"`);
     expect(activeFilterHtml).toContain("Revoke CLI Consumer?");
     expect(activeFilterHtml).toContain("Delete CLI Consumer?");
   });

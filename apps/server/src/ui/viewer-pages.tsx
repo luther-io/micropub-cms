@@ -60,20 +60,31 @@ function RelativeTime({ iso }: { iso: string }) {
   );
 }
 
-/** Admin path of a Site's read-only viewer section. */
-function siteViewerPath(siteId: string, section: "posts" | "media"): string {
+/** Section of a Site's admin sub-pages. */
+export type SiteSection = "posts" | "media" | "tokens";
+
+/** Admin path of a Site's sub-page section. */
+export function siteViewerPath(siteId: string, section: SiteSection): string {
   return `/admin/sites/${encodeURIComponent(siteId)}/${section}`;
 }
 
-/** Breadcrumb, heading, and Posts/Media tabs shared by a Site's viewer lists. */
-function SiteViewerHeader({
+const SITE_SECTIONS: ReadonlyArray<{ key: SiteSection; label: string }> = [
+  { key: "posts", label: "Posts" },
+  { key: "media", label: "Media" },
+  { key: "tokens", label: "Tokens" },
+];
+
+/** Breadcrumb, heading, and Posts/Media/Tokens tabs shared by a Site's sub-pages. */
+export function SiteViewerHeader({
   site,
   active,
   subtitle,
+  heading = site.name,
 }: {
   site: SiteRecord;
-  active: "posts" | "media";
+  active: SiteSection;
   subtitle: string;
+  heading?: string;
 }) {
   return (
     <div class="page-header">
@@ -84,24 +95,20 @@ function SiteViewerHeader({
       </nav>
       <div class="page-header-row">
         <div>
-          <h1>{site.name}</h1>
+          <h1>{heading}</h1>
           <p class="subtitle">{subtitle}</p>
         </div>
         <nav class="filter-bar" aria-label="Site content">
-          <a
-            href={siteViewerPath(site.id, "posts")}
-            class="filter-pill"
-            aria-current={active === "posts" ? "true" : undefined}
-          >
-            Posts
-          </a>
-          <a
-            href={siteViewerPath(site.id, "media")}
-            class="filter-pill"
-            aria-current={active === "media" ? "true" : undefined}
-          >
-            Media
-          </a>
+          {SITE_SECTIONS.map((section) => (
+            <a
+              key={section.key}
+              href={siteViewerPath(site.id, section.key)}
+              class="filter-pill"
+              aria-current={active === section.key ? "true" : undefined}
+            >
+              {section.label}
+            </a>
+          ))}
         </nav>
       </div>
     </div>
