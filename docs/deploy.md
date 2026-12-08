@@ -90,13 +90,14 @@ Both runtime secrets belong on the Worker. GitHub Actions doesn't need their val
 
 1. Open **Settings → Environments**, create or select `staging`, and under **Deployment branches and tags** choose **Selected branches and tags**. Add the **branch** `main`. Verify that it's the only entry; remove wildcard or tag entries.
 2. Open **Settings → Rules → Rulesets**. Verify an **active** ruleset for `main` requires pull requests, blocks force pushes, and requires the GitHub Actions status check **`tests_before_deploy`**. If the check isn't listed, let the CI workflow pass on a pull request first. Confirm these protections before adding deployment credentials.
-3. For release-please, create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) with your repository owner as **Resource owner**, access only to this repository, and **Contents** and **Pull requests** set to **Read and write**. If your organization requires approval, wait for approval. Paste the token at this prompt:
+3. For release-please, install a GitHub App on this repository with **Contents** and **Pull requests** set to **Read and write**. On the app's **General** page, copy the **Client ID** and generate a private key. Set both at repository scope:
 
    ```fish
-   gh secret set RELEASE_PLEASE_TOKEN
+   gh variable set RELEASE_APP_CLIENT_ID --body 'YOUR_APP_CLIENT_ID'
+   gh secret set RELEASE_APP_PRIVATE_KEY < /path/to/downloaded-key.pem
    ```
 
-   This is a **repository secret** so release-please can open release pull requests that trigger CI. It grants no Cloudflare access.
+   The release workflow uses the private key to mint a short-lived installation token on each run.
 
 ### 4. Create the Cloudflare deploy token
 

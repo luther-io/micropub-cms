@@ -161,13 +161,7 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
     // Top-level permissions default to contents: read.
     assert.match(deployYml, /^permissions:\n\s+contents:\s*read\b/m);
 
-    // Only release-please gets write permissions.
-    const writeMatches = deployYml.match(/:\s*write\b/g) ?? [];
-    assert.equal(writeMatches.length, 2, "Expected write permissions only on release-please");
-    assert.match(
-      deployYml,
-      /release-please:[\s\S]*?permissions:\n\s+contents:\s*write\n\s+pull-requests:\s*write/,
-    );
+    assert.doesNotMatch(deployYml, /:\s*write\b/);
 
     // Every job gates on DEPLOY_ENABLED == 'true'.
     for (const job of ["release-please", "verify", "deploy-staging", "deploy-production"]) {
@@ -193,8 +187,9 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
       /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
     );
 
-    // Release PRs can trigger CI when RELEASE_PLEASE_TOKEN is set; forks fall back to the default token.
-    assert.match(deployYml, /token: \$\{\{ secrets\.RELEASE_PLEASE_TOKEN \|\| github\.token \}\}/);
+    assert.match(deployYml, /client-id: \$\{\{ vars\.RELEASE_APP_CLIENT_ID \}\}/);
+    assert.match(deployYml, /private-key: \$\{\{ secrets\.RELEASE_APP_PRIVATE_KEY \}\}/);
+    assert.match(deployYml, /token: \$\{\{ steps\.release-app\.outputs\.token \}\}/);
 
     // Manual deploys refuse commits that predate the deploy automation.
     assert.match(deployYml, /git cat-file -e "\$\{TARGET_SHA\}:\$\{required\}"/);
