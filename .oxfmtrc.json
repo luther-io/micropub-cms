@@ -6,5 +6,5 @@
   "semi": true,
   "singleQuote": false,
   "trailingComma": "all",
-  "ignorePatterns": ["pnpm-lock.yaml", "collections/**", ".wrangler/**"]
+  "ignorePatterns": ["/CHANGELOG.md", "pnpm-lock.yaml", "collections/**", ".wrangler/**"]
 }
