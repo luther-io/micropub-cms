@@ -99,7 +99,8 @@ export class D1TokenRepository implements TokenRepository {
     input: MintTokenInput,
   ): Promise<{ record: AccessTokenRecord; plaintext: string }> {
     const name = input.name.trim();
-    if (!input.siteId?.trim()) {
+    const siteId = input.siteId?.trim();
+    if (!siteId) {
       throw new Error("Token site is required");
     }
     if (!name) {
@@ -123,7 +124,7 @@ export class D1TokenRepository implements TokenRepository {
       .bind(
         id,
         input.userId,
-        input.siteId ?? null,
+        siteId,
         name,
         tokenHash,
         scopes.join(" "),
@@ -137,7 +138,7 @@ export class D1TokenRepository implements TokenRepository {
       record: {
         id,
         userId: input.userId,
-        siteId: input.siteId ?? null,
+        siteId,
         name,
         scopes,
         clientId: input.clientId ?? null,

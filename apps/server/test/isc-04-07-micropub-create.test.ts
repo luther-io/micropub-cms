@@ -114,7 +114,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
   }
 
   it("ISC-4: q=config and q=syndicate-to return media-endpoint, destinations, 5 post-types, and empty syndicate-to", async () => {
-    const { app, tokenA } = await seedSitesAndTokens();
+    const { app, tokenA, tokenB } = await seedSitesAndTokens();
 
     const cfgRes = await app.fetch(
       new Request("http://localhost:8787/micropub?q=config", {
@@ -148,6 +148,16 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     );
     expect(synRes.status).toBe(200);
     expect(await synRes.json()).toEqual({ "syndicate-to": [] });
+
+    const cfgBRes = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=config", {
+        headers: { Authorization: `Bearer ${tokenB}` },
+      }),
+      testEnv,
+    );
+    expect(cfgBRes.status).toBe(200);
+    const cfgB = (await cfgBRes.json()) as { destination: Array<{ uid: string; name: string }> };
+    expect(cfgB.destination).toEqual([{ uid: "https://site-b.example.com", name: "Site B" }]);
   });
 
   it("ISC-6: creates Article, Note, Photo, Bookmark, Reply, and drafts via JSON, form, and multipart with non-dated slugs", async () => {
