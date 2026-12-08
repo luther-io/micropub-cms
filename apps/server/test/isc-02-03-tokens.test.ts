@@ -732,7 +732,7 @@ describe("ISC-2: per-site Tokens page", () => {
   }
 
   it("ISC-2: isolates tokens per site", async () => {
-    const { siteA, siteB, tokenA, tokenB, getHtml, get } = await setupTwoSites();
+    const { siteA, siteB, tokenA, tokenB, getHtml, get, postForm } = await setupTwoSites();
     const html = await getHtml(`/admin/sites/${siteA.id}/tokens?status=all`);
     expect(html).toContain("Access tokens for Site A");
     expect(html).toContain(tokenA.record.name);
@@ -751,6 +751,12 @@ describe("ISC-2: per-site Tokens page", () => {
     };
     expect(json.site.id).toBe(siteB.id);
     expect(json.tokens.map((t) => t.name)).toEqual(["Token for B"]);
+
+    const revoke = await postForm(`/admin/tokens/${tokenB.record.id}/revoke`, {});
+    expect(revoke.status).toBe(303);
+    const revokedHtml = await getHtml(`/admin/sites/${siteA.id}/tokens?status=revoked`);
+    expect(revokedHtml).not.toContain(tokenB.record.name);
+    expect(revokedHtml).toContain("Revoked (0)");
   });
 
   it("ISC-2: site tokens page 404s for another user's site", async () => {
@@ -793,6 +799,27 @@ describe("ISC-2: per-site Tokens page", () => {
       "SELECT site_id FROM access_tokens WHERE name = 'Build'",
     ).first<{ site_id: string }>();
     expect(row?.site_id).toBe(siteB.id);
+  });
+
+  it("ISC-2: rejects a site page mint without a CSRF token", async () => {
+    const { app, cookieHeader, siteA } = await setupTwoSites();
+    const res = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${siteA.id}/tokens`, {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({ name: "No CSRF", scopes: "read" }).toString(),
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(403);
+    const row = await testEnv.DB.prepare(
+      "SELECT id FROM access_tokens WHERE name = 'No CSRF'",
+    ).first();
+    expect(row).toBeNull();
   });
 
   it("ISC-2: re-renders a custom scope set after an error", async () => {

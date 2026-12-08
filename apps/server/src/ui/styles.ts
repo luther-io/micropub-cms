@@ -1242,6 +1242,8 @@ details.edit-drawer[open] > summary {
 .scope-details > summary {
   display: flex;
   align-items: center;
+  gap: 0.45rem;
+  list-style: none;
   min-height: 2rem;
   padding: 0.25rem 0.65rem;
   border-radius: var(--radius-md);
@@ -1249,6 +1251,22 @@ details.edit-drawer[open] > summary {
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.scope-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Disclosure marker: \`display: flex\` drops the native one. Reduced motion is handled globally. */
+.scope-details > summary::before {
+  content: "▸";
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  transition: transform 0.14s ease;
+}
+
+.scope-details[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 .scope-details > summary:hover {

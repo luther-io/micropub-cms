@@ -267,6 +267,9 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(rendered.split("</header>")[0]).not.toContain("data-theme-toggle");
     expect(rendered).toContain('for="mint-scope-create"');
     expect(rendered).toContain('id="mint-scope-create"');
+    // The flex summary keeps a visible disclosure marker that turns when open.
+    expect(rendered).toMatch(/\.scope-details > summary::before \{\s*content: "▸";/);
+    expect(rendered).toContain(".scope-details[open] > summary::before {");
     expect(rendered).toContain('command="show-modal"');
     expect(rendered).toContain('commandfor="del-1"');
     expect(rendered).toContain('<dialog id="del-1" aria-labelledby="del-1-title">');
