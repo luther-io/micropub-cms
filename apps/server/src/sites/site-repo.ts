@@ -81,6 +81,28 @@ export function normalizeSiteUrl(raw: string): string {
   });
 }
 
+/** Message shown when a Site URL points at the CMS itself instead of the public website. */
+export const SITE_URL_IS_SERVER_ERROR =
+  "Site URL is this CMS's address. Enter your public website's address instead.";
+
+/**
+ * Throws when `raw` resolves to the same origin as the CMS server. Malformed input is
+ * left for `normalizeSiteUrl` to reject with its own message.
+ */
+export function assertSiteUrlIsNotServer(raw: string, serverBaseUrl: string): void {
+  let siteOrigin: string;
+  let serverOrigin: string;
+  try {
+    siteOrigin = new URL(normalizeSiteUrl(raw)).origin;
+    serverOrigin = new URL(serverBaseUrl).origin;
+  } catch {
+    return;
+  }
+  if (siteOrigin === serverOrigin) {
+    throw new Error(SITE_URL_IS_SERVER_ERROR);
+  }
+}
+
 export function deriveSiteSlug(name: string, siteUrl: string, explicit?: string): string {
   const candidate = explicit?.trim() || name.trim() || new URL(siteUrl).hostname;
   return slugifyText(candidate) || `site-${randomHex(4)}`;

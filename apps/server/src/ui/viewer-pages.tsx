@@ -160,7 +160,7 @@ export function AdminPostsPage({ site, posts, paging, csrfToken }: AdminPostsPag
       <SiteViewerHeader
         site={site}
         active="posts"
-        subtitle="Everything stored for this Site, newest first. Read-only: create and edit Posts in your Micropub client."
+        subtitle="Everything stored for this site, newest first. Read-only: create and edit posts in your Micropub client."
       />
 
       <section class="panel" aria-labelledby="posts-heading">
@@ -168,7 +168,7 @@ export function AdminPostsPage({ site, posts, paging, csrfToken }: AdminPostsPag
           <h2 id="posts-heading">Posts</h2>
         </div>
         {posts.length === 0 ? (
-          <p class="empty-state">No Posts on this Site yet.</p>
+          <p class="empty-state">No posts on this site yet.</p>
         ) : (
           <div class="token-list">
             {posts.map((post) => (
@@ -263,7 +263,7 @@ export function AdminPostDetailPage({ site, post, csrfToken }: AdminPostDetailPa
             <PostStatusTag post={post} />
           </div>
           <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.id, "posts")}>
-            Back to Posts
+            Back to posts
           </a>
         </div>
         <h1>{postHeading(post)}</h1>
@@ -275,7 +275,7 @@ export function AdminPostDetailPage({ site, post, csrfToken }: AdminPostDetailPa
         </div>
         <dl class="kv-list">
           <PropertyRow label="Site">{site.name}</PropertyRow>
-          <PropertyRow label="Canonical URL">
+          <PropertyRow label="Permanent link">
             <ExternalLink href={post.canonicalUrl} />
           </PropertyRow>
           <PropertyRow label="Slug">
@@ -353,7 +353,7 @@ export function AdminPostDetailPage({ site, post, csrfToken }: AdminPostDetailPa
           </h2>
         </div>
         {post.content === "" ? (
-          <p class="empty-state">This Post has no content.</p>
+          <p class="empty-state">This post has no content.</p>
         ) : (
           <pre
             class="source-block"
@@ -395,7 +395,7 @@ export function AdminMediaPage({ site, assets, paging, csrfToken }: AdminMediaPa
       <SiteViewerHeader
         site={site}
         active="media"
-        subtitle="Images uploaded to this Site, newest first. Read-only: upload from your Micropub client."
+        subtitle="Images uploaded to this site, newest first. Read-only: upload from your Micropub client."
       />
 
       <section class="panel" aria-labelledby="media-heading">
@@ -403,7 +403,7 @@ export function AdminMediaPage({ site, assets, paging, csrfToken }: AdminMediaPa
           <h2 id="media-heading">Media</h2>
         </div>
         {assets.length === 0 ? (
-          <p class="empty-state">No Media Assets on this Site yet.</p>
+          <p class="empty-state">No images on this site yet.</p>
         ) : (
           <div class="media-grid">
             {assets.map((asset) => (

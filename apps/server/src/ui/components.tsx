@@ -392,9 +392,9 @@ export function ConfirmDialog({
 }
 
 const SCOPE_PRESETS: ReadonlyArray<{ label: string; scopes: string }> = [
-  { label: "Authoring Client", scopes: "create update delete media read draft" },
-  { label: "Site Consumer", scopes: "read" },
-  { label: "Media Importer", scopes: "create media read" },
+  { label: "Authoring app", scopes: "create update delete media read draft" },
+  { label: "Site build", scopes: "read" },
+  { label: "Media importer", scopes: "create media read" },
 ];
 
 /** Checkbox fieldset for selecting IndieAuth/Micropub token scopes with 44px touch targets. */
@@ -533,7 +533,7 @@ export function PageShell({
                 <form method="post" action="/admin/logout">
                   <input type="hidden" name="csrf_token" value={csrfToken} />
                   <button type="submit" class="btn btn-sm btn-secondary">
-                    Sign Out
+                    Sign out
                   </button>
                 </form>
               </div>
@@ -612,7 +612,7 @@ export function ErrorPage({
             <span class="panel-icon">
               <AlertIcon />
             </span>
-            <h2>Request Error</h2>
+            <h2>Request error</h2>
           </div>
         </div>
         <div class="panel-body">
