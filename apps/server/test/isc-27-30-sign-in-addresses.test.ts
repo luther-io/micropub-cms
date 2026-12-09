@@ -19,9 +19,40 @@ const authParams = (challenge: string, state = "site-state") =>
     scope: "create read",
   }).toString();
 
-describe("server/ISC-27, ISC-28, ISC-29, ISC-30: per-Site sign-in addresses", () => {
+describe("per-Site sign-in addresses", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
+  });
+
+  it("server/ISC-31: the bare CMS does not advertise discovery", async () => {
+    const app = createApp();
+    const root = await app.fetch(new Request(`${BASE}/`), testEnv);
+    expect(root.status).toBe(200);
+    expect(root.headers.get("link")).toBeNull();
+    expect(await root.text()).not.toMatch(/rel="(?:indieauth-metadata|micropub)"/);
+    const metadata = await app.fetch(
+      new Request(`${BASE}/.well-known/oauth-authorization-server`),
+      testEnv,
+    );
+    expect(metadata.status).toBe(404);
+  });
+
+  it("server/ISC-32: the home and legacy authorization pages link to Site sign-in guidance", async () => {
+    const app = createApp();
+    for (const [path, status] of [
+      ["/", 200],
+      ["/auth", 400],
+    ] as const) {
+      const res = await app.fetch(new Request(`${BASE}${path}`), testEnv);
+      expect(res.status).toBe(status);
+      const html = await res.text();
+      expect(html).toContain("Sign in to the CMS.");
+      expect(html).toContain("Open Sites and copy");
+      expect(html).toContain("Enter that address in your app");
+      expect(html).toMatch(/href="\/admin"[^>]*>Sign in to the CMS/);
+    }
+    const retiredPost = await app.fetch(new Request(`${BASE}/auth`, { method: "POST" }), testEnv);
+    expect(retiredPost.status).toBe(400);
   });
 
   const setup = async () => {

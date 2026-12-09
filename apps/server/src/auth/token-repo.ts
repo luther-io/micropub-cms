@@ -61,7 +61,7 @@ export const TOKEN_SCOPES: readonly TokenScopeDefinition[] = [
 
 export const TOKEN_SCOPE_VALUES: readonly string[] = TOKEN_SCOPES.map((scope) => scope.value);
 
-export const DEFAULT_INDIEAUTH_SCOPE = "create";
+export const DEFAULT_INDIEAUTH_SCOPE = "read";
 
 export const SUPPORTED_TOKEN_SCOPES: ReadonlySet<string> = new Set(TOKEN_SCOPE_VALUES);
 

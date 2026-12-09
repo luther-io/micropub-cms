@@ -67,7 +67,6 @@ export {
   renderHtmlPage,
   renderLoginPage,
   renderSiteProfilePage,
-  type HomePageProps,
   type LoginPageProps,
   type SiteProfilePageProps,
 } from "./pages";

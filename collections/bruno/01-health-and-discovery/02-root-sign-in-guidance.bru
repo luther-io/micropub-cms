@@ -1,0 +1,32 @@
+meta {
+  name: Root Sign-in Guidance
+  type: http
+  seq: 2
+  tags: [
+    smoke
+  ]
+}
+
+get {
+  url: {{baseUrl}}/
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Root explains Site sign-in without advertising endpoints", function () {
+    const link = res.getHeader("link") || "";
+    const html = res.getBody();
+    for (const rel of ["indieauth-metadata", "authorization_endpoint", "token_endpoint", "micropub"]) {
+      expect(link).not.to.include(`rel="${rel}"`);
+      expect(html).not.to.include(`rel="${rel}"`);
+    }
+    expect(html).to.include("Sign in to the CMS");
+    expect(html).to.include("Open Sites and copy");
+    expect(html).to.include("Enter that address in your app");
+  });
+}

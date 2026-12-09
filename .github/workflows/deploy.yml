@@ -208,6 +208,7 @@ jobs:
         if: ${{ steps.stale.outputs.stale != 'true' }}
         env:
           SMOKE_BASE_URL: ${{ vars.SERVER_BASE_URL }}
+          SMOKE_SITE_HANDLE: ${{ vars.SMOKE_SITE_HANDLE }}
         run: pnpm smoke:check -- --retries 3
 
   deploy-production:
@@ -275,4 +276,5 @@ jobs:
       - name: Run Phase 1 Bruno smoke checks (production)
         env:
           SMOKE_BASE_URL: ${{ vars.SERVER_BASE_URL }}
+          SMOKE_SITE_HANDLE: ${{ vars.SMOKE_SITE_HANDLE }}
         run: pnpm smoke:check -- --retries 3

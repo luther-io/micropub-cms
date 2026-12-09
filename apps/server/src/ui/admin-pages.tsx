@@ -63,11 +63,6 @@ export function AdminOverviewPage({
     if (t.siteId) activeCountBySite.set(t.siteId, (activeCountBySite.get(t.siteId) ?? 0) + 1);
   }
   const micropubUrl = `${serverBaseUrl}/micropub`;
-  const indieAuthUrl = `${serverBaseUrl}/.well-known/oauth-authorization-server`;
-  const discoveryTags = [
-    `<link rel="micropub" href="${micropubUrl}" />`,
-    `<link rel="indieauth-metadata" href="${indieAuthUrl}" />`,
-  ].join("\n");
 
   return (
     <PageShell
@@ -157,19 +152,6 @@ export function AdminOverviewPage({
               <CopyButton targetId="overview-micropub-url" label="Copy" />
             </div>
           </div>
-
-          <div class="kv-row">
-            <div class="kv-label">
-              <span class="method-badge">GET</span>
-              <span>IndieAuth</span>
-            </div>
-            <div class="kv-value">
-              <code id="overview-indieauth-url" class="code-uri" translate="no">
-                {indieAuthUrl}
-              </code>
-              <CopyButton targetId="overview-indieauth-url" label="Copy" />
-            </div>
-          </div>
         </div>
 
         {sites.length > 0 && (
@@ -187,19 +169,6 @@ export function AdminOverviewPage({
             ))}
           </div>
         )}
-
-        <div class="code-block-row">
-          <div class="page-header-row">
-            <span class="muted">
-              Paste into your static site <code>&lt;head&gt;</code> for IndieAuth &amp; Micropub
-              discovery:
-            </span>
-            <CopyButton targetId="overview-discovery-tags" label="Copy tags" />
-          </div>
-          <pre id="overview-discovery-tags" translate="no">
-            {discoveryTags}
-          </pre>
-        </div>
       </section>
 
       <section class="panel" aria-labelledby="session-security-heading">
@@ -933,12 +902,9 @@ export interface IndieAuthConsentPageProps {
   state: string;
   codeChallenge: string;
   codeChallengeMethod: string;
-  sites: readonly SiteRecord[];
-  defaultSiteId: string | null;
+  site: SiteRecord;
   consentCsrfToken: string;
-  /** When set, consent is locked to this Site: no picker, and the form posts to formAction. */
-  lockedSite?: SiteRecord | null;
-  formAction?: string;
+  formAction: string;
 }
 
 /** IndieAuth 1.1 consent screen with editable plain-English scopes and clear primary/secondary action hierarchy. */
@@ -949,11 +915,9 @@ export function IndieAuthConsentPage({
   state,
   codeChallenge,
   codeChallengeMethod,
-  sites,
-  defaultSiteId,
+  site,
   consentCsrfToken,
-  lockedSite = null,
-  formAction = "/auth",
+  formAction,
 }: IndieAuthConsentPageProps) {
   let clientHost = clientId;
   try {
@@ -1000,21 +964,11 @@ export function IndieAuthConsentPage({
             </div>
           </div>
 
-          {!lockedSite && sites.length === 0 && (
-            <div class="notice notice-info">
-              <span>
-                <a href="/admin/sites">Add a site before authorizing apps.</a>
-              </span>
-            </div>
-          )}
-
-          {lockedSite && (
-            <div class="notice notice-info">
-              <span>
-                Authorizing access to <strong>{lockedSite.name}</strong> only.
-              </span>
-            </div>
-          )}
+          <div class="notice notice-info">
+            <span>
+              Authorizing access to <strong>{site.name}</strong> only.
+            </span>
+          </div>
 
           <form
             id="indieauth-consent-form"
@@ -1030,21 +984,6 @@ export function IndieAuthConsentPage({
             <input type="hidden" name="state" value={state} />
             <input type="hidden" name="code_challenge" value={codeChallenge} />
             <input type="hidden" name="code_challenge_method" value={codeChallengeMethod} />
-
-            {lockedSite && <input type="hidden" name="site_id" value={lockedSite.id} />}
-
-            {!lockedSite && sites.length > 0 && (
-              <div class="field">
-                <label htmlFor="consent-site-id">Site</label>
-                <select id="consent-site-id" name="site_id" required>
-                  {sites.map((s) => (
-                    <option key={s.id} value={s.id} selected={s.id === defaultSiteId}>
-                      {s.name} ({s.siteUrl})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             <AccessPicker
               idPrefix="consent"
@@ -1066,17 +1005,15 @@ export function IndieAuthConsentPage({
           >
             Deny
           </button>
-          {(lockedSite || sites.length > 0) && (
-            <button
-              type="submit"
-              form="indieauth-consent-form"
-              name="decision"
-              value="approve"
-              class="btn btn-primary"
-            >
-              Authorize application
-            </button>
-          )}
+          <button
+            type="submit"
+            form="indieauth-consent-form"
+            name="decision"
+            value="approve"
+            class="btn btn-primary"
+          >
+            Authorize application
+          </button>
         </div>
       </section>
     </PageShell>

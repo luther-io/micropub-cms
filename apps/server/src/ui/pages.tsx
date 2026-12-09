@@ -4,81 +4,32 @@ import { ErrorPage, GitHubIcon, PageShell, renderDocument } from "./components";
 import type { AdminNavSection, ErrorPageProps, HeadLink, PageLayout } from "./components";
 import type { NoticeBanner } from "./notices";
 
-/** Props for the `/` service overview page. */
-export interface HomePageProps {
-  serverBaseUrl: string;
-  headLinks: readonly HeadLink[];
-}
-
-/** Public root service overview page with discovery metadata panels. */
-export function HomePage({ serverBaseUrl, headLinks }: HomePageProps) {
+/** Public root page: how to sign in to a Site. Advertises no IndieAuth endpoints (ADR 0003). */
+export function HomePage() {
   return (
-    <PageShell title="Micropub CMS" headLinks={headLinks} layout="centered">
+    <PageShell title="Micropub CMS" layout="centered">
       <div class="page-header">
-        <div class="page-header-row">
-          <h1>Micropub CMS</h1>
-          <div class="tag-row">
-            <span class="tag">
-              <span class="tag-dot" aria-hidden="true" />
-              <span>W3C Micropub</span>
-            </span>
-            <span class="tag">IndieAuth 1.1</span>
-          </div>
-        </div>
+        <h1>Micropub CMS</h1>
         <p class="subtitle">
-          Git-backed publishing server for static sites, powered by Micropub endpoints and IndieAuth
-          client discovery.
+          A headless Micropub server. Each site has its own sign-in address on this CMS.
         </p>
       </div>
 
-      <section class="panel" aria-labelledby="service-endpoints-heading">
+      <section class="panel" aria-labelledby="connect-heading">
         <div class="panel-header">
-          <h2 id="service-endpoints-heading">Discovery &amp; API Endpoints</h2>
-          <span class="muted">Live server routes</span>
+          <h2 id="connect-heading">Connect a Micropub app</h2>
         </div>
-
-        <div class="kv-list">
-          <div class="kv-row">
-            <div class="kv-label">
-              <span class="method-badge method-badge-post">POST</span>
-              <span>Micropub</span>
-            </div>
-            <div class="kv-value">
-              <code class="code-uri">{`${serverBaseUrl}/micropub`}</code>
-            </div>
-          </div>
-
-          <div class="kv-row">
-            <div class="kv-label">
-              <span class="method-badge">GET</span>
-              <span>IndieAuth</span>
-            </div>
-            <div class="kv-value">
-              <code class="code-uri">{`${serverBaseUrl}/.well-known/oauth-authorization-server`}</code>
-            </div>
-          </div>
-
-          <div class="kv-row">
-            <div class="kv-label">
-              <span class="method-badge">GET</span>
-              <span>OpenAPI</span>
-            </div>
-            <div class="kv-value">
-              <code class="code-uri">{`${serverBaseUrl}/openapi.json`}</code>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel-footer">
+        <div class="panel-body stack-sm">
+          <ol class="stack-sm">
+            <li>Sign in to the CMS.</li>
+            <li>Open Sites and copy the site's sign-in address.</li>
+            <li>Enter that address in your app to sign in.</li>
+          </ol>
           <div class="actions">
             <a href="/admin" class="btn btn-primary">
-              Open Admin
-            </a>
-            <a href="/openapi.json" class="btn btn-secondary">
-              OpenAPI Spec
+              Sign in to the CMS
             </a>
           </div>
-          <span class="muted">Admin access requires GitHub sign-in</span>
         </div>
       </section>
     </PageShell>
@@ -122,8 +73,8 @@ export function LoginPage({ authorizeHref, notice }: LoginPageProps) {
 }
 
 /** Renders the `/` landing HTML document. */
-export function renderHomePage(props: HomePageProps): string {
-  return renderDocument(<HomePage {...props} />);
+export function renderHomePage(): string {
+  return renderDocument(<HomePage />);
 }
 
 /** Renders the `/login` HTML document. */

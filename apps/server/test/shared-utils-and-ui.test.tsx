@@ -93,7 +93,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     await resetDb(testEnv.DB);
   });
 
-  it("renders GET / and GET /login inside PageShell with dark-mode meta, allowlisted notices, and discovery links", async () => {
+  it("renders GET / and GET /login inside PageShell with dark-mode meta and allowlisted notices", async () => {
     const app = createApp({
       githubClient: createMockGitHubClient({
         "owner-code": { id: "1001", login: "owner" },
@@ -102,7 +102,6 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
 
     const rootRes = await app.fetch(new Request("http://localhost:8787/"), testEnv);
     expect(rootRes.status).toBe(200);
-    expect(rootRes.headers.get("link")).toContain('rel="indieauth-metadata"');
     const rootHtml = await rootRes.text();
     expect(rootHtml).toMatch(/^<!doctype html>/i);
     expect(rootHtml).toContain('<meta name="viewport"');
@@ -113,8 +112,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(rootHtml).toContain('href="#main"');
     expect(rootHtml).toContain('<main id="main"');
     expect(rootHtml).toContain('class="main-centered"');
-    expect(rootHtml).toContain('rel="micropub"');
-    expect(rootHtml).toContain('rel="indieauth-metadata"');
+    expect(rootHtml).toContain("Connect a Micropub app");
 
     const loginRes = await app.fetch(
       new Request("http://localhost:8787/login?notice=logged_out"),
@@ -234,7 +232,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     );
     expect(authErrRes.status).toBe(400);
     expect(authErrRes.headers.get("content-type")).toContain("text/html");
-    expect(await authErrRes.text()).toContain("Invalid authorization request");
+    expect(await authErrRes.text()).toContain("Sign in to the CMS");
   });
 
   it("renders PageShell nav, AccessPicker, and native ConfirmDialog without redundant modal ARIA", () => {
@@ -321,8 +319,10 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(overviewHtml).toContain("Configured sites");
     expect(overviewHtml).toContain("Main Site");
     expect(overviewHtml).toContain("http://localhost:8787/micropub");
-    expect(overviewHtml).toContain("http://localhost:8787/.well-known/oauth-authorization-server");
-    expect(overviewHtml).toContain('id="overview-discovery-tags"');
+    expect(overviewHtml).not.toContain(
+      "http://localhost:8787/.well-known/oauth-authorization-server",
+    );
+    expect(overviewHtml).not.toContain('id="overview-discovery-tags"');
     expect(overviewHtml).toContain('action="/admin/logout"');
   });
 
@@ -463,7 +463,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(activeFilterHtml).toContain("Delete CLI Consumer?");
   });
 
-  it("renders #20 /auth consent with no-site notice, editable scope checkboxes, and multi-checkbox approval", async () => {
+  it("renders Site consent with editable scope checkboxes and supports custom approval", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -474,10 +474,25 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       "owner-code",
     );
 
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": adminCsrf,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Quill Site", site_url: "https://quill-site.example.com" }),
+      }),
+      testEnv,
+    );
+    expect(siteRes.status).toBe(201);
+    const authUrl = "http://localhost:8787/sites/quill-site/auth";
     const challenge = await sha256Base64Url("consent-pkce-verifier-string-123456");
     const authRes = await app.fetch(
       new Request(
-        `http://localhost:8787/auth?${new URLSearchParams({
+        `${authUrl}?${new URLSearchParams({
           response_type: "code",
           client_id: "https://quill.example.test/",
           redirect_uri: "https://quill.example.test/auth/callback",
@@ -493,24 +508,9 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(authRes.status).toBe(200);
     const html = await authRes.text();
     expect(html).toContain("quill.example.test");
-    expect(html).toContain("Add a site before authorizing apps.");
-    expect(html).not.toContain('value="approve"');
+    expect(html).toContain("Quill Site");
+    expect(html).toContain('value="approve"');
     expect(html).toContain('id="consent-scope-create"');
-
-    const siteRes = await app.fetch(
-      new Request("http://localhost:8787/admin/sites", {
-        method: "POST",
-        headers: {
-          Cookie: cookieHeader,
-          "X-CSRF-Token": adminCsrf,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ name: "Quill Site", site_url: "https://quill-site.example.com" }),
-      }),
-      testEnv,
-    );
-    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
 
     const csrfToken = html.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
     const params = new URLSearchParams({
@@ -521,14 +521,13 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       state: "s1",
       code_challenge: challenge,
       code_challenge_method: "S256",
-      site_id: siteId,
       decision: "approve",
     });
     params.append("scope", "create");
     params.append("scope", "media");
 
     const approveRes = await app.fetch(
-      new Request("http://localhost:8787/auth", {
+      new Request(authUrl, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -549,11 +548,10 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       state: "s1",
       code_challenge: challenge,
       code_challenge_method: "S256",
-      site_id: siteId,
       decision: "approve",
     });
     const emptyScopeRes = await app.fetch(
-      new Request("http://localhost:8787/auth", {
+      new Request(authUrl, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,

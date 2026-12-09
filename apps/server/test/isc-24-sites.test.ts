@@ -448,7 +448,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     const challenge = await sha256Base64Url(verifier);
     const consentRes = await app.fetch(
       new Request(
-        `http://localhost:8787/auth?${new URLSearchParams({
+        `http://localhost:8787/sites/${site2.slug}/auth?${new URLSearchParams({
           response_type: "code",
           client_id: "https://outpost.example.test/",
           redirect_uri: "https://outpost.example.test/callback",
@@ -463,7 +463,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     const consentCsrf = (await consentRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
 
     const approveRes = await app.fetch(
-      new Request("http://localhost:8787/auth", {
+      new Request(`http://localhost:8787/sites/${site2.slug}/auth`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,

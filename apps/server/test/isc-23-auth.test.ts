@@ -207,10 +207,23 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
     );
     expect(csrfAsCookieRes.status).toBe(401);
 
+    const site = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: session1.cookieHeader,
+          "X-CSRF-Token": session1.csrfToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Garden", site_url: "https://garden.example.com" }),
+      }),
+      testEnv,
+    );
+    expect(site.status).toBe(201);
     const challenge = await sha256Base64Url("purpose-separation-pkce-verifier-string");
     const consentPageRes = await app.fetch(
       new Request(
-        `http://localhost:8787/auth?${new URLSearchParams({
+        `http://localhost:8787/sites/garden/auth?${new URLSearchParams({
           response_type: "code",
           client_id: "https://outpost.example.test/",
           redirect_uri: "https://outpost.example.test/callback",

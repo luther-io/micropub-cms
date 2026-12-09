@@ -111,22 +111,24 @@ In a second terminal:
 
    **Expected:** `HTTP/1.1 200 OK` and `{"status":"ok"}`. If environment configuration is invalid, `/health` returns `500` with `{"status":"error","message":"Invalid configuration"}` (detailed validation errors are logged server-side only).
 
-2. **Check IndieAuth `Link` headers on root:**
+2. **Check Site discovery:** After adding a Site in Admin, copy its Sign-in Address from the Sites page. For a Site with handle `garden`:
 
    ```bash
-   curl -I http://localhost:8787/
+   curl -i http://localhost:8787/sites/garden/
    ```
 
-   **Expected:** `Link` headers pointing to `indieauth-metadata`, `authorization_endpoint`, `token_endpoint`, and `micropub`.
+   **Expected:** `Link` headers for `indieauth-metadata` and `micropub`. The bare `/` shows connection instructions instead.
 
 3. **Check IndieAuth metadata JSON:**
 
    ```bash
-   curl -s http://localhost:8787/.well-known/oauth-authorization-server | jq .
+   curl -s http://localhost:8787/sites/garden/.well-known/oauth-authorization-server | jq .
    ```
 
    _(If you don't have `jq`, omit `| jq .`.)_  
    **Expected:** JSON containing `issuer`, `authorization_endpoint`, `token_endpoint`, and `scopes_supported`.
+
+   Run the read-only Bruno checks with `pnpm smoke:check -- --site-handle garden`. Omit the handle for an empty instance.
 
 ---
 

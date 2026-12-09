@@ -22,6 +22,8 @@ import {
 interface ConsentCsrfPayload {
   purpose: "indieauth_consent";
   userId: string;
+  siteId: string;
+  handle: string;
   clientId: string;
   redirectUri: string;
   exp: number;
@@ -58,15 +60,11 @@ function indieAuthErrorResponse(
 
 const firstValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
 
-/**
- * Shared consent decision for both the CMS-wide and per-Site authorization endpoints.
- * The Site is already resolved and confirmed to belong to the signed-in user; `me` and
- * `iss` identify that Site's sign-in address.
- */
+/** Finalize consent for the Site owned by the signed-in user. */
 async function finalizeConsent(
   c: Context<AppEnv>,
   body: Record<string, unknown>,
-  site: SiteRecord | null,
+  site: SiteRecord,
   me: string,
   iss: string,
 ): Promise<Response> {
@@ -105,6 +103,8 @@ async function finalizeConsent(
     !csrf ||
     csrf.purpose !== "indieauth_consent" ||
     csrf.userId !== user.id ||
+    csrf.siteId !== site.id ||
+    csrf.handle !== site.slug ||
     csrf.clientId !== clientId ||
     csrf.redirectUri !== redirectUri
   ) {
@@ -141,10 +141,6 @@ async function finalizeConsent(
   }
   const scope = parsedScopes.join(" ");
 
-  if (!site) {
-    return indieAuthErrorResponse(c, 400, "invalid_request", "Choose a site to authorize");
-  }
-
   const { code } = await authCodeRepo.createCode({
     userId: user.id,
     siteId: site.id,
@@ -162,14 +158,13 @@ async function finalizeConsent(
   return c.redirect(callbackUrl.toString(), 302);
 }
 
-/** Validates the IndieAuth 1.1 PKCE authorization request parameters shared by /auth routes. */
+/** Validates the IndieAuth 1.1 PKCE authorization request. */
 function readAuthRequest(c: Context<AppEnv>): {
   clientId: string;
   redirectUri: string;
   state: string;
   codeChallenge: string;
   codeChallengeMethod: string;
-  scope: string;
 } | null {
   const responseType = c.req.query("response_type");
   const clientId = c.req.query("client_id");
@@ -177,7 +172,6 @@ function readAuthRequest(c: Context<AppEnv>): {
   const state = c.req.query("state");
   const codeChallenge = c.req.query("code_challenge");
   const codeChallengeMethod = c.req.query("code_challenge_method");
-  const scope = c.req.query("scope")?.trim() || DEFAULT_INDIEAUTH_SCOPE;
   if (
     responseType !== "code" ||
     !isHttpUrl(clientId) ||
@@ -189,7 +183,7 @@ function readAuthRequest(c: Context<AppEnv>): {
   ) {
     return null;
   }
-  return { clientId, redirectUri, state, codeChallenge, codeChallengeMethod, scope };
+  return { clientId, redirectUri, state, codeChallenge, codeChallengeMethod };
 }
 
 export function createIndieAuthRoutes(): Hono<AppEnv> {
@@ -199,129 +193,8 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
   app.use("/token", noStoreHeaders);
   app.use("/sites/*", noStoreHeaders);
 
-  app.get("/.well-known/oauth-authorization-server", (c) => {
-    const config = getAppConfig(c);
-    return c.json({
-      issuer: config.serverBaseUrl,
-      authorization_endpoint: `${config.serverBaseUrl}/auth`,
-      token_endpoint: `${config.serverBaseUrl}/token`,
-      revocation_endpoint: `${config.serverBaseUrl}/token`,
-      code_challenge_methods_supported: ["S256"],
-      scopes_supported: TOKEN_SCOPE_VALUES,
-      response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code"],
-    });
-  });
-
-  app.get("/", (c) => {
-    const config = getAppConfig(c);
-    const metadataUrl = `${config.serverBaseUrl}/.well-known/oauth-authorization-server`;
-    const authUrl = `${config.serverBaseUrl}/auth`;
-    const tokenUrl = `${config.serverBaseUrl}/token`;
-    const micropubUrl = `${config.serverBaseUrl}/micropub`;
-
-    const headLinks = [
-      { rel: "indieauth-metadata", href: metadataUrl },
-      { rel: "authorization_endpoint", href: authUrl },
-      { rel: "token_endpoint", href: tokenUrl },
-      { rel: "micropub", href: micropubUrl },
-    ] as const;
-
-    c.header("Link", headLinks.map((link) => `<${link.href}>; rel="${link.rel}"`).join(", "));
-
-    return c.html(renderHomePage({ serverBaseUrl: config.serverBaseUrl, headLinks }));
-  });
-
-  app.get("/auth", async (c) => {
-    const config = getAppConfig(c);
-    const responseType = c.req.query("response_type");
-    const clientId = c.req.query("client_id");
-    const redirectUri = c.req.query("redirect_uri");
-    const state = c.req.query("state");
-    const codeChallenge = c.req.query("code_challenge");
-    const codeChallengeMethod = c.req.query("code_challenge_method");
-
-    if (
-      responseType !== "code" ||
-      !isHttpUrl(clientId) ||
-      !isHttpUrl(redirectUri) ||
-      !hasMatchingOrigin(clientId, redirectUri) ||
-      !state ||
-      !codeChallenge ||
-      codeChallengeMethod !== "S256"
-    ) {
-      return indieAuthErrorResponse(
-        c,
-        400,
-        "invalid_request",
-        "Expected IndieAuth 1.1 PKCE parameters: response_type=code, client_id, redirect_uri, state, code_challenge, code_challenge_method=S256",
-        "Invalid authorization request",
-      );
-    }
-
-    const user = await getSessionUser(c, config);
-    if (!user) {
-      const url = new URL(c.req.url);
-      return c.redirect(
-        `/login?return_to=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
-        302,
-      );
-    }
-
-    const siteRepo = getAppRepos(c).sites;
-    const sites = await siteRepo.listByUser(user.id);
-    const csrfToken = await signPayload<ConsentCsrfPayload>(
-      {
-        purpose: "indieauth_consent",
-        userId: user.id,
-        clientId,
-        redirectUri,
-        exp: Date.now() + 10 * 60 * 1000,
-      },
-      config.sessionSecret,
-    );
-
-    return c.html(
-      renderIndieAuthConsentPage({
-        username: user.username,
-        clientId,
-        redirectUri,
-        state,
-        codeChallenge,
-        codeChallengeMethod,
-        sites,
-        defaultSiteId: (sites.find((site) => site.isDefault) ?? sites[0])?.id ?? null,
-        consentCsrfToken: csrfToken,
-      }),
-    );
-  });
-
-  app.post("/auth", requireAdminSession, async (c) => {
-    const config = getAppConfig(c);
-    const user = c.get("sessionUser");
-    const body = (await c.req.parseBody({ all: true })) as Record<string, unknown>;
-    const decision = String(firstValue(body.decision) ?? "approve");
-    const siteIdRaw = String(firstValue(body.site_id) ?? "").trim();
-    const chosenSite = siteIdRaw
-      ? await getAppRepos(c).sites.findByIdForUser(siteIdRaw, user.id)
-      : null;
-    // Deny does not need a Site; approval does.
-    if (decision !== "deny") {
-      if (!siteIdRaw) {
-        return indieAuthErrorResponse(c, 400, "invalid_request", "Choose a site to authorize");
-      }
-      if (!chosenSite) {
-        return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid site selection");
-      }
-    }
-    return finalizeConsent(
-      c,
-      body,
-      chosenSite,
-      chosenSite ? signInAddress(config.serverBaseUrl, chosenSite.slug) : "",
-      chosenSite ? siteIssuer(config.serverBaseUrl, chosenSite.slug) : "",
-    );
-  });
+  app.get("/", (c) => c.html(renderHomePage()));
+  app.on(["GET", "POST"], "/auth", (c) => c.html(renderHomePage(), 400));
 
   app.post("/token", async (c) => {
     const contentType = (c.req.header("Content-Type") ?? "").toLowerCase();
@@ -525,6 +398,8 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       {
         purpose: "indieauth_consent",
         userId: user.id,
+        siteId: site.id,
+        handle: site.slug,
         clientId: params.clientId,
         redirectUri: params.redirectUri,
         exp: Date.now() + 10 * 60 * 1000,
@@ -539,10 +414,8 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
         state: params.state,
         codeChallenge: params.codeChallenge,
         codeChallengeMethod: params.codeChallengeMethod,
-        sites: [],
-        defaultSiteId: null,
         consentCsrfToken: csrfToken,
-        lockedSite: site,
+        site,
         formAction: `/sites/${site.slug}/auth`,
       }),
     );

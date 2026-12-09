@@ -23,6 +23,7 @@ function parseNonNegativeInt(raw, flag) {
 
 function parseArgs(argv) {
   let url = process.env.SMOKE_BASE_URL || process.env.SERVER_BASE_URL || "http://localhost:8787";
+  let siteHandle = process.env.SMOKE_SITE_HANDLE?.trim() ?? "";
   let retries = 0;
   let retryDelayMs = 3000;
   let timeoutMs = 60000;
@@ -38,6 +39,10 @@ function parseArgs(argv) {
     }
     if (arg.startsWith("--url=")) {
       url = arg.slice("--url=".length);
+      continue;
+    }
+    if (arg === "--site-handle" && argv[i + 1]) {
+      siteHandle = argv[++i];
       continue;
     }
     if (arg === "--retries" && i + 1 < argv.length) {
@@ -79,9 +84,13 @@ function parseArgs(argv) {
   if (timeoutMs === 0) {
     throw new Error("--timeout-ms must be greater than 0");
   }
+  if (siteHandle && !/^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/.test(siteHandle)) {
+    throw new Error("Invalid smoke check Site handle");
+  }
 
   return {
     baseUrl: parsed.toString().replace(/\/+$/, ""),
+    siteHandle,
     retries,
     retryDelayMs,
     timeoutMs,
@@ -98,23 +107,29 @@ function resolveBrunoBin() {
 }
 
 async function main() {
-  const { baseUrl, retries, retryDelayMs, timeoutMs } = parseArgs(process.argv.slice(2));
+  const { baseUrl, siteHandle, retries, retryDelayMs, timeoutMs } = parseArgs(
+    process.argv.slice(2),
+  );
   const bruBin = resolveBrunoBin();
+  const args = [
+    "run",
+    "--tags",
+    siteHandle ? "smoke,site-smoke" : "smoke",
+    "--env-var",
+    `baseUrl=${baseUrl}`,
+  ];
+  if (siteHandle) args.push("--env-var", `siteHandle=${siteHandle}`);
   const totalAttempts = retries + 1;
 
   for (let attempt = 1; attempt <= totalAttempts; attempt++) {
-    const result = spawnSync(
-      bruBin,
-      ["run", "--tags", "smoke", "--env-var", `baseUrl=${baseUrl}`],
-      {
-        cwd: brunoDir,
-        stdio: "inherit",
-        // Bruno requests have no timeout of their own; bound the attempt so a hung
-        // endpoint counts as a failure and the retry loop still runs.
-        timeout: timeoutMs,
-        killSignal: "SIGKILL",
-      },
-    );
+    const result = spawnSync(bruBin, args, {
+      cwd: brunoDir,
+      stdio: "inherit",
+      // Bruno requests have no timeout of their own; bound the attempt so a hung
+      // endpoint counts as a failure and the retry loop still runs.
+      timeout: timeoutMs,
+      killSignal: "SIGKILL",
+    });
 
     const timedOut = result.error?.code === "ETIMEDOUT";
     if (result.error && !timedOut) {
