@@ -237,6 +237,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
     }
 
+    // A user created by an older Worker during a migration rollout may lack a
+    // Super Admin, so restore one before opening the session.
+    if (user.role !== "super_admin") {
+      await userRepo.ensureSuperAdmin();
+    }
+
     await setSessionCookie(c, user.id, config);
     return c.redirect(sanitizeReturnTo(storedState.returnTo), 302);
   });

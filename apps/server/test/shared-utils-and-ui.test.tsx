@@ -75,6 +75,7 @@ describe("Issue #15: shared URL/slug/post helpers and request-scoped repositorie
           async listUsersWithStats() {
             return [];
           },
+          async ensureSuperAdmin() {},
         },
       }),
       githubClient: createMockGitHubClient({

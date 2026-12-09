@@ -68,6 +68,33 @@ describe("server/ISC-41 & server/ISC-42: Super Admin role and instance Settings 
     expect(await users.countUsers()).toBe(1);
   });
 
+  it("server/ISC-41: a user created during a rollout without a role regains a Super Admin", async () => {
+    const app = createApp({
+      githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
+    });
+    const now = new Date().toISOString();
+    // Reproduce an older Worker inserting the first user while migrations run:
+    // no role is set, so the column default ('user') applies.
+    await testEnv.DB.batch([
+      testEnv.DB.prepare(
+        "INSERT INTO users (id, username, created_at, updated_at) VALUES ('rollout', 'owner', ?, ?)",
+      ).bind(now, now),
+      testEnv.DB.prepare(
+        `INSERT INTO user_identities (id, user_id, provider, provider_user_id, provider_username, created_at)
+         VALUES ('rollout-id', 'rollout', 'github', '1001', 'owner', ?)`,
+      ).bind(now),
+    ]);
+
+    const owner = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const users = new D1UserRepository(testEnv.DB);
+    expect((await users.findByIdentity("github", "1001"))?.role).toBe("super_admin");
+    const settings = await app.fetch(
+      new Request(`${BASE}/admin/settings/`, { headers: { Cookie: owner.cookieHeader } }),
+      testEnv,
+    );
+    expect(settings.status).toBe(200);
+  });
+
   it("server/ISC-42: the Super Admin sees Settings and can open it", async () => {
     const app = createApp({
       githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),

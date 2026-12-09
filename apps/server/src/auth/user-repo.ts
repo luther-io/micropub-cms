@@ -39,6 +39,8 @@ export interface UserRepository {
   findByIdentity(provider: string, providerUserId: string): Promise<UserRecord | null>;
   createUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord>;
   createInitialUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord | null>;
+  /** Promotes the earliest user when the instance somehow has no Super Admin. */
+  ensureSuperAdmin(): Promise<void>;
   listUsersWithStats(): Promise<UserWithStats[]>;
 }
 
@@ -200,6 +202,22 @@ export class D1UserRepository implements UserRepository {
       createdAt: now,
       updatedAt: now,
     };
+  }
+
+  /**
+   * Self-heals instances where a user was created without a Super Admin, for
+   * example by an older Worker during a migration rollout. A no-op otherwise.
+   */
+  async ensureSuperAdmin(): Promise<void> {
+    const now = new Date().toISOString();
+    await this.db
+      .prepare(
+        `UPDATE users SET role = 'super_admin', updated_at = ?
+         WHERE id = (SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'super_admin')`,
+      )
+      .bind(now)
+      .run();
   }
 
   async listUsersWithStats(): Promise<UserWithStats[]> {
