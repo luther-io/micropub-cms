@@ -286,12 +286,16 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   app.get("/admin/settings/", requireAdminSession, requireSuperAdmin, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const csrfToken = await createAdminCsrfToken(user.id, config);
+    const [csrfToken, users] = await Promise.all([
+      createAdminCsrfToken(user.id, config),
+      getAppRepos(c).users.listUsersWithStats(),
+    ]);
     return c.html(
       renderAdminSettingsPage({
         username: user.username,
         csrfToken,
         notice: resolveNotice(c.req.query("notice")),
+        users,
       }),
     );
   });

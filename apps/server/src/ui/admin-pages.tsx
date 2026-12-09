@@ -1,4 +1,5 @@
 import type { AccessTokenRecord } from "../auth/token-repo";
+import type { UserWithStats } from "../auth/user-repo";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   ConfirmDialog,
@@ -1039,10 +1040,15 @@ export interface AdminSettingsPageProps {
   username: string;
   csrfToken: string;
   notice?: NoticeBanner | null;
+  users: readonly UserWithStats[];
+}
+
+function formatJoined(iso: string): string {
+  return iso.slice(0, 10);
 }
 
 /** Instance Settings, visible only to the Super Admin. */
-export function AdminSettingsPage({ username, csrfToken, notice }: AdminSettingsPageProps) {
+export function AdminSettingsPage({ username, csrfToken, notice, users }: AdminSettingsPageProps) {
   return (
     <PageShell
       title="Settings — Micropub CMS"
@@ -1059,6 +1065,37 @@ export function AdminSettingsPage({ username, csrfToken, notice }: AdminSettings
           manage them.
         </p>
       </div>
+
+      <section class="panel" aria-labelledby="settings-users-heading">
+        <div class="panel-header">
+          <h2 id="settings-users-heading">Users ({users.length})</h2>
+          <span class="muted">Read-only</span>
+        </div>
+        <div class="panel-body">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">GitHub username</th>
+                <th scope="col">Role</th>
+                <th scope="col">Sites</th>
+                <th scope="col">Joined</th>
+                <th scope="col">Last sign-in</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td translate="no">{u.username}</td>
+                  <td>{u.role === "super_admin" ? "Super Admin" : "User"}</td>
+                  <td>{u.siteCount}</td>
+                  <td>{formatJoined(u.createdAt)}</td>
+                  <td>{u.lastSignInAt ? formatJoined(u.lastSignInAt) : "Not recorded"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </PageShell>
   );
 }

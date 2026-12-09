@@ -23,12 +23,23 @@ export interface CreateUserWithIdentityInput {
   providerUsername?: string | null;
 }
 
+/** Read-only row for the Super Admin's instance user list. */
+export interface UserWithStats {
+  id: string;
+  username: string;
+  role: UserRole;
+  siteCount: number;
+  createdAt: string;
+  lastSignInAt: string | null;
+}
+
 export interface UserRepository {
   countUsers(): Promise<number>;
   findById(id: string): Promise<UserRecord | null>;
   findByIdentity(provider: string, providerUserId: string): Promise<UserRecord | null>;
   createUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord>;
   createInitialUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord | null>;
+  listUsersWithStats(): Promise<UserWithStats[]>;
 }
 
 interface UserRow {
@@ -189,5 +200,32 @@ export class D1UserRepository implements UserRepository {
       createdAt: now,
       updatedAt: now,
     };
+  }
+
+  async listUsersWithStats(): Promise<UserWithStats[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT u.id, u.username, u.role, u.created_at,
+                (SELECT COUNT(*) FROM sites s WHERE s.user_id = u.id) AS site_count,
+                (SELECT MAX(se.created_at) FROM sessions se WHERE se.user_id = u.id) AS last_sign_in
+         FROM users u
+         ORDER BY u.created_at ASC, u.rowid ASC`,
+      )
+      .all<{
+        id: string;
+        username: string;
+        role: UserRole;
+        created_at: string;
+        site_count: number;
+        last_sign_in: string | null;
+      }>();
+    return results.map((row) => ({
+      id: row.id,
+      username: row.username,
+      role: row.role,
+      siteCount: Number(row.site_count),
+      createdAt: row.created_at,
+      lastSignInAt: row.last_sign_in,
+    }));
   }
 }
