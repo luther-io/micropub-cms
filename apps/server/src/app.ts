@@ -6,6 +6,7 @@ import type { DeployHookNotifier } from "./deploy/deploy-hook";
 import { parseConfig, type Bindings } from "./env";
 import { createAdminRoutes } from "./routes/admin";
 import type { MediaStore } from "./media/media-store";
+import { faviconRoute } from "./routes/favicon";
 import { healthRoute } from "./routes/health";
 import { createMediaRoutes } from "./routes/media";
 import { createMicropubRoutes } from "./routes/micropub";
@@ -37,6 +38,7 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
   });
 
   app.route("/", healthRoute);
+  app.route("/", faviconRoute);
   app.route("/", openapiRoute);
   app.route("/", createIndieAuthRoutes());
   app.route("/", createAdminRoutes({ githubClient }));

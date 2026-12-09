@@ -244,7 +244,7 @@ function ExternalLink({ href }: { href: string }) {
 export function AdminPostDetailPage({ site, post, csrfToken }: AdminPostDetailPageProps) {
   return (
     <PageShell
-      title={`${postHeading(post)} — Posts — Micropub CMS`}
+      title={`${postHeading(post)} — ${site.name} — Micropub CMS`}
       showNav
       activeNav="sites"
       csrfToken={csrfToken}

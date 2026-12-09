@@ -240,18 +240,15 @@ time {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.7rem;
-  height: 1.7rem;
-  border-radius: 8px;
-  background: var(--ink-btn);
-  color: var(--ink-btn-text);
-  box-shadow: 0 2px 8px -2px var(--shadow-color-md), inset 0 1px 0 var(--ink-rim);
+  width: 1.75rem;
+  height: 1.75rem;
   flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px var(--shadow-color-md));
 }
 
 .brand-mark svg {
-  width: 0.95rem;
-  height: 0.95rem;
+  width: 100%;
+  height: 100%;
 }
 
 /* Liquid Glass segmented capsule nav */
