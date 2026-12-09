@@ -1,0 +1,35 @@
+meta {
+  name: Query Config (Second Site)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/micropub?q=config
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{mpcmsNotesToken}}
+}
+
+script:pre-request {
+  if (!(bru.getEnvVar("mpcmsNotesToken") || "").trim()) bru.runner.skipRequest();
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("The second token names a different Site as its only destination", function () {
+    const destinations = res.getBody().destination;
+    expect(destinations).to.be.an("array").with.lengthOf(1);
+    const siteUrl = destinations[0].uid;
+    expect(siteUrl).to.match(/^https?:\/\/[^/]+/);
+    const secondSiteUrl = siteUrl.replace(/\/+$/, "");
+    expect(secondSiteUrl).not.to.equal(bru.getVar("siteUrl"));
+    bru.setVar("secondSiteUrl", secondSiteUrl);
+  });
+}

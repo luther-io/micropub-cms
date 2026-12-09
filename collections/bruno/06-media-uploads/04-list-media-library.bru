@@ -22,7 +22,7 @@ assert {
 tests {
   test("Returns uploaded media item and paging metadata for target site", function () {
     const body = res.getBody();
-    const mediaUrl = bru.getEnvVar("mediaUrl");
+    const mediaUrl = bru.interpolate("{{mediaUrl}}");
     expect(body.items.map((item) => item.url)).to.include(mediaUrl);
     expect(body.paging.total).to.be.at.least(1);
   });

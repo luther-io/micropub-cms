@@ -25,11 +25,17 @@ assert {
   res.body.items: isArray
 }
 
+script:pre-request {
+  if (!(bru.getEnvVar("mpcmsNotesToken") || "").trim()) bru.runner.skipRequest();
+}
+
 tests {
-  test("Includes draft posts on secondSiteUrl", function () {
+  test("Includes the draft created on the second Site", function () {
+    const draftUrl = bru.getVar("secondDraftUrl");
     const hasDraft = res.getBody().items.some(function (item) {
       const statuses = item.properties && item.properties["post-status"];
-      return Array.isArray(statuses) && statuses.includes("draft");
+      const urls = item.properties && item.properties.url;
+      return urls?.includes(draftUrl) && statuses?.includes("draft");
     });
     expect(hasDraft).to.equal(true);
   });

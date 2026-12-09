@@ -16,14 +16,20 @@ params:query {
 
 assert {
   res.status: eq 200
-  res.body.media-endpoint: isString
-  res.body.post-types.length: eq 5
 }
 
 tests {
-  test("Config includes configured siteUrl in destinations", function () {
-    const siteUrl = bru.getEnvVar("siteUrl");
-    const destinations = (res.getBody().destination || []).map(function (d) { return d.uid; });
-    expect(destinations).to.include(siteUrl);
+  test("Config includes a media endpoint and five supported post types", function () {
+    const config = res.getBody();
+    expect(config["media-endpoint"]).to.be.a("string").and.not.empty;
+    expect(config["post-types"]).to.be.an("array").with.lengthOf(5);
+  });
+
+  test("Config names the token's Site as its only destination", function () {
+    const destinations = res.getBody().destination;
+    expect(destinations).to.be.an("array").with.lengthOf(1);
+    const siteUrl = destinations[0].uid;
+    expect(siteUrl).to.match(/^https?:\/\/[^/]+/);
+    bru.setVar("siteUrl", siteUrl.replace(/\/+$/, ""));
   });
 }

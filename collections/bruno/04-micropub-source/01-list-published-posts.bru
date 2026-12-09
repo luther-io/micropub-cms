@@ -25,7 +25,7 @@ assert {
 tests {
   test("Published posts list includes newly created articleUrl", function () {
     const body = res.getBody();
-    const articleUrl = bru.getEnvVar("articleUrl");
+    const articleUrl = bru.interpolate("{{articleUrl}}");
     const urls = body.items.map(function (item) {
       return item.properties && item.properties.url && item.properties.url[0];
     });

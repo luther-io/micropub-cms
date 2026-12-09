@@ -91,9 +91,9 @@ If you prefer a GUI client over `curl`, use one of the executable test collectio
 
 1. **Bruno (native collection — recommended):**
    - Click **Open Collection** → select [`collections/bruno`](./collections/bruno).
-   - Select the **`Local`** environment, paste your full-scope token from Step D into `mpcmsToken` (both `mpcmsToken` and `mpcmsReadToken` are Bruno secret vars so they stay out of git), also paste a Read-write token minted on the second site's Tokens page into `mpcmsNotesToken` for the second-site requests, and run the Collection Runner.
-   - The read-only `403` check in folder 2 auto-skips if `mpcmsReadToken` is left blank (so you can run the suite with just `mpcmsToken`). If you populate `mpcmsReadToken`, make sure it is an **active** (not revoked) read-only token.
-   - `Create Article` updates `articleUrl` for downstream `Get`, `Update`, `Delete`, and `Undelete` requests, and folder `6. Media Uploads & Library` uses [`collections/bruno/fixtures/`](./collections/bruno/fixtures/) to verify `POST /media`, deduplication, `GET /media-files/*`, `GET /media?q=source`, and multipart `POST /micropub` uploads.
+   - Select **`Local`**, put a Read-write token from Step D in `mpcmsToken`, and run the full Collection Runner in order. `Query Config` reads the token's Published Site URL, so you don't have to replace the example URL in the environment.
+   - Set `mpcmsReadToken` to an active Read-only token to run the `403` check. Set `mpcmsNotesToken` to a Read-write token for another Site to run the second-Site checks. Each group skips when its token is blank.
+   - The collection keeps generated Post and media URLs for the current run. The media fetch check follows the uploaded asset's URL; for local testing, leave the Site's custom media URL blank to serve uploads from the local Worker.
 2. **Postman:**
    - Click **Import** → select [`collections/postman/micropub-cms.postman_collection.json`](./collections/postman/micropub-cms.postman_collection.json), set `mpcmsToken` (and optionally an active read-only `mpcmsReadToken`) in Collection Variables, plus `mpcmsNotesToken` (a Read-write token minted on the second site's Tokens page) for the second-site requests, set Postman's working directory to the repository root so the media fixtures in `collections/bruno/fixtures/` resolve automatically (or re-select `sample-photo.png` and `not-an-image.txt` in folder `6. Media Uploads & Library`), and run the Collection Runner (`pm.test(...)` assertions are included on all 29 requests).
 3. **OpenAPI exploration (`GET /openapi.json`):**

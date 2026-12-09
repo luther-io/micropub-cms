@@ -26,6 +26,6 @@ tests {
     const location = res.getHeader("location") || "";
     expect(location).to.not.equal("");
     expect(body.url).to.equal(location);
-    bru.setEnvVar("mediaUrl", body.url);
+    bru.setVar("mediaUrl", body.url);
   });
 }

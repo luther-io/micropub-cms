@@ -35,9 +35,9 @@ tests {
   test("Location points under siteUrl /articles/ and saves articleUrl", function () {
     const body = res.getBody();
     const location = res.getHeader("location") || "";
-    const prefix = bru.getEnvVar("siteUrl") + "/articles/";
-    expect(location).to.include(prefix);
+    const prefix = bru.interpolate("{{siteUrl}}") + "/articles/";
+    expect(location.startsWith(prefix)).to.equal(true);
     expect(body.url).to.equal(location);
-    bru.setEnvVar("articleUrl", body.url);
+    bru.setVar("articleUrl", body.url);
   });
 }
