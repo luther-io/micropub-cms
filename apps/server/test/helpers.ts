@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import type { GitHubOAuthClient, GitHubUserProfile } from "../src/auth/github";
 import type { Bindings } from "../src/env";
+import { SEED_RESERVED_HANDLES } from "../src/sites/handle";
 
 const TABLES_IN_DELETE_ORDER = [
   "media_assets",
@@ -11,6 +12,7 @@ const TABLES_IN_DELETE_ORDER = [
   "sites",
   "user_identities",
   "users",
+  "reserved_handles",
 ];
 
 /** Clear all application tables that currently exist in D1 so tests start clean. */
@@ -22,6 +24,15 @@ export async function resetDb(db: D1Database): Promise<void> {
   for (const table of TABLES_IN_DELETE_ORDER) {
     if (existing.has(table)) {
       await db.prepare(`DELETE FROM ${table}`).run();
+    }
+  }
+  // Reserved handles are instance config: restore the seed after clearing.
+  if (existing.has("reserved_handles")) {
+    for (const handle of SEED_RESERVED_HANDLES) {
+      await db
+        .prepare("INSERT OR IGNORE INTO reserved_handles (handle, created_at) VALUES (?, ?)")
+        .bind(handle, "2026-12-09T00:00:00.000Z")
+        .run();
     }
   }
 }

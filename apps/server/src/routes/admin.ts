@@ -29,7 +29,7 @@ import { randomHex, timingSafeEqual } from "../crypto";
 import { buildMediaUrl } from "../media/media-service";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
-import { handleRuleError, RESERVED_HANDLES } from "../sites/handle";
+import { handleRuleError } from "../sites/handle";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
@@ -290,19 +290,91 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   app.get("/admin/settings/", requireAdminSession, requireSuperAdmin, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const [csrfToken, users] = await Promise.all([
+    const repos = getAppRepos(c);
+    const [csrfToken, users, reservedHandles] = await Promise.all([
       createAdminCsrfToken(user.id, config),
-      getAppRepos(c).users.listUsersWithStats(),
+      repos.users.listUsersWithStats(),
+      repos.reservedHandles.list(),
     ]);
+    let notice = resolveNotice(c.req.query("notice"));
+    const reserved = c.req.query("reserved");
+    if (reserved && reservedHandles.includes(reserved)) {
+      const site = await repos.sites.findByHandle(reserved);
+      if (site) {
+        notice = {
+          tone: "info",
+          text: `Handle reserved. The site ${site.name} already uses this handle and keeps working.`,
+        };
+      }
+    }
     return c.html(
       renderAdminSettingsPage({
         username: user.username,
         csrfToken,
-        notice: resolveNotice(c.req.query("notice")),
+        notice,
         users,
+        reservedHandles,
       }),
     );
   });
+
+  app.post(
+    "/admin/settings/reserved-handles/",
+    requireAdminSession,
+    requireSuperAdmin,
+    requireAdminCsrf,
+    async (c) => {
+      const body = await c.req.parseBody();
+      const handle = String(body.handle ?? "").trim();
+      if (handleRuleError(handle)) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_invalid", 303);
+      }
+      if (!(await getAppRepos(c).reservedHandles.add(handle))) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+      }
+      return c.redirect(
+        `/admin/settings/?notice=reserved_handle_added&reserved=${encodeURIComponent(handle)}`,
+        303,
+      );
+    },
+  );
+
+  app.post(
+    "/admin/settings/reserved-handles/rename/",
+    requireAdminSession,
+    requireSuperAdmin,
+    requireAdminCsrf,
+    async (c) => {
+      const body = await c.req.parseBody();
+      const from = String(body.from ?? "").trim();
+      const to = String(body.to ?? "").trim();
+      if (handleRuleError(to)) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_invalid", 303);
+      }
+      if (!(await getAppRepos(c).reservedHandles.rename(from, to))) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+      }
+      return c.redirect(
+        `/admin/settings/?notice=reserved_handle_renamed&reserved=${encodeURIComponent(to)}`,
+        303,
+      );
+    },
+  );
+
+  app.post(
+    "/admin/settings/reserved-handles/delete/",
+    requireAdminSession,
+    requireSuperAdmin,
+    requireAdminCsrf,
+    async (c) => {
+      const body = await c.req.parseBody();
+      const handle = String(body.handle ?? "").trim();
+      if (!(await getAppRepos(c).reservedHandles.remove(handle))) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+      }
+      return c.redirect("/admin/settings/?notice=reserved_handle_removed", 303);
+    },
+  );
 
   app.get("/admin/sites", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
@@ -330,13 +402,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   app.get("/admin/sites/handle-availability", requireAdminSession, async (c) => {
     const handle = (c.req.query("handle") ?? "").trim();
     const excludeId = c.req.query("exclude") ?? "";
+    const repos = getAppRepos(c);
     let status: "available" | "taken" | "reserved" | "invalid";
-    if (RESERVED_HANDLES.has(handle)) {
-      status = "reserved";
-    } else if (handleRuleError(handle)) {
+    if (handleRuleError(handle)) {
       status = "invalid";
+    } else if (await repos.reservedHandles.isReserved(handle)) {
+      status = "reserved";
     } else {
-      const existing = await getAppRepos(c).sites.findByHandle(handle);
+      const existing = await repos.sites.findByHandle(handle);
       status = existing && existing.id !== excludeId ? "taken" : "available";
     }
     return c.json({ handle, status });

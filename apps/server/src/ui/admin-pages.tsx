@@ -1093,6 +1093,7 @@ export interface AdminSettingsPageProps {
   csrfToken: string;
   notice?: NoticeBanner | null;
   users: readonly UserWithStats[];
+  reservedHandles: readonly string[];
 }
 
 function formatJoined(iso: string): string {
@@ -1100,7 +1101,13 @@ function formatJoined(iso: string): string {
 }
 
 /** Instance Settings, visible only to the Super Admin. */
-export function AdminSettingsPage({ username, csrfToken, notice, users }: AdminSettingsPageProps) {
+export function AdminSettingsPage({
+  username,
+  csrfToken,
+  notice,
+  users,
+  reservedHandles,
+}: AdminSettingsPageProps) {
   return (
     <PageShell
       title="Settings — Micropub CMS"
@@ -1146,6 +1153,68 @@ export function AdminSettingsPage({ username, csrfToken, notice, users }: AdminS
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="settings-reserved-heading">
+        <div class="panel-header">
+          <h2 id="settings-reserved-heading">Reserved handles ({reservedHandles.length})</h2>
+        </div>
+        <div class="panel-body stack-sm">
+          <p class="subtitle">
+            No new or renamed site may use these handles. Existing sites keep working.
+          </p>
+          <ul class="token-list">
+            {reservedHandles.map((handle) => (
+              <li key={handle} class="token-item">
+                <div class="token-item-main">
+                  <code translate="no">{handle}</code>
+                </div>
+                <div class="actions">
+                  <form
+                    method="post"
+                    action="/admin/settings/reserved-handles/rename/"
+                    class="inline-form"
+                  >
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <input type="hidden" name="from" value={handle} />
+                    <input
+                      type="text"
+                      name="to"
+                      value={handle}
+                      aria-label={`Rename reserved handle ${handle}`}
+                      spellcheck={false}
+                      autocomplete="off"
+                    />
+                    <button type="submit" class="btn btn-sm btn-secondary">
+                      Rename
+                    </button>
+                  </form>
+                  <form method="post" action="/admin/settings/reserved-handles/delete/">
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <input type="hidden" name="handle" value={handle} />
+                    <button type="submit" class="btn btn-sm danger">
+                      Remove
+                    </button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <form method="post" action="/admin/settings/reserved-handles/" class="inline-form">
+            <input type="hidden" name="csrf_token" value={csrfToken} />
+            <input
+              type="text"
+              name="handle"
+              placeholder="new-handle"
+              aria-label="New reserved handle"
+              spellcheck={false}
+              autocomplete="off"
+            />
+            <button type="submit" class="btn btn-primary">
+              Reserve handle
+            </button>
+          </form>
         </div>
       </section>
     </PageShell>

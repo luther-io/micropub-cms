@@ -63,13 +63,13 @@ Paste that output as `SESSION_SECRET`, along with your GitHub OAuth App credenti
 
 ## 5. Apply Local D1 Database Migrations
 
-Initialize Wrangler's local SQLite-backed D1 database (`0001_users.sql` through `0006_sessions.sql`):
+Initialize or update Wrangler's local SQLite-backed D1 database:
 
 ```bash
 pnpm db:migrate:local
 ```
 
-When Wrangler prompts to confirm applying migrations to the local database `DB`, confirm (`y`). You should see all 6 migrations applied cleanly. (If Wrangler prints `No migrations to apply`, your local database is already up to date.)
+When Wrangler prompts to confirm applying migrations to the local database `DB`, confirm (`y`). If it prints `No migrations to apply`, your local database is already up to date.
 
 ---
 

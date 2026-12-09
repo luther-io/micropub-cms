@@ -1,6 +1,12 @@
 import { randomHex } from "../crypto";
 import { normalizeDeployWebhookUrl, normalizeHttpUrl, normalizeOptionalHttpUrl } from "../http-url";
-import { deriveHandle, handleRuleError, handleTakenError, siteIssuer } from "./handle";
+import {
+  deriveHandle,
+  handleReservedError,
+  handleRuleError,
+  handleTakenError,
+  siteIssuer,
+} from "./handle";
 
 export interface SiteRecord {
   id: string;
@@ -122,6 +128,14 @@ export class D1SiteRepository implements SiteRepository {
     return row ? mapSiteRow(row) : null;
   }
 
+  private async isReserved(handle: string): Promise<boolean> {
+    const row = await this.db
+      .prepare("SELECT handle FROM reserved_handles WHERE handle = ?")
+      .bind(handle)
+      .first();
+    return row !== null;
+  }
+
   async findByUserAndUrl(userId: string, siteUrl: string): Promise<SiteRecord | null> {
     const normalized = normalizeSiteUrl(siteUrl);
     const row = await this.db
@@ -145,6 +159,9 @@ export class D1SiteRepository implements SiteRepository {
     const ruleError = handleRuleError(slug);
     if (ruleError) {
       throw new Error(ruleError);
+    }
+    if (await this.isReserved(slug)) {
+      throw new Error(handleReservedError(slug));
     }
     const taken = await this.db.prepare("SELECT id FROM sites WHERE slug = ?").bind(slug).first();
     if (taken) {
@@ -240,6 +257,9 @@ export class D1SiteRepository implements SiteRepository {
       const ruleError = handleRuleError(requestedHandle);
       if (ruleError) {
         throw new Error(ruleError);
+      }
+      if (await this.isReserved(requestedHandle)) {
+        throw new Error(handleReservedError(requestedHandle));
       }
       const taken = await this.db
         .prepare("SELECT id FROM sites WHERE slug = ? AND id != ?")

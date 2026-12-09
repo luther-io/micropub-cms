@@ -838,6 +838,13 @@ pre {
   gap: 0.55rem;
 }
 
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .btn,
 .copy-button,
 button.danger {
