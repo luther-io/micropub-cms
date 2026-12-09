@@ -7,6 +7,7 @@ import {
   CopyButton,
   PageShell,
   AccessPicker,
+  READ_ONLY_SCOPES,
   READ_WRITE_SCOPES,
   StatusBanner,
   renderDocument,
@@ -929,7 +930,6 @@ export interface IndieAuthConsentPageProps {
   state: string;
   codeChallenge: string;
   codeChallengeMethod: string;
-  requestedScopes: readonly string[];
   sites: readonly SiteRecord[];
   defaultSiteId: string | null;
   consentCsrfToken: string;
@@ -946,7 +946,6 @@ export function IndieAuthConsentPage({
   state,
   codeChallenge,
   codeChallengeMethod,
-  requestedScopes,
   sites,
   defaultSiteId,
   consentCsrfToken,
@@ -1047,7 +1046,7 @@ export function IndieAuthConsentPage({
             <AccessPicker
               idPrefix="consent"
               name="scope"
-              selectedScopes={requestedScopes}
+              selectedScopes={READ_ONLY_SCOPES}
               errorId="consent-scopes-error"
             />
           </form>

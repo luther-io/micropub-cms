@@ -182,6 +182,33 @@ describe("server/ISC-27, ISC-28, ISC-29, ISC-30: per-Site sign-in addresses", ()
     expect(await postRes.text()).toContain("Invalid site selection");
   });
 
+  it("server/ISC-29: consent defaults to read-only, not the app's requested scopes", async () => {
+    const { app, owner } = await setup();
+    // Request write scopes (as OutPost does); the consent must still default to read-only.
+    const challenge = await sha256Base64Url("readonly-default-verifier");
+    const params = new URLSearchParams({
+      response_type: "code",
+      client_id: "https://outpost.example.test/",
+      redirect_uri: "https://outpost.example.test/callback",
+      state: "ro-state",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      scope: "create update delete media read",
+    }).toString();
+    const consentRes = await app.fetch(
+      new Request(`${BASE}/sites/garden/auth?${params}`, {
+        headers: { Cookie: owner.cookieHeader },
+      }),
+      testEnv,
+    );
+    expect(consentRes.status).toBe(200);
+    const html = await consentRes.text();
+    expect(html).toMatch(/value="read-only"[^>]*checked/);
+    expect(html).not.toMatch(/value="read-write"[^>]*checked/);
+    expect(html).toMatch(/name="scope" value="read"[^>]*checked/);
+    expect(html).not.toMatch(/name="scope" value="create"[^>]*checked/);
+  });
+
   it("server/ISC-30: token exchange and lookup return the exact sign-in address as me", async () => {
     const { app, owner } = await setup();
     const verifier = "per-site-token-verifier";

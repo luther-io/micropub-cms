@@ -240,7 +240,6 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     const state = c.req.query("state");
     const codeChallenge = c.req.query("code_challenge");
     const codeChallengeMethod = c.req.query("code_challenge_method");
-    const scope = c.req.query("scope")?.trim() || DEFAULT_INDIEAUTH_SCOPE;
 
     if (
       responseType !== "code" ||
@@ -282,8 +281,6 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       config.sessionSecret,
     );
 
-    const requestedScopes = normalizeScopes(scope).filter((s) => SUPPORTED_TOKEN_SCOPES.has(s));
-
     return c.html(
       renderIndieAuthConsentPage({
         username: user.username,
@@ -292,7 +289,6 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
         state,
         codeChallenge,
         codeChallengeMethod,
-        requestedScopes: requestedScopes.length > 0 ? requestedScopes : [DEFAULT_INDIEAUTH_SCOPE],
         sites,
         defaultSiteId: (sites.find((site) => site.isDefault) ?? sites[0])?.id ?? null,
         consentCsrfToken: csrfToken,
@@ -535,9 +531,6 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       },
       config.sessionSecret,
     );
-    const requestedScopes = normalizeScopes(params.scope).filter((s) =>
-      SUPPORTED_TOKEN_SCOPES.has(s),
-    );
     return c.html(
       renderIndieAuthConsentPage({
         username: user.username,
@@ -546,7 +539,6 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
         state: params.state,
         codeChallenge: params.codeChallenge,
         codeChallengeMethod: params.codeChallengeMethod,
-        requestedScopes: requestedScopes.length > 0 ? requestedScopes : [DEFAULT_INDIEAUTH_SCOPE],
         sites: [],
         defaultSiteId: null,
         consentCsrfToken: csrfToken,
