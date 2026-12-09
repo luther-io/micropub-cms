@@ -6,7 +6,7 @@ import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } 
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and multi-site routing", () => {
+describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25: Micropub create, capabilities, and multi-site routing", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -113,7 +113,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     return { app, siteA, siteB, tokenA, tokenB, pinnedAToken };
   }
 
-  it("ISC-4: q=config and q=syndicate-to return media-endpoint, destinations, 5 post-types, and empty syndicate-to", async () => {
+  it("server/ISC-4: q=config and q=syndicate-to return media-endpoint, destinations, 5 post-types, and empty syndicate-to", async () => {
     const { app, tokenA, tokenB } = await seedSitesAndTokens();
 
     const cfgRes = await app.fetch(
@@ -160,7 +160,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     expect(cfgB.destination).toEqual([{ uid: "https://site-b.example.com", name: "Site B" }]);
   });
 
-  it("ISC-6: creates Article, Note, Photo, Bookmark, Reply, and drafts via JSON, form, and multipart with non-dated slugs", async () => {
+  it("server/ISC-6: creates Article, Note, Photo, Bookmark, Reply, and drafts via JSON, form, and multipart with non-dated slugs", async () => {
     const { app, tokenA } = await seedSitesAndTokens();
 
     // 1. Article with explicit mp-slug + HTML content
@@ -388,7 +388,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     expect(oversizedMultipartRes.status).toBe(413);
   });
 
-  it("ISC-7: rejects unsupported post types (like, repost, rsvp) with 400 and writes nothing to D1", async () => {
+  it("server/ISC-7: rejects unsupported post types (like, repost, rsvp) with 400 and writes nothing to D1", async () => {
     const { app, tokenA } = await seedSitesAndTokens();
 
     for (const prop of ["like-of", "repost-of", "rsvp"]) {
@@ -415,7 +415,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     expect(Number(row?.count)).toBe(0);
   });
 
-  it("ISC-5 & ISC-25: isolates posts and q=category tags per site via mp-destination and token pinning", async () => {
+  it("server/ISC-5 & server/ISC-25: isolates posts and q=category tags per site via mp-destination and token pinning", async () => {
     const { app, siteA, siteB, tokenA, tokenB, pinnedAToken } = await seedSitesAndTokens();
 
     // Post to Site A with tag "alpha"

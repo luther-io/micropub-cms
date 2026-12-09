@@ -126,7 +126,7 @@ function runSmokeCheck(args, timeoutMs = 20_000) {
   });
 }
 
-describe("ISC-28: Bruno smoke check CLI", () => {
+describe("cicd/ISC-28: Bruno smoke check CLI", () => {
   it("passes all 5 tagged smoke requests against a healthy server", async () => {
     await withMockServer({}, async (baseUrl) => {
       const result = await runSmokeCheck(["--url", `${baseUrl}/`]);

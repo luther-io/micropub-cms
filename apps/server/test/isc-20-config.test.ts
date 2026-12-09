@@ -8,7 +8,7 @@ import envSource from "../src/env.ts?raw";
 import indexSource from "../src/index.ts?raw";
 import healthSource from "../src/routes/health.ts?raw";
 
-describe("ISC-20: local Worker harness and config portability", () => {
+describe("server/ISC-20: local Worker harness and config portability", () => {
   it("GET /health returns 200 ok with valid local Worker bindings", async () => {
     const app = createApp();
     const res = await app.fetch(

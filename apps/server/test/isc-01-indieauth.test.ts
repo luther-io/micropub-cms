@@ -7,7 +7,7 @@ import { createMockGitHubClient, formatCookieHeader, parseCookieJar, resetDb } f
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token exchange", () => {
+describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token exchange", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -517,7 +517,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
       return { app, cookie, getConsent, postConsent };
     }
 
-    it("ISC-1: consent requires a site and has no All sites option", async () => {
+    it("server/ISC-1: consent requires a site and has no All sites option", async () => {
       const { app, cookie, getConsent } = await setup();
       const siteId = await createSite(app, cookie, "https://default-site.example.com");
       const html = await (await getConsent()).text();
@@ -526,7 +526,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
       expect(html).toContain(`value="${siteId}" selected`);
     });
 
-    it("ISC-1: approving without a site is rejected", async () => {
+    it("server/ISC-1: approving without a site is rejected", async () => {
       const { app, cookie, postConsent } = await setup();
       await createSite(app, cookie, "https://default-site.example.com");
       const res = await postConsent({ decision: "approve", site_id: "" });
@@ -534,7 +534,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
       expect(await res.text()).toContain("Choose a site to authorize");
     });
 
-    it("ISC-1: rejects a site the user does not own", async () => {
+    it("server/ISC-1: rejects a site the user does not own", async () => {
       const { app, cookie, postConsent } = await setup();
       await createSite(app, cookie, "https://default-site.example.com");
       const now = new Date().toISOString();
@@ -554,7 +554,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
       expect(await res.text()).toContain("Invalid site selection");
     });
 
-    it("ISC-1: with no sites, consent blocks approval but Deny still works", async () => {
+    it("server/ISC-1: with no sites, consent blocks approval but Deny still works", async () => {
       const { getConsent, postConsent } = await setup();
       const html = await (await getConsent()).text();
       expect(html).toContain('href="/admin/sites"');
@@ -571,7 +571,7 @@ describe("ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and token excha
       );
     });
 
-    it("ISC-1: the issued token is pinned to the chosen site", async () => {
+    it("server/ISC-1: the issued token is pinned to the chosen site", async () => {
       const { app, cookie, postConsent } = await setup();
       await createSite(app, cookie, "https://site-a.example.com");
       const siteB = await createSite(app, cookie, "https://site-b.example.com");

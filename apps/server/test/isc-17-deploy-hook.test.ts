@@ -23,12 +23,12 @@ function createCapturingCtx(): { ctx: ExecutionContext; flush: () => Promise<voi
   };
 }
 
-describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
+describe("server/ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
 
-  it("ISC-17: fires deploy_webhook_url only on publicly visible post mutations across sites", async () => {
+  it("server/ISC-17: fires deploy_webhook_url only on publicly visible post mutations across sites", async () => {
     const triggers: DeployHookTrigger[] = [];
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
@@ -347,7 +347,7 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
     expect(triggers[6]?.event).toBe("post.created");
   });
 
-  it("ISC-17: logs a rejected notifier and lets a site with a legacy webhook URL still be edited", async () => {
+  it("server/ISC-17: logs a rejected notifier and lets a site with a legacy webhook URL still be edited", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -446,7 +446,7 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
     expect(changeRes.status).toBe(400);
   });
 
-  it("ISC-17: HttpDeployHookNotifier uses manual redirects, cancels response bodies, enforces timeout, and never leaks secret paths in logs", async () => {
+  it("server/ISC-17: HttpDeployHookNotifier uses manual redirects, cancels response bodies, enforces timeout, and never leaks secret paths in logs", async () => {
     let capturedUrl = "";
     let capturedInit: RequestInit | undefined;
     let bodyCanceled = false;
@@ -556,7 +556,7 @@ describe("ISC-17: per-site deploy webhook triggers and SSRF hardening", () => {
     expect(serializedWarnings).toContain("api.cloudflare.com");
   });
 
-  it("ISC-17: rejects unsafe or non-public HTTPS deploy webhook URLs on site save and direct notify", async () => {
+  it("server/ISC-17: rejects unsafe or non-public HTTPS deploy webhook URLs on site save and direct notify", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });

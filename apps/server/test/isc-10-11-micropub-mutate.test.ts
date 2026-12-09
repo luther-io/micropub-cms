@@ -6,7 +6,7 @@ import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
+describe("server/ISC-10 & server/ISC-11: Micropub update, soft-delete, and undelete", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -95,7 +95,7 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
     return { app, fullToken, createOnlyToken, postUrl };
   }
 
-  it("ISC-10: applies replace/add/delete updates and draft-to-published transitions while keeping slug and URL immutable", async () => {
+  it("server/ISC-10: applies replace/add/delete updates and draft-to-published transitions while keeping slug and URL immutable", async () => {
     const { app, fullToken, createOnlyToken, postUrl } = await seedApp();
 
     const beforeRes = await app.fetch(
@@ -188,7 +188,7 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
     expect(listJson.items).toHaveLength(1);
   });
 
-  it("ISC-11: soft-deletes posts (retaining R2 media) and restores them via undelete", async () => {
+  it("server/ISC-11: soft-deletes posts (retaining R2 media) and restores them via undelete", async () => {
     const { app, fullToken, postUrl } = await seedApp();
 
     // Put a dummy object in R2 to confirm delete never removes R2 objects

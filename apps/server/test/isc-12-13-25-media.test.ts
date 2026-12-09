@@ -15,7 +15,7 @@ import {
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", () => {
+describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads and media library", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -106,7 +106,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     return Number(row?.count);
   }
 
-  it("ISC-12: stores web images in R2 under an immutable content-hashed per-site key and deduplicates by SHA-256", async () => {
+  it("server/ISC-12: stores web images in R2 under an immutable content-hashed per-site key and deduplicates by SHA-256", async () => {
     const { siteA, upload } = await seed();
 
     const res = await upload(sampleImageFile("image/png", "Sunset Photo.PNG"));
@@ -147,7 +147,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(await countAssets()).toBe(6);
   });
 
-  it("ISC-12: rejects unsupported types, mislabelled bytes, oversized files, and requests without a file", async () => {
+  it("server/ISC-12: rejects unsupported types, mislabelled bytes, oversized files, and requests without a file", async () => {
     const { app, token, upload } = await seed();
 
     const textRes = await upload(new File(["just some text"], "notes.txt", { type: "text/plain" }));
@@ -235,7 +235,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(await countAssets()).toBe(0);
   });
 
-  it("ISC-12: serves stored media from the server default media origin with immutable cache headers", async () => {
+  it("server/ISC-12: serves stored media from the server default media origin with immutable cache headers", async () => {
     const { app, siteB, tokenB, upload } = await seed();
 
     const res = await upload(sampleImageFile("image/jpeg", "harbor.jpeg"), {
@@ -272,7 +272,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(otherRes.status).toBe(404);
   });
 
-  it("ISC-13: lists recent uploads for the target site in reverse-chronological order", async () => {
+  it("server/ISC-13: lists recent uploads for the target site in reverse-chronological order", async () => {
     const { app, token, upload, listMedia, readOnlyToken } = await seed();
 
     const urls: string[] = [];
@@ -323,7 +323,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(noQueryRes.status).toBe(400);
   });
 
-  it("ISC-25: routes media by mp-destination or token pinning and isolates Media Assets between sites", async () => {
+  it("server/ISC-25: routes media by mp-destination or token pinning and isolates Media Assets between sites", async () => {
     const { siteA, siteB, tokenB, pinnedAToken, upload, listMedia } = await seed();
 
     // The same bytes uploaded to two sites are stored once per site, never shared.
@@ -373,7 +373,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(pinnedList.items.every((i) => i.url.includes(`/${siteA.id}/`))).toBe(true);
   });
 
-  it("ISC-12: cleans up duplicate R2 object when a concurrent identical upload loses the D1 unique constraint", async () => {
+  it("server/ISC-12: cleans up duplicate R2 object when a concurrent identical upload loses the D1 unique constraint", async () => {
     const { siteA, token } = await seed();
     const deletedKeys: string[] = [];
     const winnerKey = `${siteA.id}/2026/11/winner000000-race.png`;
@@ -426,7 +426,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(await testEnv.MEDIA.head(deletedKeys[0]!)).toBeNull();
   });
 
-  it("ISC-12: enforces upload size limits on the bytes read when Content-Length is absent", async () => {
+  it("server/ISC-12: enforces upload size limits on the bytes read when Content-Length is absent", async () => {
     const { app, token } = await seed();
 
     /** A multipart body with a small valid image and an oversized unused text field, sent as a stream. */
@@ -487,7 +487,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(await countAssets()).toBe(1);
   });
 
-  it("ISC-12: keeps a shared R2 object when an identical concurrent upload already saved its row", async () => {
+  it("server/ISC-12: keeps a shared R2 object when an identical concurrent upload already saved its row", async () => {
     const { token } = await seed();
     const deletedKeys: string[] = [];
 
@@ -537,7 +537,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(await testEnv.MEDIA.head(key)).not.toBeNull();
   });
 
-  it("ISC-12: keeps multipart photos and their alt text in the order they were sent", async () => {
+  it("server/ISC-12: keeps multipart photos and their alt text in the order they were sent", async () => {
     const { app, token } = await seed();
 
     const form = new FormData();
