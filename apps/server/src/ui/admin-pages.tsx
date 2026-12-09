@@ -126,7 +126,7 @@ export function AdminOverviewPage({
                 {sites.map((site) => (
                   <li key={site.id}>
                     <span>
-                      <a href={siteViewerPath(site.id, "tokens")}>{site.name}</a>:{" "}
+                      <a href={siteViewerPath(site.slug, "tokens")}>{site.name}</a>:{" "}
                       {activeCountBySite.get(site.id) ?? 0} active
                     </span>
                   </li>
@@ -425,7 +425,9 @@ export function AdminSitesPage({
                   <div class="site-item-header">
                     <div class="site-item-main">
                       <div class="site-title-row">
-                        <h3>{site.name}</h3>
+                        <h3>
+                          <a href={siteViewerPath(site.slug)}>{site.name}</a>
+                        </h3>
                         {site.isDefault && <span class="tag tag-accent">Default</span>}
                       </div>
                       <div class="site-meta-row">
@@ -451,18 +453,22 @@ export function AdminSitesPage({
                     </div>
 
                     <div class="actions">
-                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/posts`}>
+                      <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
                         Posts
                       </a>
-                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/media`}>
+                      <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "media")}>
                         Media
                       </a>
-                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/tokens`}>
+                      <a
+                        class="btn btn-sm btn-secondary"
+                        href={siteViewerPath(site.slug, "tokens")}
+                      >
                         Tokens
                       </a>
                       {!site.isDefault && (
-                        <form method="post" action={`/admin/sites/${site.id}/default`}>
+                        <form method="post" action={`/admin/sites/${site.slug}/default/`}>
                           <input type="hidden" name="csrf_token" value={csrfToken} />
+                          <input type="hidden" name="site_id" value={site.id} />
                           <button type="submit" class="btn btn-sm btn-secondary">
                             Set as default
                           </button>
@@ -484,7 +490,7 @@ export function AdminSitesPage({
                       )}
                       <form
                         method="post"
-                        action={`/admin/sites/${site.id}`}
+                        action={`/admin/sites/${site.slug}/`}
                         data-warn-unsaved="true"
                         class="stack-sm"
                         data-handle-form=""
@@ -492,6 +498,7 @@ export function AdminSitesPage({
                         data-exclude={site.id}
                       >
                         <input type="hidden" name="csrf_token" value={csrfToken} />
+                        <input type="hidden" name="site_id" value={site.id} />
                         <SiteFormFields
                           idPrefix={`site-${site.id}`}
                           values={formVals}
@@ -514,8 +521,9 @@ export function AdminSitesPage({
                     titleId={`delete-site-title-${site.id}`}
                     title={`Delete ${site.name}?`}
                     description={`This permanently deletes ${site.name} (${site.siteUrl}) and all posts belonging to it, and deletes its access tokens.`}
-                    action={`/admin/sites/${site.id}/delete`}
+                    action={`/admin/sites/${site.slug}/delete/`}
                     csrfToken={csrfToken}
+                    hiddenFields={{ site_id: site.id }}
                     confirmLabel="Delete site"
                   />
                 </article>
@@ -696,7 +704,7 @@ export function AdminTokensPage({
   mintValues,
   showSettings = false,
 }: AdminTokensPageProps) {
-  const tokensPath = siteViewerPath(site.id, "tokens");
+  const tokensPath = siteViewerPath(site.slug, "tokens");
   const activeTokens = tokens.filter((t) => !t.revokedAt);
   const revokedTokens = tokens.filter((t) => Boolean(t.revokedAt));
   const selectedScopes = mintValues?.scopes ?? READ_WRITE_SCOPES;

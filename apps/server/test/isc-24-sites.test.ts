@@ -59,6 +59,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     const mainJson = (await createMainRes.json()) as {
       site: {
         id: string;
+        slug: string;
         siteUrl: string;
         mediaBaseUrl: string;
         deployWebhookUrl: string;
@@ -96,7 +97,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Update Main Blog fields and flip default back
     const updateRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${mainJson.site.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${mainJson.site.slug}/`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -119,7 +120,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(updatedJson.site.deployWebhookUrl).toBeNull();
 
     const defaultRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${mainJson.site.id}/default`, {
+      new Request(`http://localhost:8787/admin/sites/${mainJson.site.slug}/default/`, {
         method: "POST",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
@@ -160,7 +161,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         }),
         testEnv,
       )
-    ).json()) as { site: { id: string; userId: string } };
+    ).json()) as { site: { id: string; slug: string; userId: string } };
 
     const s2 = (await (
       await app.fetch(
@@ -176,7 +177,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         }),
         testEnv,
       )
-    ).json()) as { site: { id: string; userId: string } };
+    ).json()) as { site: { id: string; slug: string; userId: string } };
 
     const siteRepo = new D1SiteRepository(testEnv.DB);
 
@@ -232,8 +233,11 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         testEnv,
       );
       expect(res.status).toBe(201);
-      return ((await res.json()) as { site: { id: string; siteUrl: string; isDefault: boolean } })
-        .site;
+      return (
+        (await res.json()) as {
+          site: { id: string; slug: string; siteUrl: string; isDefault: boolean };
+        }
+      ).site;
     };
 
     const site1 = await createSite("Site One", "https://one.example.com");
@@ -256,7 +260,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       `<dialog id="delete-site-${site2.id}" aria-labelledby="delete-site-title-${site2.id}">`,
     );
     expect(sitesHtml).toMatch(/autofocus(?:="")?>Cancel<\/button>/);
-    expect(sitesHtml).toContain(`/admin/sites/${site2.id}/delete`);
+    expect(sitesHtml).toContain(`/admin/sites/${site2.slug}/delete/`);
     expect(sitesHtml).not.toContain('role="dialog"');
     expect(sitesHtml).not.toContain("aria-modal");
 
@@ -328,7 +332,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Delete site2 via POST /admin/sites/:id/delete
     const delSite2Res = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site2.id}/delete`, {
+      new Request(`http://localhost:8787/admin/sites/${site2.slug}/delete/`, {
         method: "POST",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
@@ -373,7 +377,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(site3.isDefault).toBe(false);
 
     const badDelSite1Res = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site1.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${site1.slug}/`, {
         method: "DELETE",
         headers: { Cookie: cookieHeader },
       }),
@@ -382,7 +386,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(badDelSite1Res.status).toBe(403);
 
     const delSite1Res = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site1.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${site1.slug}/`, {
         method: "DELETE",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken },
       }),
@@ -434,7 +438,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         }),
         testEnv,
       );
-      return ((await res.json()) as { site: { id: string } }).site;
+      return ((await res.json()) as { site: { id: string; slug: string } }).site;
     };
 
     await createSite("Site One", "https://one.example.com");
@@ -483,7 +487,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Delete site2 before the code is exchanged
     const delRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site2.id}/delete`, {
+      new Request(`http://localhost:8787/admin/sites/${site2.slug}/delete/`, {
         method: "POST",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
@@ -535,6 +539,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         (await res.json()) as {
           site: {
             id: string;
+            slug: string;
             userId: string;
             isDefault: boolean;
             mediaBaseUrl: string | null;
@@ -558,7 +563,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Clearing optional URLs via snake_case null succeeds (#32)
     const clearRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${siteA.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${siteA.slug}/`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -658,10 +663,10 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       testEnv,
     );
     expect(created.status).toBe(201);
-    const { site } = (await created.json()) as { site: { id: string } };
+    const { site } = (await created.json()) as { site: { id: string; slug: string } };
 
     const jsonUpdate = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${site.slug}/`, {
         method: "POST",
         headers: jsonHeaders,
         body: JSON.stringify({ site_url: "http://localhost:8787" }),

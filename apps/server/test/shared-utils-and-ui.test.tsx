@@ -172,7 +172,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
 
     // Browser form submission error on POST /admin/sites/:id returns HTML instead of JSON
     const siteFormErrRes = await app.fetch(
-      new Request("http://localhost:8787/admin/sites/missing-site", {
+      new Request("http://localhost:8787/admin/sites/missing-site/", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -402,10 +402,10 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       }),
       testEnv,
     );
-    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
+    const siteSlug = ((await siteRes.json()) as { site: { slug: string } }).site.slug;
 
     const badMintRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
+      new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -427,7 +427,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(badMintHtml).toContain("data-access-picker");
 
     const mintedRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
+      new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -452,13 +452,13 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
 
     const activeFilterHtml = await (
       await app.fetch(
-        new Request(`http://localhost:8787/admin/sites/${siteId}/tokens?status=active`, {
+        new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/?status=active`, {
           headers: { Cookie: cookieHeader },
         }),
         testEnv,
       )
     ).text();
-    expect(activeFilterHtml).toContain(`href="/admin/sites/${siteId}/tokens?status=active"`);
+    expect(activeFilterHtml).toContain(`href="/admin/sites/${siteSlug}/tokens/?status=active"`);
     expect(activeFilterHtml).toContain("Revoke CLI Consumer?");
     expect(activeFilterHtml).toContain("Delete CLI Consumer?");
   });

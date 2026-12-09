@@ -63,9 +63,10 @@ function RelativeTime({ iso }: { iso: string }) {
 /** Section of a Site's admin sub-pages. */
 export type SiteSection = "posts" | "media" | "tokens";
 
-/** Admin path of a Site's sub-page section. */
-export function siteViewerPath(siteId: string, section: SiteSection): string {
-  return `/admin/sites/${encodeURIComponent(siteId)}/${section}`;
+/** Admin path of a Site's sub-page section, keyed by handle with a trailing slash. */
+export function siteViewerPath(handle: string, section?: SiteSection): string {
+  const base = `/admin/sites/${encodeURIComponent(handle)}/`;
+  return section ? `${base}${section}/` : base;
 }
 
 const SITE_SECTIONS: ReadonlyArray<{ key: SiteSection; label: string }> = [
@@ -82,7 +83,7 @@ export function SiteViewerHeader({
   heading = site.name,
 }: {
   site: SiteRecord;
-  active: SiteSection;
+  active?: SiteSection;
   subtitle: string;
   heading?: string;
 }) {
@@ -91,7 +92,7 @@ export function SiteViewerHeader({
       <nav class="breadcrumb" aria-label="Breadcrumb">
         <a href="/admin/sites">Sites</a>
         <span aria-hidden="true">/</span>
-        <span>{site.name}</span>
+        {active ? <a href={siteViewerPath(site.slug)}>{site.name}</a> : <span>{site.name}</span>}
       </nav>
       <div class="page-header-row">
         <div>
@@ -102,7 +103,7 @@ export function SiteViewerHeader({
           {SITE_SECTIONS.map((section) => (
             <a
               key={section.key}
-              href={siteViewerPath(site.id, section.key)}
+              href={siteViewerPath(site.slug, section.key)}
               class="filter-pill"
               aria-current={active === section.key ? "true" : undefined}
             >
@@ -112,6 +113,36 @@ export function SiteViewerHeader({
         </nav>
       </div>
     </div>
+  );
+}
+
+export function renderAdminSitePage({
+  site,
+  csrfToken,
+  showSettings,
+}: {
+  site: SiteRecord;
+  csrfToken: string;
+  showSettings: boolean;
+}): string {
+  return renderDocument(
+    <PageShell
+      title={`${site.name} — Micropub CMS`}
+      showNav
+      activeNav="sites"
+      showSettings={showSettings}
+      csrfToken={csrfToken}
+    >
+      <SiteViewerHeader site={site} subtitle="Browse this site's content and manage access." />
+      <section class="panel" aria-labelledby="site-publishing-heading">
+        <div class="panel-header">
+          <h2 id="site-publishing-heading">Published site URL</h2>
+        </div>
+        <div class="panel-body">
+          <ExternalLink href={site.siteUrl} />
+        </div>
+      </section>
+    </PageShell>,
   );
 }
 
@@ -163,7 +194,7 @@ export function AdminPostsPage({
   csrfToken,
   showSettings = false,
 }: AdminPostsPageProps) {
-  const basePath = siteViewerPath(site.id, "posts");
+  const basePath = siteViewerPath(site.slug, "posts");
   return (
     <PageShell
       title={`Posts — ${site.name} — Micropub CMS`}
@@ -191,7 +222,10 @@ export function AdminPostsPage({
                 <div class="token-item-main">
                   <div class="token-title-row">
                     <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
-                    <a class="viewer-title" href={`${basePath}/${encodeURIComponent(post.id)}`}>
+                    <a
+                      class="viewer-title"
+                      href={`${basePath}${post.type}/${encodeURIComponent(post.slug)}/`}
+                    >
                       {postHeading(post)}
                     </a>
                     <PostStatusTag post={post} />
@@ -275,7 +309,7 @@ export function AdminPostDetailPage({
         <nav class="breadcrumb" aria-label="Breadcrumb">
           <a href="/admin/sites">Sites</a>
           <span aria-hidden="true">/</span>
-          <a href={siteViewerPath(site.id, "posts")}>{site.name}</a>
+          <a href={siteViewerPath(site.slug, "posts")}>{site.name}</a>
           <span aria-hidden="true">/</span>
           <span>Post</span>
         </nav>
@@ -284,7 +318,7 @@ export function AdminPostDetailPage({
             <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
             <PostStatusTag post={post} />
           </div>
-          <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.id, "posts")}>
+          <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
             Back to posts
           </a>
         </div>
@@ -460,7 +494,7 @@ export function AdminMediaPage({
           </div>
         )}
         {paging.total > 0 && (
-          <Pager paging={paging} basePath={siteViewerPath(site.id, "media")} noun="images" />
+          <Pager paging={paging} basePath={siteViewerPath(site.slug, "media")} noun="images" />
         )}
       </section>
     </PageShell>

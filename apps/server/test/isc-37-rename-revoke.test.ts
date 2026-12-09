@@ -41,18 +41,23 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
       testEnv,
     );
     expect(res.status).toBe(201);
-    return ((await res.json()) as { site: { id: string } }).site;
+    return ((await res.json()) as { site: { id: string; slug: string } }).site;
   };
 
-  const rename = (app: App, owner: Auth, siteId: string, handle: string) =>
-    app.fetch(
-      new Request(`${BASE}/admin/sites/${siteId}`, {
+  const rename = async (app: App, owner: Auth, siteId: string, handle: string) => {
+    // The URL uses the Site's current handle, which changes after each rename.
+    const row = await testEnv.DB.prepare("SELECT slug FROM sites WHERE id = ?")
+      .bind(siteId)
+      .first<{ slug: string }>();
+    return app.fetch(
+      new Request(`${BASE}/admin/sites/${row!.slug}/`, {
         method: "POST",
         headers: jsonHeaders(owner),
         body: JSON.stringify({ handle }),
       }),
       testEnv,
     );
+  };
 
   const mintToken = async (app: App, owner: Auth, siteId: string, name: string) => {
     const res = await app.fetch(
@@ -177,7 +182,7 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
 
     // The original Site reclaims the handle after the other Site gives it up.
     await app.fetch(
-      new Request(`${BASE}/admin/sites/${other.id}/delete`, {
+      new Request(`${BASE}/admin/sites/${other.slug}/delete/`, {
         method: "POST",
         headers: jsonHeaders(owner),
       }),
@@ -213,7 +218,7 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     const token = await mintToken(app, owner, garden.id, "Stable");
 
     const nameEdit = await app.fetch(
-      new Request(`${BASE}/admin/sites/${garden.id}`, {
+      new Request(`${BASE}/admin/sites/${garden.slug}/`, {
         method: "POST",
         headers: jsonHeaders(owner),
         body: JSON.stringify({ name: "Garden Renamed" }),

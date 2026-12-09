@@ -62,7 +62,7 @@ describe("server/ISC-17: per-site deploy webhook triggers and SSRF hardening", (
         testEnv,
       );
       expect(res.status).toBe(201);
-      return ((await res.json()) as { site: { id: string; siteUrl: string } }).site;
+      return ((await res.json()) as { site: { id: string; slug: string; siteUrl: string } }).site;
     };
 
     const hookSite = await createSite(
@@ -380,7 +380,7 @@ describe("server/ISC-17: per-site deploy webhook triggers and SSRF hardening", (
       testEnv,
     );
     expect(siteRes.status).toBe(201);
-    const { site } = (await siteRes.json()) as { site: { id: string } };
+    const { site } = (await siteRes.json()) as { site: { id: string; slug: string } };
 
     const tokenRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -422,7 +422,7 @@ describe("server/ISC-17: per-site deploy webhook triggers and SSRF hardening", (
       .run();
 
     const renameRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${site.slug}/`, {
         method: "POST",
         headers: adminHeaders,
         body: JSON.stringify({ name: "Renamed Blog", deploy_webhook_url: legacyUrl }),
@@ -436,7 +436,7 @@ describe("server/ISC-17: per-site deploy webhook triggers and SSRF hardening", (
     expect(row).toEqual({ name: "Renamed Blog", deploy_webhook_url: legacyUrl });
 
     const changeRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${site.slug}/`, {
         method: "POST",
         headers: adminHeaders,
         body: JSON.stringify({ deploy_webhook_url: "http://localhost:9001/hook" }),
