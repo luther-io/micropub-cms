@@ -313,7 +313,7 @@ function SiteFormFields({
         </div>
       )}
       <div class="field">
-        <label htmlFor={`${idPrefix}-url`}>Site URL</label>
+        <label htmlFor={`${idPrefix}-url`}>Published site URL (optional)</label>
         <input
           id={`${idPrefix}-url`}
           {...urlInputProps}
@@ -321,17 +321,10 @@ function SiteFormFields({
           placeholder="https://example.com"
           aria-describedby={`${idPrefix}-url-hint`}
           value={values.siteUrl}
-          required
         />
         <p id={`${idPrefix}-url-hint`} class="field-hint">
-          Your public website, where posts appear. Post links are built from it, like{" "}
-          <span translate="no">https://example.com/articles/my-post/</span>.
-          {serverHost ? (
-            <>
-              {" "}
-              Not this CMS (<span translate="no">{serverHost}</span>).
-            </>
-          ) : null}
+          Your public website, where posts appear. Leave blank to use this site's sign-in address on
+          {serverHost ? <span translate="no"> {serverHost}</span> : " this CMS"}.
         </p>
       </div>
       <div class="field">

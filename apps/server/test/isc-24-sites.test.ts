@@ -4,7 +4,7 @@ import { createApp } from "../src/app";
 import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
 import { resolveTargetSite } from "../src/sites/resolve-site";
-import { D1SiteRepository, SITE_URL_IS_SERVER_ERROR } from "../src/sites/site-repo";
+import { D1SiteRepository } from "../src/sites/site-repo";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
@@ -608,7 +608,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(defaults[0]!.id).toBe(siteB.id);
   });
 
-  it("rejects a Site URL that points at the CMS itself and explains the field", async () => {
+  it("server/ISC-24: the published URL is optional and defaults to the sign-in address", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -621,68 +621,52 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       Accept: "application/json",
     };
 
-    const jsonCreate = await app.fetch(
+    // No site_url: it defaults to the Site's CMS sign-in address base.
+    const noUrl = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: jsonHeaders,
-        body: JSON.stringify({ name: "Oops", site_url: "http://localhost:8787/" }),
+        body: JSON.stringify({ name: "No URL", handle: "no-url" }),
       }),
       testEnv,
     );
-    expect(jsonCreate.status).toBe(400);
-    expect(((await jsonCreate.json()) as { error_description: string }).error_description).toBe(
-      SITE_URL_IS_SERVER_ERROR,
+    expect(noUrl.status).toBe(201);
+    expect(((await noUrl.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
+      "http://localhost:8787/sites/no-url",
     );
 
-    const formCreate = await app.fetch(
-      new Request("http://localhost:8787/admin/sites", {
-        method: "POST",
-        headers: {
-          Cookie: cookieHeader,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({
-          csrf_token: csrfToken,
-          name: "Kept Name",
-          site_url: "http://localhost:8787/admin",
-        }).toString(),
-      }),
-      testEnv,
-    );
-    expect(formCreate.status).toBe(400);
-    const formHtml = await formCreate.text();
-    expect(formHtml).toContain("this CMS&#39;s address");
-    expect(formHtml).toContain("Kept Name");
-
-    const created = await app.fetch(
+    // An explicit CMS URL is accepted now.
+    const cmsUrl = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: jsonHeaders,
-        body: JSON.stringify({ name: "Blog", site_url: "https://blog.example.com" }),
+        body: JSON.stringify({
+          name: "CMS",
+          handle: "cms-site",
+          site_url: "http://localhost:8787/",
+        }),
       }),
       testEnv,
     );
-    expect(created.status).toBe(201);
-    const { site } = (await created.json()) as { site: { id: string; slug: string } };
+    expect(cmsUrl.status).toBe(201);
 
+    // Updating to a CMS URL is accepted too.
     const jsonUpdate = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site.slug}/`, {
+      new Request("http://localhost:8787/admin/sites/cms-site/", {
         method: "POST",
         headers: jsonHeaders,
         body: JSON.stringify({ site_url: "http://localhost:8787" }),
       }),
       testEnv,
     );
-    expect(jsonUpdate.status).toBe(400);
+    expect(jsonUpdate.status).toBe(200);
 
     const page = await app.fetch(
       new Request("http://localhost:8787/admin/sites", { headers: { Cookie: cookieHeader } }),
       testEnv,
     );
     const pageHtml = await page.text();
-    expect(pageHtml).toContain('aria-describedby="new-site-url-hint"');
-    expect(pageHtml).toMatch(
-      /id="new-site-url-hint"[^>]*>[^]*Not this CMS \(<span translate="no">localhost:8787/,
-    );
+    expect(pageHtml).toContain("Published site URL (optional)");
+    expect(pageHtml).toContain("Leave blank to use this site");
   });
 });

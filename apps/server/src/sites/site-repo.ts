@@ -1,6 +1,6 @@
 import { randomHex } from "../crypto";
 import { normalizeDeployWebhookUrl, normalizeHttpUrl, normalizeOptionalHttpUrl } from "../http-url";
-import { deriveHandle, handleRuleError, handleTakenError } from "./handle";
+import { deriveHandle, handleRuleError, handleTakenError, siteIssuer } from "./handle";
 
 export interface SiteRecord {
   id: string;
@@ -17,7 +17,8 @@ export interface SiteRecord {
 
 export interface CreateSiteInput {
   name: string;
-  siteUrl: string;
+  /** Optional; defaults to the Site's CMS sign-in address base when omitted. */
+  siteUrl?: string;
   slug?: string;
   mediaBaseUrl?: string | null;
   deployWebhookUrl?: string | null;
@@ -39,7 +40,7 @@ export interface SiteRepository {
   findByIdForUser(id: string, userId: string): Promise<SiteRecord | null>;
   findByHandle(handle: string): Promise<SiteRecord | null>;
   findByUserAndUrl(userId: string, siteUrl: string): Promise<SiteRecord | null>;
-  create(userId: string, input: CreateSiteInput): Promise<SiteRecord>;
+  create(userId: string, input: CreateSiteInput, serverBaseUrl: string): Promise<SiteRecord>;
   update(id: string, userId: string, patch: UpdateSiteInput): Promise<SiteRecord | null>;
   setDefault(id: string, userId: string): Promise<SiteRecord | null>;
   delete(id: string, userId: string): Promise<boolean>;
@@ -80,28 +81,6 @@ export function normalizeSiteUrl(raw: string): string {
     stripTrailingSlash: true,
     protocolError: "Site URL must use http:// or https://",
   });
-}
-
-/** Message shown when a Site URL points at the CMS itself instead of the public website. */
-export const SITE_URL_IS_SERVER_ERROR =
-  "Site URL is this CMS's address. Enter your public website's address instead.";
-
-/**
- * Throws when `raw` resolves to the same origin as the CMS server. Malformed input is
- * left for `normalizeSiteUrl` to reject with its own message.
- */
-export function assertSiteUrlIsNotServer(raw: string, serverBaseUrl: string): void {
-  let siteOrigin: string;
-  let serverOrigin: string;
-  try {
-    siteOrigin = new URL(normalizeSiteUrl(raw)).origin;
-    serverOrigin = new URL(serverBaseUrl).origin;
-  } catch {
-    return;
-  }
-  if (siteOrigin === serverOrigin) {
-    throw new Error(SITE_URL_IS_SERVER_ERROR);
-  }
 }
 
 const SITE_COLS = `id, user_id, slug, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
@@ -152,12 +131,11 @@ export class D1SiteRepository implements SiteRepository {
     return row ? mapSiteRow(row) : null;
   }
 
-  async create(userId: string, input: CreateSiteInput): Promise<SiteRecord> {
+  async create(userId: string, input: CreateSiteInput, serverBaseUrl: string): Promise<SiteRecord> {
     const name = input.name.trim();
     if (!name) {
       throw new Error("Site name is required");
     }
-    const siteUrl = normalizeSiteUrl(input.siteUrl);
     const mediaBaseUrl = normalizeOptionalHttpUrl(input.mediaBaseUrl, true);
     const deployWebhookUrl = normalizeDeployWebhookUrl(input.deployWebhookUrl);
     const existing = await this.listByUser(userId);
@@ -172,6 +150,11 @@ export class D1SiteRepository implements SiteRepository {
     if (taken) {
       throw new Error(handleTakenError(slug));
     }
+
+    // Without a published URL, posts live under the Site's CMS sign-in address.
+    const siteUrl = input.siteUrl?.trim()
+      ? normalizeSiteUrl(input.siteUrl)
+      : siteIssuer(serverBaseUrl, slug);
 
     const id = randomHex(12);
     const now = new Date().toISOString();

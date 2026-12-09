@@ -30,7 +30,7 @@ import { buildMediaUrl } from "../media/media-service";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
 import { handleRuleError, RESERVED_HANDLES } from "../sites/handle";
-import { assertSiteUrlIsNotServer, type SiteRecord } from "../sites/site-repo";
+import type { SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
   renderAdminOverviewPage,
@@ -375,15 +375,18 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.is_default === true || body.is_default === "true" || body.isDefault === true;
 
     try {
-      assertSiteUrlIsNotServer(siteUrlInput, config.serverBaseUrl);
-      const site = await siteRepo.create(user.id, {
-        name: nameInput,
-        siteUrl: siteUrlInput,
-        slug: handleInput,
-        mediaBaseUrl: rawMediaBase,
-        deployWebhookUrl: rawDeployHook,
-        isDefault,
-      });
+      const site = await siteRepo.create(
+        user.id,
+        {
+          name: nameInput,
+          siteUrl: siteUrlInput || undefined,
+          slug: handleInput,
+          mediaBaseUrl: rawMediaBase,
+          deployWebhookUrl: rawDeployHook,
+          isDefault,
+        },
+        config.serverBaseUrl,
+      );
 
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site }, 201);
@@ -460,9 +463,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.deploy_webhook_url !== undefined ? body.deploy_webhook_url : body.deployWebhookUrl;
 
     try {
-      if (body.site_url !== undefined || body.siteUrl !== undefined) {
-        assertSiteUrlIsNotServer(String(body.site_url ?? body.siteUrl), config.serverBaseUrl);
-      }
       const updated = await siteRepo.update(siteId, user.id, {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
         ...(body.handle !== undefined || body.slug !== undefined
