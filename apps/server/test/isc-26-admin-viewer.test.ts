@@ -389,7 +389,10 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
 
     const overviewHtml = await (await page("/admin")).text();
     expect(overviewHtml).not.toContain('href="/admin/tokens"');
-    expect(overviewHtml).toContain(`href="/admin/sites/${siteA.id}/tokens#mint-token"`);
+    expect(overviewHtml).not.toContain("Mint access token");
+    expect(overviewHtml).toMatch(
+      /<a href="\/admin\/sites" class="btn btn-primary">\s*Manage sites\s*<\/a>/,
+    );
     for (const site of [siteA, siteB]) {
       expect(overviewHtml).toContain(`href="/admin/sites/${site.id}/tokens"`);
     }

@@ -341,7 +341,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     expect(emptyRes.status).toBe(400);
   });
 
-  it("tracks lastUsedAt (Last seen) and supports permanently deleting active or revoked tokens", async () => {
+  it("tracks lastUsedAt (Last used) and supports permanently deleting active or revoked tokens", async () => {
     const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const mint1Res = await app.fetch(
@@ -380,7 +380,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     expect(mint2Res.status).toBe(201);
     const mint2 = (await mint2Res.json()) as { token: string; record: { id: string } };
 
-    // Before first use: Last seen: Never and both /revoke and /delete forms present
+    // Before first use: Last used: Never and both /revoke and /delete forms present
     const beforeHtmlRes = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         headers: { Cookie: cookieHeader, Accept: "text/html" },
@@ -388,7 +388,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
       testEnv,
     );
     const beforeHtml = await beforeHtmlRes.text();
-    expect(beforeHtml).toContain("Last seen: Never");
+    expect(beforeHtml).toContain("Last used: Never");
     expect(beforeHtml).toContain(`/admin/tokens/${mint1.record.id}/revoke`);
     expect(beforeHtml).toContain(`/admin/tokens/${mint1.record.id}/delete`);
 
@@ -422,7 +422,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     ).text();
     expect(afterHtml).toMatch(
       new RegExp(
-        `Last seen: <time data-relative(?:="")? datetime="${trackedAfterUse!.lastUsedAt}"`,
+        `Last used: <time data-relative(?:="")? datetime="${trackedAfterUse!.lastUsedAt}"`,
       ),
     );
 

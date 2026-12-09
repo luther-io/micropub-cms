@@ -51,7 +51,6 @@ export function AdminOverviewPage({
   notice,
 }: AdminOverviewPageProps) {
   const defaultSite = sites.find((s) => s.isDefault) ?? null;
-  const mintSite = defaultSite ?? sites[0] ?? null;
   const activeTokens = tokens.filter((t) => !t.revokedAt);
   const activeCountBySite = new Map<string, number>();
   for (const t of activeTokens) {
@@ -85,15 +84,8 @@ export function AdminOverviewPage({
             <a href="/admin/sites#add-site" class="btn btn-secondary">
               Add site
             </a>
-            <a
-              href={
-                mintSite
-                  ? `${siteViewerPath(mintSite.id, "tokens")}#mint-token`
-                  : "/admin/sites#add-site"
-              }
-              class="btn btn-primary"
-            >
-              Mint access token
+            <a href="/admin/sites" class="btn btn-primary">
+              Manage sites
             </a>
           </div>
         </div>
@@ -114,11 +106,6 @@ export function AdminOverviewPage({
                 No sites yet. <a href="/admin/sites#add-site">Add your first site</a>.
               </span>
             )}
-          </div>
-          <div>
-            <a href="/admin/sites" class="btn btn-sm btn-secondary">
-              Manage sites
-            </a>
           </div>
         </div>
 
@@ -534,25 +521,18 @@ function TokenRow({ token, csrfToken }: { token: AccessTokenRecord; csrfToken: s
             )}
             <code translate="no">{token.scopes.join(" ")}</code>
           </div>
-          <div class="token-meta-row">
+          <div class="token-meta-row muted">
             <span>
-              Status:{" "}
-              {token.revokedAt ? (
+              {token.revokedAt && (
                 <>
-                  Revoked (
+                  Revoked{" "}
                   <time data-relative="" datetime={token.revokedAt} title={token.revokedAt}>
                     {token.revokedAt}
                   </time>
-                  )
+                  {" · "}
                 </>
-              ) : (
-                "Active"
               )}
-            </span>
-          </div>
-          <div class="token-meta-row muted">
-            <span>
-              Last seen:{" "}
+              Last used:{" "}
               {token.lastUsedAt ? (
                 <time data-relative="" datetime={token.lastUsedAt} title={token.lastUsedAt}>
                   {token.lastUsedAt}
@@ -648,7 +628,7 @@ export function AdminTokensPage({
 
       <section id="mint-token" class="panel" aria-labelledby="mint-token-heading">
         <div class="panel-header">
-          <h2 id="mint-token-heading">Mint access token</h2>
+          <h2 id="mint-token-heading">New access token</h2>
         </div>
         <div class="panel-body stack-sm">
           {mintError && <StatusBanner notice={{ tone: "error", text: mintError }} />}
@@ -684,7 +664,7 @@ export function AdminTokensPage({
 
             <div class="actions">
               <button type="submit" class="btn btn-primary">
-                Mint access token
+                Create token
               </button>
             </div>
           </form>
@@ -781,13 +761,13 @@ export function MintedTokenPage({
 }: MintedTokenPageProps) {
   return (
     <PageShell
-      title={`Access token minted: ${record.name} — Micropub CMS`}
+      title={`Access token created: ${record.name} — Micropub CMS`}
       showNav
       activeNav="sites"
       csrfToken={csrfToken}
     >
       <div class="page-header">
-        <h1>Access token minted</h1>
+        <h1>Access token created</h1>
         <p class="subtitle">Store this Bearer token securely in your client or CI environment.</p>
       </div>
 

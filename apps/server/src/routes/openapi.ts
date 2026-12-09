@@ -8,7 +8,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
       title: "Micropub CMS API",
       version: "0.1.0",
       description:
-        "Self-hosted Micropub & IndieAuth CMS running on Cloudflare Workers. Mint a Bearer token on a site's Tokens page (/admin/sites/{id}/tokens) to authenticate protected endpoints.",
+        "Self-hosted Micropub & IndieAuth CMS running on Cloudflare Workers. Create a Bearer token on a site's Tokens page (/admin/sites/{id}/tokens) to authenticate protected endpoints.",
     },
     servers: [
       {
@@ -28,7 +28,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
           type: "http",
           scheme: "bearer",
           description:
-            "Scoped access token minted on a site's Tokens page, /admin/sites/{id}/tokens (prefix mp_)",
+            "Scoped access token created on a site's Tokens page, /admin/sites/{id}/tokens (prefix mp_)",
         },
       },
       schemas: {

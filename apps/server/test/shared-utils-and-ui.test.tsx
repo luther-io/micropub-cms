@@ -441,7 +441,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     );
     expect(mintedRes.status).toBe(201);
     const mintedHtml = await mintedRes.text();
-    expect(mintedHtml).toContain("Access token minted");
+    expect(mintedHtml).toContain("Access token created");
     expect(mintedHtml).toContain("CLI Consumer");
     expect(mintedHtml).toContain("creates another token; this one stays active");
     expect(mintedHtml).toContain("dirtyForms=new Set()");

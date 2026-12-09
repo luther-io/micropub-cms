@@ -96,7 +96,7 @@ describe("favicon and page titles", () => {
           csrfToken: "x",
         }),
       ),
-    ).toBe("Access token minted: OutPost on Mac — Micropub CMS");
+    ).toBe("Access token created: OutPost on Mac — Micropub CMS");
 
     expect(titleOf(renderAdminTokensPage({ site, tokens: [record], csrfToken: "x" }))).toBe(
       "Access tokens — Notes — Micropub CMS",
