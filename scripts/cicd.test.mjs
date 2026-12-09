@@ -28,7 +28,7 @@ function listFilesRecursive(dir) {
   return results;
 }
 
-describe("ISC-27: render-wrangler-config CLI + wrangler deploy --dry-run", () => {
+describe("cicd/ISC-27: render-wrangler-config CLI + wrangler deploy --dry-run", () => {
   it("renders a config that passes wrangler deploy --dry-run", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mpub-wrangler-test-"));
     const outPath = path.join(serverDir, `.wrangler-dry-run-${process.pid}.jsonc`);
@@ -95,7 +95,7 @@ describe("ISC-27: render-wrangler-config CLI + wrangler deploy --dry-run", () =>
   });
 });
 
-describe("ISC-27: render-wrangler-config --out in another directory", () => {
+describe("cicd/ISC-27: render-wrangler-config --out in another directory", () => {
   it("rebases main and migrations_dir so they still resolve to apps/server", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mpub-wrangler-out-"));
     const outPath = path.join(tmpDir, "wrangler.deploy.jsonc");
@@ -134,7 +134,7 @@ describe("ISC-27: render-wrangler-config --out in another directory", () => {
   });
 });
 
-describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security boundaries", () => {
+describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and security boundaries", () => {
   it("pins every GitHub Action in .github/workflows to a 40-char commit SHA", () => {
     const workflowFiles = fs
       .readdirSync(workflowsDir)
@@ -295,7 +295,7 @@ describe("ISC-32 & ISC-33: workflow fork safety, SHA pinning, and security bound
   });
 });
 
-describe("ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () => {
+describe("cicd/ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () => {
   it("ships bootstrap-environment SKILL.md with env contract, secret guardrails, and Cloudflare rollback doc links", () => {
     const skillPath = path.join(repoRoot, ".agents", "skills", "bootstrap-environment", "SKILL.md");
     assert.ok(fs.existsSync(skillPath), "bootstrap-environment SKILL.md must exist");

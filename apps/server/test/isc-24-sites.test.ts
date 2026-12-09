@@ -9,7 +9,7 @@ import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-24: multi-site management in /admin", () => {
+describe("server/ISC-24: multi-site management in /admin", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });

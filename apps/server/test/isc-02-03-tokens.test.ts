@@ -10,7 +10,7 @@ const testEnv = env as unknown as Bindings & {
   TEST_MIGRATIONS?: Array<{ name: string; queries: string[] }>;
 };
 
-describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protection", () => {
+describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer auth protection", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -39,7 +39,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     return { app, cookieHeader, csrfToken, siteId: site.id };
   }
 
-  it("ISC-2: mints multiple named scoped tokens, stores only SHA-256 hashes, and revokes individually", async () => {
+  it("server/ISC-2: mints multiple named scoped tokens, stores only SHA-256 hashes, and revokes individually", async () => {
     const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     // Missing CSRF token is rejected on POST /admin/tokens
@@ -137,7 +137,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     expect(t2AfterRevoke.status).not.toBe(403);
   });
 
-  it("ISC-3: rejects missing, invalid, revoked, or under-scoped requests across Micropub, media, and admin", async () => {
+  it("server/ISC-3: rejects missing, invalid, revoked, or under-scoped requests across Micropub, media, and admin", async () => {
     const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     // Unauthenticated admin JSON returns 401; Micropub and Media return 401
@@ -535,7 +535,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     expect(jsonMintRes.headers.get("pragma")).toBe("no-cache");
   });
 
-  it("ISC-2: POST /admin/tokens requires site_id", async () => {
+  it("server/ISC-2: POST /admin/tokens requires site_id", async () => {
     const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
     const res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -557,7 +557,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     });
   });
 
-  it("ISC-2: POST /admin/tokens rejects a site that is not the user's", async () => {
+  it("server/ISC-2: POST /admin/tokens rejects a site that is not the user's", async () => {
     const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
     const res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -579,7 +579,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     });
   });
 
-  it("ISC-2: mintToken rejects a missing siteId", async () => {
+  it("server/ISC-2: mintToken rejects a missing siteId", async () => {
     await setupOwnerAndSites();
     const repo = new D1TokenRepository(testEnv.DB);
     const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
@@ -597,7 +597,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
       .run();
   }
 
-  it("ISC-3: rejects an active token with no site", async () => {
+  it("server/ISC-3: rejects an active token with no site", async () => {
     const { app } = await setupOwnerAndSites();
     const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
     const plaintext = "mp_unpinned_test_token";
@@ -615,7 +615,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     });
   });
 
-  it("ISC-3: migration 0008 deletes tokens with no site", async () => {
+  it("server/ISC-3: migration 0008 deletes tokens with no site", async () => {
     const { siteId } = await setupOwnerAndSites();
     const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
     await insertToken("t-null", user!.id, null, "mp_null_token");
@@ -634,7 +634,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 });
 
-describe("ISC-2: per-site Tokens page", () => {
+describe("server/ISC-2: per-site Tokens page", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -731,7 +731,7 @@ describe("ISC-2: per-site Tokens page", () => {
     return { app, cookieHeader, csrfToken, siteA, siteB, tokenA, tokenB, get, getHtml, postForm };
   }
 
-  it("ISC-2: isolates tokens per site", async () => {
+  it("server/ISC-2: isolates tokens per site", async () => {
     const { siteA, siteB, tokenA, tokenB, getHtml, get, postForm } = await setupTwoSites();
     const html = await getHtml(`/admin/sites/${siteA.id}/tokens?status=all`);
     expect(html).toContain("Access tokens for Site A");
@@ -759,7 +759,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(revokedHtml).toContain("Revoked (0)");
   });
 
-  it("ISC-2: site tokens page 404s for another user's site", async () => {
+  it("server/ISC-2: site tokens page 404s for another user's site", async () => {
     const { get, postForm } = await setupTwoSites();
     const now = new Date().toISOString();
     await testEnv.DB.batch([
@@ -783,7 +783,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(count?.n).toBe(0);
   });
 
-  it("ISC-2: creates a token from the site page pinned to that site", async () => {
+  it("server/ISC-2: creates a token from the site page pinned to that site", async () => {
     const { siteA, siteB, postForm } = await setupTwoSites();
     const res = await postForm(`/admin/sites/${siteB.id}/tokens`, {
       name: "Build",
@@ -801,7 +801,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(row?.site_id).toBe(siteB.id);
   });
 
-  it("ISC-2: rejects a site page mint without a CSRF token", async () => {
+  it("server/ISC-2: rejects a site page mint without a CSRF token", async () => {
     const { app, cookieHeader, siteA } = await setupTwoSites();
     const res = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${siteA.id}/tokens`, {
@@ -822,7 +822,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(row).toBeNull();
   });
 
-  it("ISC-2: re-renders a custom scope set after an error", async () => {
+  it("server/ISC-2: re-renders a custom scope set after an error", async () => {
     const { siteA, postForm } = await setupTwoSites();
     const res = await postForm(`/admin/sites/${siteA.id}/tokens`, {
       name: "",
@@ -835,7 +835,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(html).toMatch(/<details[^>]*open/);
   });
 
-  it("ISC-2: redirects revoke and delete back to the token's site", async () => {
+  it("server/ISC-2: redirects revoke and delete back to the token's site", async () => {
     const { siteB, tokenB, postForm } = await setupTwoSites();
     const r = await postForm(`/admin/tokens/${tokenB.record.id}/revoke`, {});
     expect(r.status).toBe(303);
@@ -845,7 +845,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(d.headers.get("location")).toBe(`/admin/sites/${siteB.id}/tokens?notice=token_deleted`);
   });
 
-  it("ISC-2: redirects revoke and delete of a token with no site to the sites list", async () => {
+  it("server/ISC-2: redirects revoke and delete of a token with no site to the sites list", async () => {
     const { postForm } = await setupTwoSites();
     const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
     for (const id of ["null-1", "null-2"]) {
@@ -864,7 +864,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(d.headers.get("location")).toBe("/admin/sites?notice=token_deleted");
   });
 
-  it("ISC-2: /admin/tokens redirects to the default site's tokens page", async () => {
+  it("server/ISC-2: /admin/tokens redirects to the default site's tokens page", async () => {
     const { siteA, get } = await setupTwoSites();
     const res = await get("/admin/tokens?status=active");
     expect(res.status).toBe(302);
@@ -880,7 +880,7 @@ describe("ISC-2: per-site Tokens page", () => {
     expect(((await json.json()) as { tokens: unknown[] }).tokens).toHaveLength(2);
   });
 
-  it("ISC-2: /admin/tokens redirects to the sites list when there are no sites", async () => {
+  it("server/ISC-2: /admin/tokens redirects to the sites list when there are no sites", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });

@@ -18,7 +18,7 @@ const VALID_ENV = {
   GITHUB_CLIENT_SECRET: "must-never-leak-into-wrangler-vars",
 };
 
-describe("ISC-27: discrete Wrangler deployment config renderer", () => {
+describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
   it("renders valid Wrangler JSONC inheriting base compatibility settings without runtime secrets", () => {
     const rendered = renderWranglerConfigJsonc(VALID_ENV, {
       main: "src/index.ts",

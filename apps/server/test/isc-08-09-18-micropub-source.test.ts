@@ -6,7 +6,7 @@ import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", () => {
+describe("server/ISC-8, server/ISC-9, server/ISC-18: Micropub q=source list and single-post lookup", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -203,7 +203,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
     };
   }
 
-  it("ISC-8 & ISC-18: paginates reverse-chronological posts, excludes drafts by default, and includes drafts when authorized", async () => {
+  it("server/ISC-8 & server/ISC-18: paginates reverse-chronological posts, excludes drafts by default, and includes drafts when authorized", async () => {
     const { app, readOnlyToken, readDraftToken, urls } = await seedPosts();
 
     // Default q=source excludes draft and Site B, returns newest-first across 5 published types
@@ -309,7 +309,7 @@ describe("ISC-8, ISC-9, ISC-18: Micropub q=source list and single-post lookup", 
     expect(withDrafts.items[0]!.properties["post-status"][0]).toBe("draft");
   });
 
-  it("ISC-9: fetches single post lossless Markdown and filters properties[] strictly", async () => {
+  it("server/ISC-9: fetches single post lossless Markdown and filters properties[] strictly", async () => {
     const { app, writeToken, urls } = await seedPosts();
 
     const fullRes = await app.fetch(

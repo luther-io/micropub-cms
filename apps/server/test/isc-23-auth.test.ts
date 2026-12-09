@@ -9,7 +9,7 @@ import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
+describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });

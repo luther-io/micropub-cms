@@ -6,7 +6,7 @@ import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } 
 
 const testEnv = env as unknown as Bindings;
 
-describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
+describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -105,7 +105,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     return { app, siteA, siteB, token, tokenB, micropub, createPost, page, postIdFor };
   }
 
-  it("ISC-26: lists a Site's Posts newest first with type, status, and Canonical URL", async () => {
+  it("server/ISC-26: lists a Site's Posts newest first with type, status, and Canonical URL", async () => {
     const { siteA, siteB, micropub, createPost, page } = await seed();
 
     await createPost({
@@ -164,7 +164,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(json.paging).toEqual({ page: 1, totalPages: 1, total: 3 });
   });
 
-  it("ISC-26: pages through Posts 25 at a time", async () => {
+  it("server/ISC-26: pages through Posts 25 at a time", async () => {
     const { siteA, createPost, page } = await seed();
 
     for (let i = 1; i <= 26; i++) {
@@ -196,7 +196,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(await huge.text()).toContain("Page 1 of 2 · 26 posts");
   });
 
-  it("ISC-26: shows one Post's properties, raw source, and photos, escaping stored content", async () => {
+  it("server/ISC-26: shows one Post's properties, raw source, and photos, escaping stored content", async () => {
     const { siteA, micropub, createPost, page, postIdFor } = await seed();
     const postsPath = `/admin/sites/${siteA.id}/posts`;
 
@@ -237,7 +237,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(photoHtml).toContain('<span class="tag tag-accent">Photo</span>');
   });
 
-  it("ISC-26: shows a Site's Media Assets newest first as thumbnails", async () => {
+  it("server/ISC-26: shows a Site's Media Assets newest first as thumbnails", async () => {
     const { app, token, tokenB, siteA, siteB, page } = await seed();
 
     async function upload(file: File, destination?: string): Promise<string> {
@@ -282,7 +282,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(siteBHtml).not.toContain(firstUrl);
   });
 
-  it("ISC-26: requires an Admin Session, hides other accounts' content, and offers no write controls", async () => {
+  it("server/ISC-26: requires an Admin Session, hides other accounts' content, and offers no write controls", async () => {
     const { app, siteA, siteB, createPost, page, postIdFor } = await seed();
     const sitePath = `/admin/sites/${siteA.id}`;
     const ownUrl = await createPost({ name: ["Mine"], content: ["Body"] });
@@ -347,7 +347,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
   });
 
-  it("ISC-26: links each Site to its own Posts and Media, with empty states", async () => {
+  it("server/ISC-26: links each Site to its own Posts and Media, with empty states", async () => {
     const { siteA, siteB, page } = await seed();
 
     const sitesHtml = await (await page("/admin/sites")).text();
@@ -381,7 +381,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
   });
 
-  it("ISC-2: drops the top-level Tokens nav and links the overview to each site's Tokens page", async () => {
+  it("server/ISC-2: drops the top-level Tokens nav and links the overview to each site's Tokens page", async () => {
     const { siteA, siteB, page } = await seed();
 
     const sitesHtml = await (await page("/admin/sites")).text();
