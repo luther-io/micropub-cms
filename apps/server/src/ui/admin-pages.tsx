@@ -40,6 +40,7 @@ export interface AdminOverviewPageProps {
   tokens: readonly AccessTokenRecord[];
   csrfToken: string;
   notice?: NoticeBanner | null;
+  showSettings?: boolean;
 }
 
 /** `/admin` overview dashboard showing summary counts, copyable endpoints, and discovery HTML tags. */
@@ -50,6 +51,7 @@ export function AdminOverviewPage({
   tokens,
   csrfToken,
   notice,
+  showSettings = false,
 }: AdminOverviewPageProps) {
   const defaultSite = sites.find((s) => s.isDefault) ?? null;
   const activeTokens = tokens.filter((t) => !t.revokedAt);
@@ -69,6 +71,7 @@ export function AdminOverviewPage({
       title="Overview — Micropub CMS"
       showNav
       activeNav="overview"
+      showSettings={showSettings}
       csrfToken={csrfToken}
       notice={notice}
     >
@@ -219,6 +222,7 @@ export interface AdminSitesPageProps {
   editValues?: SiteFormValues;
   /** CMS host shown in the Site URL hint so it isn't mistaken for the public site. */
   serverHost?: string;
+  showSettings?: boolean;
 }
 
 /** Name, Site URL, media and deploy hook inputs shared by the add and edit Site forms. */
@@ -341,12 +345,14 @@ export function AdminSitesPage({
   editError,
   editValues,
   serverHost,
+  showSettings = false,
 }: AdminSitesPageProps) {
   return (
     <PageShell
       title="Sites — Micropub CMS"
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
       notice={notice}
     >
@@ -535,6 +541,7 @@ export interface AdminTokensPageProps {
   notice?: NoticeBanner | null;
   mintError?: string;
   mintValues?: MintTokenFormValues;
+  showSettings?: boolean;
 }
 
 function TokenRow({ token, csrfToken }: { token: AccessTokenRecord; csrfToken: string }) {
@@ -634,6 +641,7 @@ export function AdminTokensPage({
   notice,
   mintError,
   mintValues,
+  showSettings = false,
 }: AdminTokensPageProps) {
   const tokensPath = siteViewerPath(site.id, "tokens");
   const activeTokens = tokens.filter((t) => !t.revokedAt);
@@ -648,6 +656,7 @@ export function AdminTokensPage({
       title={`Access tokens — ${site.name} — Micropub CMS`}
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
       notice={notice}
     >
@@ -781,6 +790,7 @@ export interface MintedTokenPageProps {
   /** The token's Site Tokens page. */
   backHref: string;
   csrfToken: string;
+  showSettings?: boolean;
 }
 
 /** Displays a newly minted plaintext Bearer token once with summary metadata and copy affordance. */
@@ -790,12 +800,14 @@ export function MintedTokenPage({
   siteLabel,
   backHref,
   csrfToken,
+  showSettings = false,
 }: MintedTokenPageProps) {
   return (
     <PageShell
       title={`Access token created: ${record.name} — Micropub CMS`}
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
     >
       <div class="page-header">
@@ -1020,4 +1032,38 @@ export function IndieAuthConsentPage({
 /** Renders the `/auth` IndieAuth consent HTML document. */
 export function renderIndieAuthConsentPage(props: IndieAuthConsentPageProps): string {
   return renderDocument(<IndieAuthConsentPage {...props} />);
+}
+
+/** Props for the Super Admin instance Settings page (`/admin/settings/`). */
+export interface AdminSettingsPageProps {
+  username: string;
+  csrfToken: string;
+  notice?: NoticeBanner | null;
+}
+
+/** Instance Settings, visible only to the Super Admin. */
+export function AdminSettingsPage({ username, csrfToken, notice }: AdminSettingsPageProps) {
+  return (
+    <PageShell
+      title="Settings — Micropub CMS"
+      showNav
+      activeNav="settings"
+      showSettings
+      csrfToken={csrfToken}
+      notice={notice}
+    >
+      <div class="page-header">
+        <h1>Settings</h1>
+        <p class="subtitle">
+          Instance-wide settings for this CMS, signed in as {username}. Only the Super Admin can
+          manage them.
+        </p>
+      </div>
+    </PageShell>
+  );
+}
+
+/** Renders the `/admin/settings/` HTML document. */
+export function renderAdminSettingsPage(props: AdminSettingsPageProps): string {
+  return renderDocument(<AdminSettingsPage {...props} />);
 }

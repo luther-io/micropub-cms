@@ -6,7 +6,7 @@ import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
 
 /** Navigation tab identifier in the authenticated admin shell. */
-export type AdminNavSection = "overview" | "sites";
+export type AdminNavSection = "overview" | "sites" | "settings";
 
 /** Page layout width mode: focused centered card or wide workspace. */
 export type PageLayout = "centered" | "wide";
@@ -27,6 +27,7 @@ export interface PageShellProps {
   notice?: NoticeBanner | null;
   headLinks?: readonly HeadLink[];
   noindex?: boolean;
+  showSettings?: boolean;
   layout?: PageLayout;
   children?: Child;
 }
@@ -513,12 +514,16 @@ export function PageShell({
   notice,
   headLinks,
   noindex = false,
+  showSettings = false,
   layout,
   children,
 }: PageShellProps) {
   const navItems: ReadonlyArray<{ key: AdminNavSection; href: string; label: string }> = [
     { key: "overview", href: "/admin", label: "Overview" },
     { key: "sites", href: "/admin/sites", label: "Sites" },
+    ...(showSettings
+      ? [{ key: "settings" as const, href: "/admin/settings/", label: "Settings" }]
+      : []),
   ];
   const hasNav = Boolean(showNav ?? authenticated);
   const resolvedLayout: PageLayout = layout ?? (hasNav ? "wide" : "centered");

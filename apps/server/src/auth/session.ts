@@ -193,6 +193,26 @@ export const requireAdminSession: MiddlewareHandler<AppEnv> = async (c, next) =>
   return next();
 };
 
+/** Runs after requireAdminSession; hides instance Settings from everyone but the Super Admin. */
+export const requireSuperAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const user = c.get("sessionUser");
+  if (user.role !== "super_admin") {
+    if (prefersJson(c)) {
+      return c.json({ error: "not_found", error_description: "Not found" }, 404);
+    }
+    return c.html(
+      renderErrorPage({
+        heading: "Page not found",
+        message: "This page does not exist.",
+        backHref: "/admin",
+        backLabel: "Return to Admin",
+      }),
+      404,
+    );
+  }
+  return next();
+};
+
 export async function createAdminCsrfToken(userId: string, config: AppConfig): Promise<string> {
   return signPayload<AdminCsrfPayload>(
     {

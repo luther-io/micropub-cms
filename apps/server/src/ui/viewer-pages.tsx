@@ -152,16 +152,24 @@ export interface AdminPostsPageProps {
   posts: readonly PostRecord[];
   paging: ViewerPaging;
   csrfToken: string;
+  showSettings?: boolean;
 }
 
 /** Read-only list of a Site's Posts, newest first, including drafts and deleted Posts. */
-export function AdminPostsPage({ site, posts, paging, csrfToken }: AdminPostsPageProps) {
+export function AdminPostsPage({
+  site,
+  posts,
+  paging,
+  csrfToken,
+  showSettings = false,
+}: AdminPostsPageProps) {
   const basePath = siteViewerPath(site.id, "posts");
   return (
     <PageShell
       title={`Posts — ${site.name} — Micropub CMS`}
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
     >
       <SiteViewerHeader
@@ -228,6 +236,7 @@ export interface AdminPostDetailPageProps {
   site: SiteRecord;
   post: PostRecord;
   csrfToken: string;
+  showSettings?: boolean;
 }
 
 function PropertyRow({ label, children }: { label: string; children?: unknown }) {
@@ -248,12 +257,18 @@ function ExternalLink({ href }: { href: string }) {
 }
 
 /** Read-only view of one Post: stored properties, photos, and raw source. */
-export function AdminPostDetailPage({ site, post, csrfToken }: AdminPostDetailPageProps) {
+export function AdminPostDetailPage({
+  site,
+  post,
+  csrfToken,
+  showSettings = false,
+}: AdminPostDetailPageProps) {
   return (
     <PageShell
       title={`${postHeading(post)} — ${site.name} — Micropub CMS`}
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
     >
       <div class="page-header">
@@ -388,15 +403,23 @@ export interface AdminMediaPageProps {
   assets: readonly MediaAssetView[];
   paging: ViewerPaging;
   csrfToken: string;
+  showSettings?: boolean;
 }
 
 /** Read-only thumbnail grid of a Site's Media Assets, newest first. */
-export function AdminMediaPage({ site, assets, paging, csrfToken }: AdminMediaPageProps) {
+export function AdminMediaPage({
+  site,
+  assets,
+  paging,
+  csrfToken,
+  showSettings = false,
+}: AdminMediaPageProps) {
   return (
     <PageShell
       title={`Media — ${site.name} — Micropub CMS`}
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
     >
       <SiteViewerHeader

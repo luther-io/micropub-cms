@@ -11,6 +11,7 @@ import {
   readAndClearOAuthStateCookie,
   requireAdminCsrf,
   requireAdminSession,
+  requireSuperAdmin,
   revokeCurrentSession,
   sanitizeReturnTo,
   setOAuthStateCookie,
@@ -32,6 +33,7 @@ import {
   renderAdminOverviewPage,
   renderAdminPostDetailPage,
   renderAdminPostsPage,
+  renderAdminSettingsPage,
   renderAdminSitesPage,
   renderAdminTokensPage,
   renderErrorPage,
@@ -276,6 +278,20 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         tokens,
         csrfToken,
         notice: resolveNotice(c.req.query("notice")),
+        showSettings: user.role === "super_admin",
+      }),
+    );
+  });
+
+  app.get("/admin/settings/", requireAdminSession, requireSuperAdmin, async (c) => {
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    return c.html(
+      renderAdminSettingsPage({
+        username: user.username,
+        csrfToken,
+        notice: resolveNotice(c.req.query("notice")),
       }),
     );
   });
@@ -297,6 +313,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         csrfToken,
         serverHost: new URL(config.serverBaseUrl).host,
         notice: resolveNotice(c.req.query("notice")),
+        showSettings: user.role === "super_admin",
       }),
     );
   });
@@ -371,6 +388,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
             deployWebhookUrl: rawDeployHook ?? "",
             isDefault,
           },
+          showSettings: user.role === "super_admin",
         }),
         400,
       );
@@ -468,6 +486,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
                 ? String(rawDeployWebhookUrl)
                 : "",
           },
+          showSettings: user.role === "super_admin",
         }),
         400,
       );
@@ -545,7 +564,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       return c.json({ site, posts: items, paging });
     }
     const csrfToken = await createAdminCsrfToken(user.id, config);
-    return c.html(renderAdminPostsPage({ site, posts: items, paging, csrfToken }));
+    return c.html(
+      renderAdminPostsPage({
+        site,
+        posts: items,
+        paging,
+        csrfToken,
+        showSettings: user.role === "super_admin",
+      }),
+    );
   });
 
   app.get("/admin/sites/:id/posts/:postId", requireAdminSession, async (c) => {
@@ -564,7 +591,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       return c.json({ site, post });
     }
     const csrfToken = await createAdminCsrfToken(user.id, config);
-    return c.html(renderAdminPostDetailPage({ site, post, csrfToken }));
+    return c.html(
+      renderAdminPostDetailPage({
+        site,
+        post,
+        csrfToken,
+        showSettings: user.role === "super_admin",
+      }),
+    );
   });
 
   app.get("/admin/sites/:id/media", requireAdminSession, async (c) => {
@@ -603,7 +637,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       return c.json({ site, assets, paging });
     }
     const csrfToken = await createAdminCsrfToken(user.id, config);
-    return c.html(renderAdminMediaPage({ site, assets, paging, csrfToken }));
+    return c.html(
+      renderAdminMediaPage({
+        site,
+        assets,
+        paging,
+        csrfToken,
+        showSettings: user.role === "super_admin",
+      }),
+    );
   });
 
   const siteTokensPath = (siteId: string) => `/admin/sites/${encodeURIComponent(siteId)}/tokens`;
@@ -634,6 +676,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           csrfToken,
           mintError: message,
           mintValues: { name, scopes },
+          showSettings: user.role === "super_admin",
         }),
         400,
       );
@@ -664,6 +707,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           siteLabel: site.name,
           backHref: siteTokensPath(site.id),
           csrfToken,
+          showSettings: user.role === "super_admin",
         }),
         201,
       );
@@ -713,6 +757,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         csrfToken,
         statusFilter: parseTokenStatusFilter(c.req.query("status")),
         notice: resolveNotice(c.req.query("notice")),
+        showSettings: user.role === "super_admin",
       }),
     );
   });
