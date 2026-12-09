@@ -170,6 +170,22 @@ export function AdminOverviewPage({
           </div>
         </div>
 
+        {sites.length > 0 && (
+          <div class="kv-list kv-list-bordered">
+            {sites.map((site) => (
+              <div class="kv-row" key={site.id}>
+                <div class="kv-label">{site.name} sign-in</div>
+                <div class="kv-value">
+                  <code id={`overview-signin-${site.id}`} class="code-uri" translate="no">
+                    {`${serverBaseUrl}/sites/${site.slug}/`}
+                  </code>
+                  <CopyButton targetId={`overview-signin-${site.id}`} label="Copy" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div class="code-block-row">
           <div class="page-header-row">
             <span class="muted">
@@ -223,6 +239,7 @@ export interface AdminSitesPageProps {
   editValues?: SiteFormValues;
   /** CMS host shown in the Site URL hint so it isn't mistaken for the public site. */
   serverHost?: string;
+  serverBaseUrl?: string;
   showSettings?: boolean;
 }
 
@@ -231,12 +248,14 @@ function SiteFormFields({
   idPrefix,
   values,
   serverHost,
+  serverBaseUrl = "",
   includeHandle = false,
   warnHandleChange = false,
 }: {
   idPrefix: string;
   values: SiteFormValues;
   serverHost?: string;
+  serverBaseUrl?: string;
   includeHandle?: boolean;
   warnHandleChange?: boolean;
 }) {
@@ -256,6 +275,7 @@ function SiteFormFields({
           name="name"
           placeholder="Personal site"
           value={values.name}
+          data-name-input=""
           required
         />
       </div>
@@ -271,6 +291,7 @@ function SiteFormFields({
             autocomplete="off"
             aria-describedby={`${idPrefix}-handle-hint`}
             value={values.handle ?? ""}
+            data-handle-input=""
             required
           />
           <p id={`${idPrefix}-handle-hint`} class="field-hint">
@@ -279,6 +300,15 @@ function SiteFormFields({
             {warnHandleChange &&
               " Changing it changes the sign-in address: apps must sign in again and scripts need new tokens."}
           </p>
+          {serverBaseUrl && (
+            <p class="field-hint">
+              Sign-in address:{" "}
+              <span data-signin-preview="" translate="no">
+                {`${serverBaseUrl}/sites/${values.handle ?? ""}/`}
+              </span>
+            </p>
+          )}
+          <output class="field-hint" data-handle-status="" aria-live="polite"></output>
         </div>
       )}
       <div class="field">
@@ -346,6 +376,7 @@ export function AdminSitesPage({
   editError,
   editValues,
   serverHost,
+  serverBaseUrl = "",
   showSettings = false,
 }: AdminSitesPageProps) {
   return (
@@ -407,6 +438,15 @@ export function AdminSitesPage({
                         )}
                         {site.deployWebhookUrl && <span class="tag">Deploy hook on</span>}
                       </div>
+                      {serverBaseUrl && (
+                        <div class="site-meta-row">
+                          <span class="muted">Sign-in address</span>
+                          <code id={`site-signin-${site.id}`} class="code-uri" translate="no">
+                            {`${serverBaseUrl}/sites/${site.slug}/`}
+                          </code>
+                          <CopyButton targetId={`site-signin-${site.id}`} label="Copy" />
+                        </div>
+                      )}
                     </div>
 
                     <div class="actions">
@@ -446,12 +486,16 @@ export function AdminSitesPage({
                         action={`/admin/sites/${site.id}`}
                         data-warn-unsaved="true"
                         class="stack-sm"
+                        data-handle-form=""
+                        data-server-base={serverBaseUrl}
+                        data-exclude={site.id}
                       >
                         <input type="hidden" name="csrf_token" value={csrfToken} />
                         <SiteFormFields
                           idPrefix={`site-${site.id}`}
                           values={formVals}
                           serverHost={serverHost}
+                          serverBaseUrl={serverBaseUrl}
                           includeHandle
                           warnHandleChange
                         />
@@ -489,7 +533,13 @@ export function AdminSitesPage({
             <summary>Site details</summary>
             <div class="stack-sm">
               {createError && <StatusBanner notice={{ tone: "error", text: createError }} />}
-              <form method="post" action="/admin/sites" class="stack-sm">
+              <form
+                method="post"
+                action="/admin/sites"
+                class="stack-sm"
+                data-handle-form=""
+                data-server-base={serverBaseUrl}
+              >
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 <SiteFormFields
                   idPrefix="new-site"
@@ -501,6 +551,7 @@ export function AdminSitesPage({
                     deployWebhookUrl: createValues?.deployWebhookUrl ?? "",
                   }}
                   serverHost={serverHost}
+                  serverBaseUrl={serverBaseUrl}
                   includeHandle
                 />
                 <label class="checkbox-row" for="new-site-default">

@@ -27,6 +27,7 @@ import {
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
 import { buildMediaUrl } from "../media/media-service";
+import { handleRuleError, RESERVED_HANDLES } from "../sites/handle";
 import { assertSiteUrlIsNotServer, type SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
@@ -316,10 +317,26 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         sites,
         csrfToken,
         serverHost: new URL(config.serverBaseUrl).host,
+        serverBaseUrl: config.serverBaseUrl,
         notice: resolveNotice(c.req.query("notice")),
         showSettings: user.role === "super_admin",
       }),
     );
+  });
+
+  app.get("/admin/sites/handle-availability", requireAdminSession, async (c) => {
+    const handle = (c.req.query("handle") ?? "").trim();
+    const excludeId = c.req.query("exclude") ?? "";
+    let status: "available" | "taken" | "reserved" | "invalid";
+    if (RESERVED_HANDLES.has(handle)) {
+      status = "reserved";
+    } else if (handleRuleError(handle)) {
+      status = "invalid";
+    } else {
+      const existing = await getAppRepos(c).sites.findByHandle(handle);
+      status = existing && existing.id !== excludeId ? "taken" : "available";
+    }
+    return c.json({ handle, status });
   });
 
   app.post("/admin/sites", requireAdminSession, requireAdminCsrf, async (c) => {
@@ -383,6 +400,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           sites,
           csrfToken,
           serverHost: new URL(config.serverBaseUrl).host,
+          serverBaseUrl: config.serverBaseUrl,
           createError: message,
           createValues: {
             name: nameInput,
@@ -475,6 +493,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           sites,
           csrfToken,
           serverHost: new URL(config.serverBaseUrl).host,
+          serverBaseUrl: config.serverBaseUrl,
           editingSiteId: siteId,
           editError: message,
           editValues: {
