@@ -132,7 +132,9 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     const redirectUrl = new URL(approveRes.headers.get("location")!);
     expect(redirectUrl.origin + redirectUrl.pathname).toBe("https://outpost.example.test/callback");
     expect(redirectUrl.searchParams.get("state")).toBe("client-state-123");
-    expect(redirectUrl.searchParams.get("iss")).toBe("http://localhost:8787");
+    expect(redirectUrl.searchParams.get("iss")).toMatch(
+      /^http:\/\/localhost:8787\/sites\/[a-z0-9][a-z0-9-]*$/,
+    );
     const code = redirectUrl.searchParams.get("code");
     expect(code).toBeTruthy();
     return { code: code!, state: "client-state-123" };
@@ -355,7 +357,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     );
     expect(tokenRes.status).toBe(200);
     const tokenJson = (await tokenRes.json()) as { me: string };
-    expect(tokenJson.me).toBe("https://real-owner.example.com");
+    expect(tokenJson.me).toBe("http://localhost:8787/sites/real-owner/");
   });
 
   it("defaults omitted IndieAuth scope to least-privilege create and sets no-store headers", async () => {
@@ -598,7 +600,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       );
       expect(tokenRes.status).toBe(200);
       const tokenBody = (await tokenRes.json()) as { me: string };
-      expect(tokenBody.me).toBe("https://site-b.example.com");
+      expect(tokenBody.me).toBe("http://localhost:8787/sites/site-b/");
       const row = await testEnv.DB.prepare("SELECT site_id FROM access_tokens").first<{
         site_id: string;
       }>();

@@ -2,7 +2,14 @@ import { Hono, type Context } from "hono";
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { sha256Base64Url, signPayload, timingSafeEqual, verifyPayload } from "../crypto";
 import { isHttpUrl } from "../http-url";
-import { renderErrorPage, renderHomePage, renderIndieAuthConsentPage } from "../ui";
+import { signInAddress, siteIssuer } from "../sites/handle";
+import type { SiteRecord } from "../sites/site-repo";
+import {
+  renderErrorPage,
+  renderHomePage,
+  renderIndieAuthConsentPage,
+  renderSiteProfilePage,
+} from "../ui";
 import { requireBearerToken } from "./bearer";
 import { getSessionUser, noStoreHeaders, requireAdminSession, wantsJsonResponse } from "./session";
 import {
@@ -49,11 +56,148 @@ function indieAuthErrorResponse(
   );
 }
 
+const firstValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
+
+/**
+ * Shared consent decision for both the CMS-wide and per-Site authorization endpoints.
+ * The Site is already resolved and confirmed to belong to the signed-in user; `me` and
+ * `iss` identify that Site's sign-in address.
+ */
+async function finalizeConsent(
+  c: Context<AppEnv>,
+  body: Record<string, unknown>,
+  site: SiteRecord | null,
+  me: string,
+  iss: string,
+): Promise<Response> {
+  const config = getAppConfig(c);
+  const user = c.get("sessionUser");
+  const { authCodes: authCodeRepo } = getAppRepos(c);
+
+  const csrfToken = String(firstValue(body.csrf_token) ?? "");
+  const clientId = String(firstValue(body.client_id) ?? "");
+  const redirectUri = String(firstValue(body.redirect_uri) ?? "");
+  const state = String(firstValue(body.state) ?? "");
+  const codeChallenge = String(firstValue(body.code_challenge) ?? "");
+  const codeChallengeMethod = String(firstValue(body.code_challenge_method) ?? "");
+  const rawScopes = Array.isArray(body.scope)
+    ? body.scope.map(String)
+    : typeof body.scope === "string"
+      ? body.scope
+      : "";
+  const hasExplicitScopeField = body.scope !== undefined || body.scope_submitted === "1";
+  const parsedScopes = hasExplicitScopeField
+    ? normalizeScopes(rawScopes)
+    : [DEFAULT_INDIEAUTH_SCOPE];
+  const decision = String(firstValue(body.decision) ?? "approve");
+
+  if (
+    !isHttpUrl(clientId) ||
+    !isHttpUrl(redirectUri) ||
+    !hasMatchingOrigin(clientId, redirectUri) ||
+    !state
+  ) {
+    return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid client_id or redirect_uri");
+  }
+
+  const csrf = await verifyPayload<ConsentCsrfPayload>(csrfToken, config.sessionSecret);
+  if (
+    !csrf ||
+    csrf.purpose !== "indieauth_consent" ||
+    csrf.userId !== user.id ||
+    csrf.clientId !== clientId ||
+    csrf.redirectUri !== redirectUri
+  ) {
+    return indieAuthErrorResponse(
+      c,
+      403,
+      "invalid_request",
+      "Invalid or expired authorization consent CSRF token",
+    );
+  }
+
+  const callbackUrl = new URL(redirectUri);
+  if (decision === "deny") {
+    callbackUrl.searchParams.set("error", "access_denied");
+    callbackUrl.searchParams.set("state", state);
+    return c.redirect(callbackUrl.toString(), 302);
+  }
+
+  if (!codeChallenge || codeChallengeMethod !== "S256") {
+    return indieAuthErrorResponse(c, 400, "invalid_request", "PKCE S256 is required");
+  }
+
+  const unsupportedScopes = parsedScopes.filter((s) => !SUPPORTED_TOKEN_SCOPES.has(s));
+  if (parsedScopes.length === 0 || unsupportedScopes.length > 0) {
+    return indieAuthErrorResponse(
+      c,
+      400,
+      "invalid_scope",
+      parsedScopes.length === 0
+        ? "Select at least one scope to authorize."
+        : `Unsupported scope(s): ${unsupportedScopes.join(", ")}`,
+      "Invalid scope selection",
+    );
+  }
+  const scope = parsedScopes.join(" ");
+
+  if (!site) {
+    return indieAuthErrorResponse(c, 400, "invalid_request", "Choose a site to authorize");
+  }
+
+  const { code } = await authCodeRepo.createCode({
+    userId: user.id,
+    siteId: site.id,
+    clientId,
+    redirectUri,
+    scope: normalizeScopes(scope).join(" "),
+    codeChallenge,
+    codeChallengeMethod,
+    me,
+  });
+
+  callbackUrl.searchParams.set("code", code);
+  callbackUrl.searchParams.set("state", state);
+  callbackUrl.searchParams.set("iss", iss);
+  return c.redirect(callbackUrl.toString(), 302);
+}
+
+/** Validates the IndieAuth 1.1 PKCE authorization request parameters shared by /auth routes. */
+function readAuthRequest(c: Context<AppEnv>): {
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+  codeChallengeMethod: string;
+  scope: string;
+} | null {
+  const responseType = c.req.query("response_type");
+  const clientId = c.req.query("client_id");
+  const redirectUri = c.req.query("redirect_uri");
+  const state = c.req.query("state");
+  const codeChallenge = c.req.query("code_challenge");
+  const codeChallengeMethod = c.req.query("code_challenge_method");
+  const scope = c.req.query("scope")?.trim() || DEFAULT_INDIEAUTH_SCOPE;
+  if (
+    responseType !== "code" ||
+    !isHttpUrl(clientId) ||
+    !isHttpUrl(redirectUri) ||
+    !hasMatchingOrigin(clientId, redirectUri) ||
+    !state ||
+    !codeChallenge ||
+    codeChallengeMethod !== "S256"
+  ) {
+    return null;
+  }
+  return { clientId, redirectUri, state, codeChallenge, codeChallengeMethod, scope };
+}
+
 export function createIndieAuthRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.use("/auth", noStoreHeaders);
   app.use("/token", noStoreHeaders);
+  app.use("/sites/*", noStoreHeaders);
 
   app.get("/.well-known/oauth-authorization-server", (c) => {
     const config = getAppConfig(c);
@@ -158,103 +302,29 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
 
   app.post("/auth", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
-    const { sites: siteRepo, authCodes: authCodeRepo } = getAppRepos(c);
     const user = c.get("sessionUser");
     const body = (await c.req.parseBody({ all: true })) as Record<string, unknown>;
-
-    const firstValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
-    const csrfToken = String(firstValue(body.csrf_token) ?? "");
-    const clientId = String(firstValue(body.client_id) ?? "");
-    const redirectUri = String(firstValue(body.redirect_uri) ?? "");
-    const state = String(firstValue(body.state) ?? "");
-    const codeChallenge = String(firstValue(body.code_challenge) ?? "");
-    const codeChallengeMethod = String(firstValue(body.code_challenge_method) ?? "");
-    const rawScopes = Array.isArray(body.scope)
-      ? body.scope.map(String)
-      : typeof body.scope === "string"
-        ? body.scope
-        : "";
-    const hasExplicitScopeField = body.scope !== undefined || body.scope_submitted === "1";
-    const parsedScopes = hasExplicitScopeField
-      ? normalizeScopes(rawScopes)
-      : [DEFAULT_INDIEAUTH_SCOPE];
-    const siteIdRaw = String(firstValue(body.site_id) ?? "").trim();
     const decision = String(firstValue(body.decision) ?? "approve");
-
-    if (
-      !isHttpUrl(clientId) ||
-      !isHttpUrl(redirectUri) ||
-      !hasMatchingOrigin(clientId, redirectUri) ||
-      !state
-    ) {
-      return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid client_id or redirect_uri");
+    const siteIdRaw = String(firstValue(body.site_id) ?? "").trim();
+    const chosenSite = siteIdRaw
+      ? await getAppRepos(c).sites.findByIdForUser(siteIdRaw, user.id)
+      : null;
+    // Deny does not need a Site; approval does.
+    if (decision !== "deny") {
+      if (!siteIdRaw) {
+        return indieAuthErrorResponse(c, 400, "invalid_request", "Choose a site to authorize");
+      }
+      if (!chosenSite) {
+        return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid site selection");
+      }
     }
-
-    const csrf = await verifyPayload<ConsentCsrfPayload>(csrfToken, config.sessionSecret);
-    if (
-      !csrf ||
-      csrf.purpose !== "indieauth_consent" ||
-      csrf.userId !== user.id ||
-      csrf.clientId !== clientId ||
-      csrf.redirectUri !== redirectUri
-    ) {
-      return indieAuthErrorResponse(
-        c,
-        403,
-        "invalid_request",
-        "Invalid or expired authorization consent CSRF token",
-      );
-    }
-
-    const callbackUrl = new URL(redirectUri);
-    if (decision === "deny") {
-      callbackUrl.searchParams.set("error", "access_denied");
-      callbackUrl.searchParams.set("state", state);
-      return c.redirect(callbackUrl.toString(), 302);
-    }
-
-    if (!codeChallenge || codeChallengeMethod !== "S256") {
-      return indieAuthErrorResponse(c, 400, "invalid_request", "PKCE S256 is required");
-    }
-
-    const unsupportedScopes = parsedScopes.filter((s) => !SUPPORTED_TOKEN_SCOPES.has(s));
-    if (parsedScopes.length === 0 || unsupportedScopes.length > 0) {
-      return indieAuthErrorResponse(
-        c,
-        400,
-        "invalid_scope",
-        parsedScopes.length === 0
-          ? "Select at least one scope to authorize."
-          : `Unsupported scope(s): ${unsupportedScopes.join(", ")}`,
-        "Invalid scope selection",
-      );
-    }
-    const scope = parsedScopes.join(" ");
-
-    if (!siteIdRaw) {
-      return indieAuthErrorResponse(c, 400, "invalid_request", "Choose a site to authorize");
-    }
-    const chosenSite = await siteRepo.findByIdForUser(siteIdRaw, user.id);
-    if (!chosenSite) {
-      return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid site selection");
-    }
-    const me = chosenSite.siteUrl;
-
-    const { code } = await authCodeRepo.createCode({
-      userId: user.id,
-      siteId: chosenSite.id,
-      clientId,
-      redirectUri,
-      scope: normalizeScopes(scope).join(" "),
-      codeChallenge,
-      codeChallengeMethod,
-      me,
-    });
-
-    callbackUrl.searchParams.set("code", code);
-    callbackUrl.searchParams.set("state", state);
-    callbackUrl.searchParams.set("iss", config.serverBaseUrl);
-    return c.redirect(callbackUrl.toString(), 302);
+    return finalizeConsent(
+      c,
+      body,
+      chosenSite,
+      chosenSite ? signInAddress(config.serverBaseUrl, chosenSite.slug) : "",
+      chosenSite ? siteIssuer(config.serverBaseUrl, chosenSite.slug) : "",
+    );
   });
 
   app.post("/token", async (c) => {
@@ -346,10 +416,155 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     const site = await siteRepo.findByIdForUser(authToken.siteId, authToken.userId);
 
     return c.json({
-      me: site?.siteUrl ?? config.serverBaseUrl,
+      me: site ? signInAddress(config.serverBaseUrl, site.slug) : config.serverBaseUrl,
       client_id: authToken.clientId,
       scope: authToken.scopes.join(" "),
     });
+  });
+
+  // Per-Site sign-in addresses: each Site advertises its own IndieAuth metadata and
+  // authorization endpoint on the shared CMS host (see ADR 0003).
+  app.get("/sites/:handle/", async (c) => {
+    const config = getAppConfig(c);
+    const site = await getAppRepos(c).sites.findByHandle(c.req.param("handle"));
+    if (!site) {
+      return c.html(
+        renderErrorPage({
+          heading: "Site not found",
+          message: "No site uses this sign-in address.",
+          backHref: "/",
+          backLabel: "Back to the CMS",
+        }),
+        404,
+      );
+    }
+    const headLinks = [
+      {
+        rel: "indieauth-metadata",
+        href: `${config.serverBaseUrl}/sites/${site.slug}/.well-known/oauth-authorization-server`,
+      },
+      { rel: "micropub", href: `${config.serverBaseUrl}/micropub` },
+    ] as const;
+    c.header("Link", headLinks.map((l) => `<${l.href}>; rel="${l.rel}"`).join(", "));
+    return c.html(
+      renderSiteProfilePage({
+        siteName: site.name,
+        publishedSiteUrl: site.siteUrl,
+        headLinks,
+      }),
+    );
+  });
+
+  app.get("/sites/:handle/.well-known/oauth-authorization-server", async (c) => {
+    const config = getAppConfig(c);
+    const site = await getAppRepos(c).sites.findByHandle(c.req.param("handle"));
+    if (!site) {
+      return c.json({ error: "not_found", error_description: "Unknown site handle" }, 404);
+    }
+    return c.json({
+      issuer: siteIssuer(config.serverBaseUrl, site.slug),
+      authorization_endpoint: `${config.serverBaseUrl}/sites/${site.slug}/auth`,
+      token_endpoint: `${config.serverBaseUrl}/token`,
+      revocation_endpoint: `${config.serverBaseUrl}/token`,
+      code_challenge_methods_supported: ["S256"],
+      scopes_supported: TOKEN_SCOPE_VALUES,
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code"],
+    });
+  });
+
+  app.get("/sites/:handle/auth", async (c) => {
+    const config = getAppConfig(c);
+    const site = await getAppRepos(c).sites.findByHandle(c.req.param("handle"));
+    if (!site) {
+      return c.html(
+        renderErrorPage({
+          heading: "Site not found",
+          message: "No site uses this sign-in address.",
+          backHref: "/",
+          backLabel: "Back to the CMS",
+        }),
+        404,
+      );
+    }
+
+    const params = readAuthRequest(c);
+    if (!params) {
+      return indieAuthErrorResponse(
+        c,
+        400,
+        "invalid_request",
+        "Expected IndieAuth 1.1 PKCE parameters: response_type=code, client_id, redirect_uri, state, code_challenge, code_challenge_method=S256",
+        "Invalid authorization request",
+      );
+    }
+
+    const user = await getSessionUser(c, config);
+    if (!user) {
+      const url = new URL(c.req.url);
+      return c.redirect(
+        `/login?return_to=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+        302,
+      );
+    }
+    if (site.userId !== user.id) {
+      return c.html(
+        renderErrorPage({
+          heading: "Site not found",
+          message: "No site uses this sign-in address.",
+          backHref: "/admin",
+          backLabel: "Return to Admin",
+        }),
+        404,
+      );
+    }
+
+    const csrfToken = await signPayload<ConsentCsrfPayload>(
+      {
+        purpose: "indieauth_consent",
+        userId: user.id,
+        clientId: params.clientId,
+        redirectUri: params.redirectUri,
+        exp: Date.now() + 10 * 60 * 1000,
+      },
+      config.sessionSecret,
+    );
+    const requestedScopes = normalizeScopes(params.scope).filter((s) =>
+      SUPPORTED_TOKEN_SCOPES.has(s),
+    );
+    return c.html(
+      renderIndieAuthConsentPage({
+        username: user.username,
+        clientId: params.clientId,
+        redirectUri: params.redirectUri,
+        state: params.state,
+        codeChallenge: params.codeChallenge,
+        codeChallengeMethod: params.codeChallengeMethod,
+        requestedScopes: requestedScopes.length > 0 ? requestedScopes : [DEFAULT_INDIEAUTH_SCOPE],
+        sites: [],
+        defaultSiteId: null,
+        consentCsrfToken: csrfToken,
+        lockedSite: site,
+        formAction: `/sites/${site.slug}/auth`,
+      }),
+    );
+  });
+
+  app.post("/sites/:handle/auth", requireAdminSession, async (c) => {
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const site = await getAppRepos(c).sites.findByHandle(c.req.param("handle"));
+    if (!site || site.userId !== user.id) {
+      return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid site selection");
+    }
+    const body = (await c.req.parseBody({ all: true })) as Record<string, unknown>;
+    return finalizeConsent(
+      c,
+      body,
+      site,
+      signInAddress(config.serverBaseUrl, site.slug),
+      siteIssuer(config.serverBaseUrl, site.slug),
+    );
   });
 
   return app;

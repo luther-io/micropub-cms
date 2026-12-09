@@ -46,3 +46,17 @@ export function handleRuleError(handle: string): string | null {
 export function handleTakenError(handle: string): string {
   return `Handle "${handle}" is already in use.`;
 }
+
+function trimSlash(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
+/** The Site's IndieAuth profile URL on the CMS host; returned to clients as `me`. */
+export function signInAddress(serverBaseUrl: string, handle: string): string {
+  return `${trimSlash(serverBaseUrl)}/sites/${handle}/`;
+}
+
+/** The Site's issuer identifier: the sign-in address without the trailing slash. */
+export function siteIssuer(serverBaseUrl: string, handle: string): string {
+  return `${trimSlash(serverBaseUrl)}/sites/${handle}`;
+}

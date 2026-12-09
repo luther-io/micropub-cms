@@ -36,6 +36,7 @@ export interface SiteRepository {
   listByUser(userId: string): Promise<SiteRecord[]>;
   findById(id: string): Promise<SiteRecord | null>;
   findByIdForUser(id: string, userId: string): Promise<SiteRecord | null>;
+  findByHandle(handle: string): Promise<SiteRecord | null>;
   findByUserAndUrl(userId: string, siteUrl: string): Promise<SiteRecord | null>;
   create(userId: string, input: CreateSiteInput): Promise<SiteRecord>;
   update(id: string, userId: string, patch: UpdateSiteInput): Promise<SiteRecord | null>;
@@ -129,6 +130,14 @@ export class D1SiteRepository implements SiteRepository {
     const row = await this.db
       .prepare(`SELECT ${SITE_COLS} FROM sites WHERE id = ? AND user_id = ?`)
       .bind(id, userId)
+      .first<SiteRow>();
+    return row ? mapSiteRow(row) : null;
+  }
+
+  async findByHandle(handle: string): Promise<SiteRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${SITE_COLS} FROM sites WHERE slug = ?`)
+      .bind(handle)
       .first<SiteRow>();
     return row ? mapSiteRow(row) : null;
   }

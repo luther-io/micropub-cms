@@ -136,6 +136,47 @@ export function renderErrorPage(props: ErrorPageProps): string {
   return renderDocument(<ErrorPage {...props} />);
 }
 
+/** Props for a Site's public sign-in address page (`/sites/{handle}/`). */
+export interface SiteProfilePageProps {
+  siteName: string;
+  publishedSiteUrl: string;
+  headLinks: readonly HeadLink[];
+}
+
+/** Public, noindex profile page that advertises a Site's IndieAuth and Micropub endpoints. */
+export function SiteProfilePage({ siteName, publishedSiteUrl, headLinks }: SiteProfilePageProps) {
+  return (
+    <PageShell title={`${siteName} — Micropub CMS`} headLinks={headLinks} noindex layout="centered">
+      <div class="page-header">
+        <h1>{siteName}</h1>
+        <p class="subtitle">
+          Posts from this site publish at{" "}
+          <a href={publishedSiteUrl} translate="no">
+            {publishedSiteUrl}
+          </a>
+          .
+        </p>
+      </div>
+      <section class="panel" aria-labelledby="site-signin-heading">
+        <div class="panel-header">
+          <h2 id="site-signin-heading">Sign in to this site</h2>
+        </div>
+        <div class="panel-body">
+          <p>
+            Enter this page's address in your Micropub app to sign in and authorize it for this
+            site.
+          </p>
+        </div>
+      </section>
+    </PageShell>
+  );
+}
+
+/** Renders a Site's sign-in address HTML document. */
+export function renderSiteProfilePage(props: SiteProfilePageProps): string {
+  return renderDocument(<SiteProfilePage {...props} />);
+}
+
 /**
  * Compatibility helper for legacy routes returning pre-rendered HTML body snippets.
  */

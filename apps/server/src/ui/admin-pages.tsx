@@ -862,6 +862,9 @@ export interface IndieAuthConsentPageProps {
   sites: readonly SiteRecord[];
   defaultSiteId: string | null;
   consentCsrfToken: string;
+  /** When set, consent is locked to this Site: no picker, and the form posts to formAction. */
+  lockedSite?: SiteRecord | null;
+  formAction?: string;
 }
 
 /** IndieAuth 1.1 consent screen with editable plain-English scopes and clear primary/secondary action hierarchy. */
@@ -876,6 +879,8 @@ export function IndieAuthConsentPage({
   sites,
   defaultSiteId,
   consentCsrfToken,
+  lockedSite = null,
+  formAction = "/auth",
 }: IndieAuthConsentPageProps) {
   let clientHost = clientId;
   try {
@@ -922,7 +927,7 @@ export function IndieAuthConsentPage({
             </div>
           </div>
 
-          {sites.length === 0 && (
+          {!lockedSite && sites.length === 0 && (
             <div class="notice notice-info">
               <span>
                 <a href="/admin/sites">Add a site before authorizing apps.</a>
@@ -930,10 +935,18 @@ export function IndieAuthConsentPage({
             </div>
           )}
 
+          {lockedSite && (
+            <div class="notice notice-info">
+              <span>
+                Authorizing access to <strong>{lockedSite.name}</strong> only.
+              </span>
+            </div>
+          )}
+
           <form
             id="indieauth-consent-form"
             method="post"
-            action="/auth"
+            action={formAction}
             data-require-scopes="true"
             class="stack-sm"
           >
@@ -945,7 +958,9 @@ export function IndieAuthConsentPage({
             <input type="hidden" name="code_challenge" value={codeChallenge} />
             <input type="hidden" name="code_challenge_method" value={codeChallengeMethod} />
 
-            {sites.length > 0 && (
+            {lockedSite && <input type="hidden" name="site_id" value={lockedSite.id} />}
+
+            {!lockedSite && sites.length > 0 && (
               <div class="field">
                 <label htmlFor="consent-site-id">Site</label>
                 <select id="consent-site-id" name="site_id" required>
@@ -978,7 +993,7 @@ export function IndieAuthConsentPage({
           >
             Deny
           </button>
-          {sites.length > 0 && (
+          {(lockedSite || sites.length > 0) && (
             <button
               type="submit"
               form="indieauth-consent-form"

@@ -26,6 +26,7 @@ export interface PageShellProps {
   csrfToken?: string;
   notice?: NoticeBanner | null;
   headLinks?: readonly HeadLink[];
+  noindex?: boolean;
   layout?: PageLayout;
   children?: Child;
 }
@@ -511,6 +512,7 @@ export function PageShell({
   csrfToken,
   notice,
   headLinks,
+  noindex = false,
   layout,
   children,
 }: PageShellProps) {
@@ -527,6 +529,7 @@ export function PageShell({
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light" />
+        {noindex && <meta name="robots" content="noindex" />}
         <script>{raw(FOUC_THEME_SCRIPT)}</script>
         <meta name="theme-color" content="#f4f6fb" />
         <link rel="icon" href={FAVICON_PATH} type="image/svg+xml" />

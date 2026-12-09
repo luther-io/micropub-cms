@@ -58,12 +58,15 @@ export { resolveNotice, type NoticeBanner, type NoticeKey, type NoticeTone } fro
 export {
   HomePage,
   LoginPage,
+  SiteProfilePage,
   renderErrorPage,
   renderHomePage,
   renderHtmlPage,
   renderLoginPage,
+  renderSiteProfilePage,
   type HomePageProps,
   type LoginPageProps,
+  type SiteProfilePageProps,
 } from "./pages";
 
 /** Escape untrusted text before interpolating into legacy HTML strings. */
