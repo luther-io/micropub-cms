@@ -1,7 +1,7 @@
 import type { Child } from "hono/jsx";
 import { raw } from "hono/html";
 import { ErrorPage, GitHubIcon, PageShell, renderDocument } from "./components";
-import type { ErrorPageProps, HeadLink, PageLayout } from "./components";
+import type { AdminNavSection, ErrorPageProps, HeadLink, PageLayout } from "./components";
 import type { NoticeBanner } from "./notices";
 
 /** Props for the `/` service overview page. */
@@ -145,7 +145,7 @@ export function renderHtmlPage(
   options?: {
     authenticated?: boolean;
     csrfToken?: string;
-    activeNav?: "overview" | "sites" | "tokens";
+    activeNav?: AdminNavSection;
     notice?: NoticeBanner;
     headLinks?: readonly HeadLink[];
     layout?: PageLayout;

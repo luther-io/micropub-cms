@@ -7,7 +7,11 @@ meta {
 post {
   url: {{baseUrl}}/micropub
   body: json
-  auth: inherit
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{mpcmsNotesToken}}
 }
 
 headers {

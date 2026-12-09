@@ -50,17 +50,26 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       })
     ).site;
     const { token } = await adminPost<{ token: string }>("/admin/tokens", {
-      name: "OutPost",
+      name: "OutPost A",
       scopes: "create update delete media read draft",
+      site_id: siteA.id,
+    });
+    const { token: tokenB } = await adminPost<{ token: string }>("/admin/tokens", {
+      name: "OutPost B",
+      scopes: "create update delete media read draft",
+      site_id: siteB.id,
     });
 
-    async function micropub(body: Record<string, unknown> | FormData): Promise<string> {
+    async function micropub(
+      body: Record<string, unknown> | FormData,
+      bearer = token,
+    ): Promise<string> {
       const isForm = body instanceof FormData;
       const res = await app.fetch(
         new Request("http://localhost:8787/micropub", {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${bearer}`,
             ...(isForm ? {} : { "Content-Type": "application/json" }),
           },
           body: isForm ? body : JSON.stringify(body),
@@ -72,7 +81,10 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
 
     const createPost = (properties: Record<string, unknown[]>) =>
-      micropub({ type: ["h-entry"], properties });
+      micropub(
+        { type: ["h-entry"], properties },
+        properties["mp-destination"]?.[0] === siteB.siteUrl ? tokenB : token,
+      );
 
     async function page(path: string, accept = "text/html"): Promise<Response> {
       return app.fetch(
@@ -90,7 +102,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       return row!.id;
     }
 
-    return { app, siteA, siteB, token, micropub, createPost, page, postIdFor };
+    return { app, siteA, siteB, token, tokenB, micropub, createPost, page, postIdFor };
   }
 
   it("ISC-26: lists a Site's Posts newest first with type, status, and Canonical URL", async () => {
@@ -226,7 +238,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
   });
 
   it("ISC-26: shows a Site's Media Assets newest first as thumbnails", async () => {
-    const { app, token, siteA, siteB, page } = await seed();
+    const { app, token, tokenB, siteA, siteB, page } = await seed();
 
     async function upload(file: File, destination?: string): Promise<string> {
       const fd = new FormData();
@@ -235,7 +247,7 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       const res = await app.fetch(
         new Request("http://localhost:8787/media", {
           method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${destination ? tokenB : token}` },
           body: fd,
         }),
         testEnv,
@@ -342,7 +354,9 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     for (const site of [siteA, siteB]) {
       expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/posts"`);
       expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/media"`);
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/tokens"`);
     }
+    expect(sitesHtml).toContain("deletes its access tokens.");
 
     const postsHtml = await (await page(`/admin/sites/${siteA.id}/posts`)).text();
     expect(postsHtml).toContain("No posts on this site yet.");
@@ -354,9 +368,35 @@ describe("ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     const mediaHtml = await (await page(`/admin/sites/${siteA.id}/media`)).text();
     expect(mediaHtml).toContain("No images on this site yet.");
 
+    expect(postsHtml).toContain(
+      `<a href="/admin/sites/${siteA.id}/tokens" class="filter-pill">Tokens</a>`,
+    );
+    expect(mediaHtml).toContain(
+      `<a href="/admin/sites/${siteA.id}/tokens" class="filter-pill">Tokens</a>`,
+    );
+
     // The old top-level viewer routes are gone.
     for (const path of ["/admin/posts", "/admin/media"]) {
       expect((await page(path)).status).toBe(404);
     }
+  });
+
+  it("ISC-2: drops the top-level Tokens nav and links the overview to each site's Tokens page", async () => {
+    const { siteA, siteB, page } = await seed();
+
+    const sitesHtml = await (await page("/admin/sites")).text();
+    expect(sitesHtml).not.toContain('href="/admin/tokens"');
+
+    const overviewHtml = await (await page("/admin")).text();
+    expect(overviewHtml).not.toContain('href="/admin/tokens"');
+    expect(overviewHtml).not.toContain("Mint access token");
+    expect(overviewHtml).toMatch(
+      /<a href="\/admin\/sites" class="btn btn-primary">\s*Manage sites\s*<\/a>/,
+    );
+    for (const site of [siteA, siteB]) {
+      expect(overviewHtml).toContain(`href="/admin/sites/${site.id}/tokens"`);
+    }
+    expect(overviewHtml).toMatch(/Site A<\/a>: 1 active/);
+    expect(overviewHtml).toMatch(/Site B<\/a>: 1 active/);
   });
 });

@@ -1,12 +1,12 @@
 import type { Child } from "hono/jsx";
 import { raw } from "hono/html";
-import { TOKEN_SCOPES, type TokenScopeDefinition } from "../auth/token-repo";
+import { TOKEN_SCOPES, TOKEN_SCOPE_VALUES } from "../auth/token-repo";
 import type { NoticeBanner } from "./notices";
 import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
 
 /** Navigation tab identifier in the authenticated admin shell. */
-export type AdminNavSection = "overview" | "sites" | "tokens";
+export type AdminNavSection = "overview" | "sites";
 
 /** Page layout width mode: focused centered card or wide workspace. */
 export type PageLayout = "centered" | "wide";
@@ -33,7 +33,10 @@ export interface PageShellProps {
 const STATUS_ROLE = "status" as const;
 
 const FOUC_THEME_SCRIPT =
-  'try{var s=localStorage.getItem("color-scheme");if(s==="dark"||s==="light"){var m=document.querySelector(\'meta[name="color-scheme"]\');if(m)m.content=s;var tc=document.querySelector(\'meta[name="theme-color"]\');if(tc)tc.content=s==="dark"?"#090a0f":"#f4f6fb";}}catch{}';
+  'document.documentElement.classList.add("js");try{var s=localStorage.getItem("color-scheme");if(s==="dark"||s==="light"){var m=document.querySelector(\'meta[name="color-scheme"]\');if(m)m.content=s;var tc=document.querySelector(\'meta[name="theme-color"]\');if(tc)tc.content=s==="dark"?"#090a0f":"#f4f6fb";}}catch{}';
+
+export const READ_ONLY_SCOPES: readonly string[] = ["read"];
+export const READ_WRITE_SCOPES: readonly string[] = TOKEN_SCOPE_VALUES;
 
 const UI_RUNTIME_SCRIPT = [
   "(function(){",
@@ -91,22 +94,6 @@ const UI_RUNTIME_SCRIPT = [
   '      try{localStorage.setItem("color-scheme",next);}catch{}',
   "      return;",
   "    }",
-  '    var presetBtn=target.closest("[data-scope-preset]");',
-  "    if(presetBtn){",
-  '      var rawScopes=(presetBtn.getAttribute("data-scope-preset")||"").split(/\\s+/).filter(Boolean);',
-  "      var desired=new Set(rawScopes);",
-  '      var form=presetBtn.closest("form");',
-  "      if(form){",
-  '        form.querySelectorAll(\'input[type="checkbox"][name="scopes"],input[type="checkbox"][name="scope"]\').forEach(function(box){',
-  "          box.checked=desired.has(box.value);",
-  "        });",
-  '        var scopeGroup=form.querySelector("fieldset.scope-group");',
-  '        var scopeErr=scopeGroup?scopeGroup.querySelector(".field-error"):null;',
-  '        if(scopeErr){scopeErr.textContent="";}',
-  '        if(scopeGroup){scopeGroup.removeAttribute("aria-invalid");}',
-  "      }",
-  "      return;",
-  "    }",
   "    var copyBtn=target.closest('button[command=\"--copy\"]');",
   '    if(copyBtn&&!("CommandEvent" in window)){',
   '      var copyId=copyBtn.getAttribute("commandfor");',
@@ -128,8 +115,34 @@ const UI_RUNTIME_SCRIPT = [
   '      if(parentDlg&&typeof parentDlg.close==="function"){parentDlg.close();}',
   "    }",
   "  });",
+  `  var READ_ONLY_VALUES=${JSON.stringify(READ_ONLY_SCOPES)};`,
+  `  var READ_WRITE_VALUES=${JSON.stringify(READ_WRITE_SCOPES)};`,
+  "  document.querySelectorAll('fieldset[data-access-picker]').forEach(function(picker){",
+  "    var boxes=Array.from(picker.querySelectorAll('input[type=\"checkbox\"]'));",
+  "    var radios=Array.from(picker.querySelectorAll('input[type=\"radio\"]'));",
+  '    var customRadio=picker.querySelector(\'input[type="radio"][value="custom"]\');',
+  '    var customWrap=customRadio?customRadio.closest(".access-level"):null;',
+  "    function setCustomVisible(visible){if(customWrap){customWrap.hidden=!visible;}}",
+  "    function pick(level){radios.forEach(function(r){r.checked=r.value===level;});}",
+  '    picker.addEventListener("change",function(event){',
+  "      var t=event.target;",
+  "      if(!(t instanceof HTMLInputElement)){return;}",
+  '      if(t.type==="radio"){',
+  '        if(t.value==="custom"){return;}',
+  '        boxes.forEach(function(b){b.checked=(t.value==="read-write"?READ_WRITE_VALUES:READ_ONLY_VALUES).indexOf(b.value)!==-1;});',
+  "        setCustomVisible(false);",
+  "        return;",
+  "      }",
+  '      if(t.type!=="checkbox"){return;}',
+  "      var on=boxes.filter(function(b){return b.checked;}).map(function(b){return b.value;});",
+  "      function matches(preset){return on.length===preset.length&&preset.every(function(v){return on.indexOf(v)!==-1;});}",
+  '      if(matches(READ_ONLY_VALUES)){pick("read-only");setCustomVisible(false);}',
+  '      else if(matches(READ_WRITE_VALUES)){pick("read-write");setCustomVisible(false);}',
+  '      else{setCustomVisible(true);pick("custom");}',
+  "    });",
+  "  });",
   '  document.querySelectorAll("form[data-require-scopes]").forEach(function(form){',
-  '    var group=form.querySelector("fieldset.scope-group");',
+  '    var group=form.querySelector("fieldset.access-picker");',
   '    var errorEl=group?group.querySelector(".field-error"):null;',
   '    var boxes=Array.from(form.querySelectorAll(\'input[type="checkbox"][name="scopes"],input[type="checkbox"][name="scope"]\'));',
   "    if(!group||!errorEl||boxes.length===0){return;}",
@@ -140,6 +153,8 @@ const UI_RUNTIME_SCRIPT = [
   "        event.preventDefault();",
   '        errorEl.textContent="Select at least one scope.";',
   '        group.setAttribute("aria-invalid","true");',
+  '        var details=boxes[0]?boxes[0].closest("details"):null;',
+  "        if(details){details.open=true;}",
   "        if(boxes[0]){boxes[0].focus();}",
   "      }",
   "    });",
@@ -378,75 +393,108 @@ export function ConfirmDialog({
   );
 }
 
-const SCOPE_PRESETS: ReadonlyArray<{ label: string; scopes: string }> = [
-  { label: "Authoring app", scopes: "create update delete media read draft" },
-  { label: "Site build", scopes: "read" },
-  { label: "Media importer", scopes: "create media read" },
-];
+/** Access level implied by a scope set. */
+export type AccessLevel = "read-only" | "read-write" | "custom";
 
-/** Checkbox fieldset for selecting IndieAuth/Micropub token scopes with 44px touch targets. */
-export interface ScopeCheckboxesProps {
-  idPrefix?: string;
-  legend?: string;
-  selectedScopes: readonly string[];
-  availableScopes?: readonly TokenScopeDefinition[];
-  errorMessage?: string;
-  errorId?: string;
-  name?: string;
-  showPresets?: boolean;
+/** Maps a scope set to its access level (order-insensitive). */
+export function accessLevelFor(scopes: readonly string[]): AccessLevel {
+  const set = new Set(scopes);
+  const matches = (preset: readonly string[]) =>
+    set.size === preset.length && preset.every((scope) => set.has(scope));
+  if (matches(READ_ONLY_SCOPES)) return "read-only";
+  if (matches(READ_WRITE_SCOPES)) return "read-write";
+  return "custom";
 }
 
-export function ScopeCheckboxes({
-  idPrefix = "",
-  legend = "Scopes",
+const ACCESS_LEVEL_OPTIONS: ReadonlyArray<{
+  value: AccessLevel;
+  label: string;
+  hint: string;
+}> = [
+  { value: "read-only", label: "Read-only", hint: "Read posts and settings. For site builds." },
+  {
+    value: "read-write",
+    label: "Read-write",
+    hint: "Create, edit, delete and upload. For writing apps.",
+  },
+  { value: "custom", label: "Custom", hint: "The scopes you chose below." },
+];
+
+/** Props for the Read-only / Read-write access picker. */
+export interface AccessPickerProps {
+  idPrefix: string;
+  name: "scopes" | "scope";
+  selectedScopes: readonly string[];
+  errorMessage?: string;
+  errorId?: string;
+}
+
+/** Access-level radios over an expandable scope checkbox list; checkboxes are the submitted values. */
+export function AccessPicker({
+  idPrefix,
+  name,
   selectedScopes,
-  availableScopes = TOKEN_SCOPES,
   errorMessage,
   errorId,
-  name = "scopes",
-  showPresets = false,
-}: ScopeCheckboxesProps) {
+}: AccessPickerProps) {
   const selected = new Set(selectedScopes);
-  const resolvedErrorId = errorId ?? (idPrefix ? `${idPrefix}-scopes-error` : "scopes-error");
+  const level = accessLevelFor(selectedScopes);
+  const resolvedErrorId = errorId ?? `${idPrefix}-scopes-error`;
+  const radioName = `${idPrefix}-access`;
 
   return (
-    <fieldset class="scope-group" aria-describedby={resolvedErrorId}>
-      <legend>{legend}</legend>
-      {showPresets && (
-        <div class="preset-row" aria-label="Scope presets">
-          {SCOPE_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              class="preset-btn"
-              data-scope-preset={preset.scopes}
+    <fieldset class="access-picker" data-access-picker aria-describedby={resolvedErrorId}>
+      <legend>Access</legend>
+      <div class="access-levels" data-js-only>
+        {ACCESS_LEVEL_OPTIONS.map((option) => {
+          const inputId = `${idPrefix}-access-${option.value}`;
+          return (
+            // oxlint-disable-next-line jsx-a11y/label-has-associated-control
+            <label
+              key={option.value}
+              class="access-level"
+              for={inputId}
+              hidden={option.value === "custom" && level !== "custom"}
             >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {availableScopes.map((scope) => {
-        const inputId = idPrefix ? `${idPrefix}-scope-${scope.value}` : `scope-${scope.value}`;
-        return (
-          <label key={scope.value} class="checkbox-row" for={inputId}>
-            <input
-              id={inputId}
-              type="checkbox"
-              name={name}
-              value={scope.value}
-              checked={selected.has(scope.value)}
-              aria-invalid={errorMessage ? "true" : undefined}
-            />
-            <span>
-              <span translate="no">
-                <code>{scope.value}</code>
-              </span>{" "}
-              — {scope.description}
-            </span>
-          </label>
-        );
-      })}
+              <input
+                id={inputId}
+                type="radio"
+                name={radioName}
+                value={option.value}
+                checked={level === option.value}
+              />
+              <span>
+                <span class="access-level-label">{option.label}</span>
+                <span class="access-level-hint">{option.hint}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <details class="scope-details" open={level === "custom"}>
+        <summary>Choose scopes</summary>
+        {TOKEN_SCOPES.map((scope) => {
+          const inputId = `${idPrefix}-scope-${scope.value}`;
+          return (
+            <label key={scope.value} class="checkbox-row" for={inputId}>
+              <input
+                id={inputId}
+                type="checkbox"
+                name={name}
+                value={scope.value}
+                checked={selected.has(scope.value)}
+                aria-invalid={errorMessage ? "true" : undefined}
+              />
+              <span>
+                <span translate="no">
+                  <code>{scope.value}</code>
+                </span>{" "}
+                — {scope.description}
+              </span>
+            </label>
+          );
+        })}
+      </details>
       <output id={resolvedErrorId} class="field-error">
         {errorMessage ?? ""}
       </output>
@@ -469,7 +517,6 @@ export function PageShell({
   const navItems: ReadonlyArray<{ key: AdminNavSection; href: string; label: string }> = [
     { key: "overview", href: "/admin", label: "Overview" },
     { key: "sites", href: "/admin/sites", label: "Sites" },
-    { key: "tokens", href: "/admin/tokens", label: "Tokens" },
   ];
   const hasNav = Boolean(showNav ?? authenticated);
   const resolvedLayout: PageLayout = layout ?? (hasNav ? "wide" : "centered");

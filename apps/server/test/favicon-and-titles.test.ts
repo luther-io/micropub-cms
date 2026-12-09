@@ -7,6 +7,7 @@ import type { PostRecord } from "../src/posts/types";
 import type { SiteRecord } from "../src/sites/site-repo";
 import {
   renderAdminPostDetailPage,
+  renderAdminTokensPage,
   renderIndieAuthConsentPage,
   renderMintedTokenPage,
 } from "../src/ui";
@@ -77,7 +78,7 @@ describe("favicon and page titles", () => {
     const record: AccessTokenRecord = {
       id: "tok-1",
       userId: "user-1",
-      siteId: null,
+      siteId: "site-1",
       name: "OutPost on Mac",
       scopes: ["create"],
       clientId: null,
@@ -90,11 +91,16 @@ describe("favicon and page titles", () => {
         renderMintedTokenPage({
           plaintext: "secret",
           record,
-          siteLabel: "All sites",
+          siteLabel: "Notes",
+          backHref: "/admin/sites/site-1/tokens",
           csrfToken: "x",
         }),
       ),
-    ).toBe("Access token minted: OutPost on Mac — Micropub CMS");
+    ).toBe("Access token created: OutPost on Mac — Micropub CMS");
+
+    expect(titleOf(renderAdminTokensPage({ site, tokens: [record], csrfToken: "x" }))).toBe(
+      "Access tokens — Notes — Micropub CMS",
+    );
 
     expect(
       titleOf(
@@ -107,6 +113,7 @@ describe("favicon and page titles", () => {
           codeChallengeMethod: "S256",
           requestedScopes: ["create"],
           sites: [site],
+          defaultSiteId: site.id,
           consentCsrfToken: "x",
         }),
       ),

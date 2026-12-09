@@ -61,18 +61,14 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
       })
     ).site;
 
-    const mintToken = async (name: string, scopes: string, siteId?: string) =>
-      (
-        await adminPost<{ token: string }>("/admin/tokens", {
-          name,
-          scopes,
-          ...(siteId ? { site_id: siteId } : {}),
-        })
-      ).token;
+    const mintToken = async (name: string, scopes: string, siteId: string) =>
+      (await adminPost<{ token: string }>("/admin/tokens", { name, scopes, site_id: siteId }))
+        .token;
 
-    const token = await mintToken("OutPost", "create update delete media read draft");
+    const token = await mintToken("OutPost A", "create update delete media read draft", siteA.id);
+    const tokenB = await mintToken("OutPost B", "create update delete media read draft", siteB.id);
     const pinnedAToken = await mintToken("Pinned A", "media", siteA.id);
-    const readOnlyToken = await mintToken("Site build", "read");
+    const readOnlyToken = await mintToken("Site build", "read", siteA.id);
 
     async function upload(
       file: File,
@@ -100,7 +96,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
       );
     }
 
-    return { app, siteA, siteB, token, pinnedAToken, readOnlyToken, upload, listMedia };
+    return { app, siteA, siteB, token, tokenB, pinnedAToken, readOnlyToken, upload, listMedia };
   }
 
   async function countAssets(): Promise<number> {
@@ -240,9 +236,10 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
   });
 
   it("ISC-12: serves stored media from the server default media origin with immutable cache headers", async () => {
-    const { app, siteB, upload } = await seed();
+    const { app, siteB, tokenB, upload } = await seed();
 
     const res = await upload(sampleImageFile("image/jpeg", "harbor.jpeg"), {
+      bearer: tokenB,
       destination: siteB.siteUrl,
     });
     expect(res.status).toBe(201);
@@ -327,11 +324,12 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
   });
 
   it("ISC-25: routes media by mp-destination or token pinning and isolates Media Assets between sites", async () => {
-    const { siteA, siteB, pinnedAToken, upload, listMedia } = await seed();
+    const { siteA, siteB, tokenB, pinnedAToken, upload, listMedia } = await seed();
 
     // The same bytes uploaded to two sites are stored once per site, never shared.
     const resA = await upload(sampleImageFile("image/webp", "shared.webp"));
     const resB = await upload(sampleImageFile("image/webp", "shared.webp"), {
+      bearer: tokenB,
       destination: siteB.siteUrl,
     });
     expect(resA.status).toBe(201);
@@ -347,7 +345,7 @@ describe("ISC-12, ISC-13, ISC-25: per-site R2 media uploads and media library", 
     expect(listA.items.map((i) => i.url)).toEqual([urlA]);
 
     const listB = (await (
-      await listMedia(`&mp-destination=${encodeURIComponent(siteB.siteUrl)}`)
+      await listMedia(`&mp-destination=${encodeURIComponent(siteB.siteUrl)}`, tokenB)
     ).json()) as List;
     expect(listB.items.map((i) => i.url)).toEqual([urlB]);
 

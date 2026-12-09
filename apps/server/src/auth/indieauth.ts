@@ -2,7 +2,6 @@ import { Hono, type Context } from "hono";
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { sha256Base64Url, signPayload, timingSafeEqual, verifyPayload } from "../crypto";
 import { isHttpUrl } from "../http-url";
-import type { SiteRecord } from "../sites/site-repo";
 import { renderErrorPage, renderHomePage, renderIndieAuthConsentPage } from "../ui";
 import { requireBearerToken } from "./bearer";
 import { getSessionUser, noStoreHeaders, requireAdminSession, wantsJsonResponse } from "./session";
@@ -151,6 +150,7 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
         codeChallengeMethod,
         requestedScopes: requestedScopes.length > 0 ? requestedScopes : [DEFAULT_INDIEAUTH_SCOPE],
         sites,
+        defaultSiteId: (sites.find((site) => site.isDefault) ?? sites[0])?.id ?? null,
         consentCsrfToken: csrfToken,
       }),
     );
@@ -231,21 +231,18 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     }
     const scope = parsedScopes.join(" ");
 
-    let chosenSite: SiteRecord | null = null;
-    if (siteIdRaw) {
-      const site = await siteRepo.findByIdForUser(siteIdRaw, user.id);
-      if (!site) {
-        return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid site selection");
-      }
-      chosenSite = site;
+    if (!siteIdRaw) {
+      return indieAuthErrorResponse(c, 400, "invalid_request", "Choose a site to authorize");
     }
-
-    const activeSite = chosenSite ?? (await siteRepo.findDefaultForUser(user.id));
-    const me = activeSite?.siteUrl ?? config.serverBaseUrl;
+    const chosenSite = await siteRepo.findByIdForUser(siteIdRaw, user.id);
+    if (!chosenSite) {
+      return indieAuthErrorResponse(c, 400, "invalid_request", "Invalid site selection");
+    }
+    const me = chosenSite.siteUrl;
 
     const { code } = await authCodeRepo.createCode({
       userId: user.id,
-      siteId: chosenSite?.id ?? null,
+      siteId: chosenSite.id,
       clientId,
       redirectUri,
       scope: normalizeScopes(scope).join(" "),
@@ -314,6 +311,13 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       return c.json({ error: "invalid_grant", error_description: "PKCE verification failed" }, 400);
     }
 
+    if (!record.siteId) {
+      return c.json(
+        { error: "invalid_grant", error_description: "Authorization code has no site" },
+        400,
+      );
+    }
+
     const clientHost = new URL(clientId).hostname;
     const scopes = normalizeScopes(record.scope);
     const { plaintext, record: tokenRecord } = await tokenRepo.mintToken({
@@ -339,9 +343,7 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     const config = getAppConfig(c);
     const siteRepo = getAppRepos(c).sites;
     const authToken = c.get("authToken");
-    const site = authToken.siteId
-      ? await siteRepo.findByIdForUser(authToken.siteId, authToken.userId)
-      : await siteRepo.findDefaultForUser(authToken.userId);
+    const site = await siteRepo.findByIdForUser(authToken.siteId, authToken.userId);
 
     return c.json({
       me: site?.siteUrl ?? config.serverBaseUrl,

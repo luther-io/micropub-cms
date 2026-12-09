@@ -139,7 +139,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     expect(listJson.sites.find((s) => s.id === mainJson.site.id)?.isDefault).toBe(true);
   });
 
-  it("resolves target site by mp-destination, pinned token, and default fallback", async () => {
+  it("resolves target site by mp-destination and pinned token", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -182,6 +182,7 @@ describe("ISC-24: multi-site management in /admin", () => {
 
     const byDest = await resolveTargetSite(siteRepo, {
       userId: s1.site.userId,
+      tokenSiteId: s2.site.id,
       mpDestination: "https://two.example.com/",
     });
     expect(byDest.ok && byDest.site.id).toBe(s2.site.id);
@@ -202,13 +203,14 @@ describe("ISC-24: multi-site management in /admin", () => {
 
     const unknown = await resolveTargetSite(siteRepo, {
       userId: s1.site.userId,
+      tokenSiteId: s1.site.id,
       mpDestination: "https://missing.example.com",
     });
     expect(unknown.ok).toBe(false);
     if (!unknown.ok) expect(unknown.status).toBe(400);
   });
 
-  it("deletes sites cleanly, cascades posts, revokes site-pinned tokens, and promotes a new default", async () => {
+  it("deletes sites cleanly, cascades posts, deletes site-pinned tokens, and promotes a new default", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -258,8 +260,8 @@ describe("ISC-24: multi-site management in /admin", () => {
     expect(sitesHtml).not.toContain('role="dialog"');
     expect(sitesHtml).not.toContain("aria-modal");
 
-    // Mint an unpinned token and a token pinned exclusively to site2
-    const unpinnedToken = (
+    // Mint a token pinned to site1 and a token pinned exclusively to site2
+    const site1Token = (
       (await (
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
@@ -270,7 +272,11 @@ describe("ISC-24: multi-site management in /admin", () => {
               "Content-Type": "application/json",
               Accept: "application/json",
             },
-            body: JSON.stringify({ name: "All Sites", scopes: "create read" }),
+            body: JSON.stringify({
+              name: "Site One",
+              scopes: "create read",
+              site_id: site1.id,
+            }),
           }),
           testEnv,
         )
@@ -303,7 +309,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     const p1Res = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${unpinnedToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${site1Token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ type: ["h-entry"], properties: { content: ["Post on site 1"] } }),
       }),
       testEnv,
@@ -331,7 +337,7 @@ describe("ISC-24: multi-site management in /admin", () => {
     expect(delSite2Res.status).toBe(200);
     expect(await delSite2Res.json()).toEqual({ deleted: true });
 
-    // Site1 post and unpinned token continue working; site2 posts are gone
+    // Site1 post and site1 token continue working; site2 posts are gone
     const pinnedAfterDelete = await app.fetch(
       new Request("http://localhost:8787/micropub?q=config", {
         headers: { Authorization: `Bearer ${pinnedToken}` },
@@ -340,10 +346,15 @@ describe("ISC-24: multi-site management in /admin", () => {
     );
     expect(pinnedAfterDelete.status).toBe(401);
 
+    const pinnedTokenRow = await testEnv.DB.prepare(
+      "SELECT id FROM access_tokens WHERE name = 'Pinned Site Two'",
+    ).first();
+    expect(pinnedTokenRow).toBeNull();
+
     const sourceAfterDelete = (await (
       await app.fetch(
         new Request("http://localhost:8787/micropub?q=source", {
-          headers: { Authorization: `Bearer ${unpinnedToken}` },
+          headers: { Authorization: `Bearer ${site1Token}` },
         }),
         testEnv,
       )

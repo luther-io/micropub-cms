@@ -18,7 +18,7 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
     const app = createApp({ githubClient });
     const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
-    await app.fetch(
+    const siteRes = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: {
@@ -31,6 +31,7 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
       }),
       testEnv,
     );
+    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
 
     const fullToken = (
       (await (
@@ -43,7 +44,11 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
               "Content-Type": "application/json",
               Accept: "application/json",
             },
-            body: JSON.stringify({ name: "OutPost", scopes: "create update delete read draft" }),
+            body: JSON.stringify({
+              name: "OutPost",
+              scopes: "create update delete read draft",
+              site_id: siteId,
+            }),
           }),
           testEnv,
         )
@@ -61,7 +66,7 @@ describe("ISC-10 & ISC-11: Micropub update, soft-delete, and undelete", () => {
               "Content-Type": "application/json",
               Accept: "application/json",
             },
-            body: JSON.stringify({ name: "CreateOnly", scopes: "create read" }),
+            body: JSON.stringify({ name: "CreateOnly", scopes: "create read", site_id: siteId }),
           }),
           testEnv,
         )

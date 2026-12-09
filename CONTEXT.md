@@ -59,7 +59,7 @@ A static site generator or loader (such as a standalone Astro plugin, Hugo, or E
 _Avoid_: Client (unqualified), frontend
 
 **Access Token**:
-A revocable, scoped Bearer credential — minted via IndieAuth or `/admin/tokens` and stored hashed — that authorizes a **Micropub Client** or **Site Consumer**.
+Belongs to exactly one **Site**. A revocable, scoped Bearer credential — minted via IndieAuth or a **Site**'s Tokens page (`/admin/sites/{id}/tokens`) and stored hashed — that authorizes a **Micropub Client** or **Site Consumer**.
 _Avoid_: API key, session, JWT
 
 **Admin Session**:
@@ -72,13 +72,13 @@ _Avoid_: Ping, build trigger
 
 ## Relationships
 
-- A **User** owns one or more **Sites** (with one marked as default) and manages one or more **Access Tokens**
+- A **User** owns one or more **Sites** (with one marked as default) and manages **Access Tokens** per **Site**
 - Every **Post** and **Media Asset** belongs to exactly one **Site**
 - A **Post** is exactly one of: **Article**, **Note**, **Photo**, **Bookmark**, or **Reply**
 - A **Post** has exactly one **Canonical URL** and zero or more tags
 - A **Photo** references one or more **Media Assets**; an **Article** may embed zero or more **Media Assets**
 - A **Bookmark** references exactly one external target URL (`bookmark-of`); a **Reply** references exactly one external target URL (`in-reply-to`)
-- A **Micropub Client** authenticates with an **Access Token** (targeting a **Site** via `mp-destination`, a site-pinned token, or the **User**'s default **Site**) to create, query, update, or soft-delete **Posts** and upload **Media Assets**
+- A **Micropub Client** authenticates with an **Access Token** (targeting the **Site** its token belongs to; an `mp-destination` must match that **Site**) to create, query, update, or soft-delete **Posts** and upload **Media Assets**
 - A **Site Consumer** authenticates with a read-scoped **Access Token** to read a **Site**'s **Posts** via Micropub `q=source`
 - A public mutation to a **Post** triggers that **Site**'s **Deploy Hook** if configured (suppressed for drafts)
 

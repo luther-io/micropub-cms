@@ -48,7 +48,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     );
     const siteB = ((await siteBRes.json()) as { site: { id: string; siteUrl: string } }).site;
 
-    const allSitesToken = (
+    const tokenA = (
       (await (
         await app.fetch(
           new Request("http://localhost:8787/admin/tokens", {
@@ -60,8 +60,31 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
               Accept: "application/json",
             },
             body: JSON.stringify({
-              name: "OutPost",
+              name: "OutPost A",
               scopes: "create update delete media read draft",
+              site_id: siteA.id,
+            }),
+          }),
+          testEnv,
+        )
+      ).json()) as { token: string }
+    ).token;
+
+    const tokenB = (
+      (await (
+        await app.fetch(
+          new Request("http://localhost:8787/admin/tokens", {
+            method: "POST",
+            headers: {
+              Cookie: cookieHeader,
+              "X-CSRF-Token": csrfToken,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              name: "OutPost B",
+              scopes: "create update delete media read draft",
+              site_id: siteB.id,
             }),
           }),
           testEnv,
@@ -87,15 +110,15 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       ).json()) as { token: string }
     ).token;
 
-    return { app, siteA, siteB, allSitesToken, pinnedAToken };
+    return { app, siteA, siteB, tokenA, tokenB, pinnedAToken };
   }
 
   it("ISC-4: q=config and q=syndicate-to return media-endpoint, destinations, 5 post-types, and empty syndicate-to", async () => {
-    const { app, allSitesToken } = await seedSitesAndTokens();
+    const { app, tokenA, tokenB } = await seedSitesAndTokens();
 
     const cfgRes = await app.fetch(
       new Request("http://localhost:8787/micropub?q=config", {
-        headers: { Authorization: `Bearer ${allSitesToken}` },
+        headers: { Authorization: `Bearer ${tokenA}` },
       }),
       testEnv,
     );
@@ -107,10 +130,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       "syndicate-to": unknown[];
     };
     expect(cfg["media-endpoint"]).toBe("http://localhost:8787/media");
-    expect(cfg.destination).toEqual([
-      { uid: "https://site-a.example.com", name: "Site A" },
-      { uid: "https://site-b.example.com", name: "Site B" },
-    ]);
+    expect(cfg.destination).toEqual([{ uid: "https://site-a.example.com", name: "Site A" }]);
     expect(cfg["post-types"].map((p) => p.type)).toEqual([
       "article",
       "note",
@@ -122,22 +142,32 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
 
     const synRes = await app.fetch(
       new Request("http://localhost:8787/micropub?q=syndicate-to", {
-        headers: { Authorization: `Bearer ${allSitesToken}` },
+        headers: { Authorization: `Bearer ${tokenA}` },
       }),
       testEnv,
     );
     expect(synRes.status).toBe(200);
     expect(await synRes.json()).toEqual({ "syndicate-to": [] });
+
+    const cfgBRes = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=config", {
+        headers: { Authorization: `Bearer ${tokenB}` },
+      }),
+      testEnv,
+    );
+    expect(cfgBRes.status).toBe(200);
+    const cfgB = (await cfgBRes.json()) as { destination: Array<{ uid: string; name: string }> };
+    expect(cfgB.destination).toEqual([{ uid: "https://site-b.example.com", name: "Site B" }]);
   });
 
   it("ISC-6: creates Article, Note, Photo, Bookmark, Reply, and drafts via JSON, form, and multipart with non-dated slugs", async () => {
-    const { app, allSitesToken } = await seedSitesAndTokens();
+    const { app, tokenA } = await seedSitesAndTokens();
 
     // 1. Article with explicit mp-slug + HTML content
     const articleRes = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
           properties: {
@@ -160,7 +190,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const article2Res = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
           properties: {
@@ -182,7 +212,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
-          access_token: allSitesToken,
+          access_token: tokenA,
           h: "entry",
           content: "Quick morning coffee thought",
           "post-status": "draft",
@@ -199,7 +229,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const photoRes = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
           properties: {
@@ -224,7 +254,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const bookmarkRes = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}` },
+        headers: { Authorization: `Bearer ${tokenA}` },
         body: fd,
       }),
       testEnv,
@@ -238,7 +268,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const replyRes = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
           properties: {
@@ -263,7 +293,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const uploadPhotoRes = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}` },
+        headers: { Authorization: `Bearer ${tokenA}` },
         body: photoForm,
       }),
       testEnv,
@@ -275,7 +305,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const sourceRes = await app.fetch(
       new Request(
         `http://localhost:8787/micropub?q=source&url=${encodeURIComponent(uploadedPhotoUrl)}`,
-        { headers: { Authorization: `Bearer ${allSitesToken}` } },
+        { headers: { Authorization: `Bearer ${tokenA}` } },
       ),
       testEnv,
     );
@@ -300,7 +330,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const badPhotoRes = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}` },
+        headers: { Authorization: `Bearer ${tokenA}` },
         body: badForm,
       }),
       testEnv,
@@ -323,7 +353,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const mixedRes = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}` },
+        headers: { Authorization: `Bearer ${tokenA}` },
         body: mixedForm,
       }),
       testEnv,
@@ -347,7 +377,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       new Request("http://localhost:8787/micropub", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${allSitesToken}`,
+          Authorization: `Bearer ${tokenA}`,
           "Content-Type": "multipart/form-data; boundary=----boundary",
           "Content-Length": String(41 * 1024 * 1024),
         },
@@ -359,13 +389,13 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
   });
 
   it("ISC-7: rejects unsupported post types (like, repost, rsvp) with 400 and writes nothing to D1", async () => {
-    const { app, allSitesToken } = await seedSitesAndTokens();
+    const { app, tokenA } = await seedSitesAndTokens();
 
     for (const prop of ["like-of", "repost-of", "rsvp"]) {
       const res = await app.fetch(
         new Request("http://localhost:8787/micropub", {
           method: "POST",
-          headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
           body: JSON.stringify({
             type: ["h-entry"],
             properties: {
@@ -386,13 +416,13 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
   });
 
   it("ISC-5 & ISC-25: isolates posts and q=category tags per site via mp-destination and token pinning", async () => {
-    const { app, siteA, siteB, allSitesToken, pinnedAToken } = await seedSitesAndTokens();
+    const { app, siteA, siteB, tokenA, tokenB, pinnedAToken } = await seedSitesAndTokens();
 
     // Post to Site A with tag "alpha"
     await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
           properties: {
@@ -410,7 +440,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const resB = await app.fetch(
       new Request("http://localhost:8787/micropub", {
         method: "POST",
-        headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${tokenB}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
           properties: {
@@ -431,7 +461,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       new Request(
         `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteA.siteUrl)}`,
         {
-          headers: { Authorization: `Bearer ${allSitesToken}` },
+          headers: { Authorization: `Bearer ${tokenA}` },
         },
       ),
       testEnv,
@@ -442,7 +472,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       new Request(
         `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteB.siteUrl)}`,
         {
-          headers: { Authorization: `Bearer ${allSitesToken}` },
+          headers: { Authorization: `Bearer ${tokenB}` },
         },
       ),
       testEnv,
@@ -466,12 +496,32 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     );
     expect(crossRes.status).toBe(403);
 
+    // Token pinned to Site A cannot target Site B (full-scope token)
+    const crossFullRes = await app.fetch(
+      new Request("http://localhost:8787/micropub", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: ["h-entry"],
+          properties: {
+            content: ["Forbidden cross-site"],
+            "mp-destination": [siteB.siteUrl],
+          },
+        }),
+      }),
+      testEnv,
+    );
+    expect(crossFullRes.status).toBe(403);
+    expect(await crossFullRes.json()).toMatchObject({
+      error_description: "Access token is pinned to a different site",
+    });
+
     // Parallel creates with identical titles allocate distinct slugs instead of failing
     const [p1, p2] = await Promise.all([
       app.fetch(
         new Request("http://localhost:8787/micropub", {
           method: "POST",
-          headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
           body: JSON.stringify({
             type: ["h-entry"],
             properties: { name: ["Parallel Post"], content: ["One"] },
@@ -482,7 +532,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
       app.fetch(
         new Request("http://localhost:8787/micropub", {
           method: "POST",
-          headers: { Authorization: `Bearer ${allSitesToken}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
           body: JSON.stringify({
             type: ["h-entry"],
             properties: { name: ["Parallel Post"], content: ["Two"] },
@@ -503,6 +553,21 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
     const app = createApp({ githubClient });
     const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Site", site_url: "https://site.example.com" }),
+      }),
+      testEnv,
+    );
+    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
+
     const mintRes = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
         method: "POST",
@@ -512,7 +577,7 @@ describe("ISC-4, ISC-5, ISC-6, ISC-7, ISC-25: Micropub create, capabilities, and
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Test Token", scopes: "create" }),
+        body: JSON.stringify({ name: "Test Token", scopes: "create", site_id: siteId }),
       }),
       testEnv,
     );

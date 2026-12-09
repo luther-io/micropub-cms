@@ -634,6 +634,20 @@ p {
   color: var(--text-secondary);
 }
 
+.stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stat-list a {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* Structured endpoint & metadata rows */
 .kv-list {
   display: flex;
@@ -1052,36 +1066,6 @@ details.edit-drawer[open] > summary {
   box-shadow: var(--shadow-pill);
 }
 
-/* Preset buttons */
-.preset-row {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.5rem;
-}
-
-.preset-btn {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.9rem;
-  padding: 0.25rem 0.7rem;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg-elevated);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.preset-btn:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .token-row {
   display: flex;
   align-items: center;
@@ -1166,7 +1150,7 @@ details.edit-drawer[open] > summary {
   overflow-wrap: anywhere;
 }
 
-.scope-group,
+.access-picker,
 .checkbox-list {
   display: flex;
   flex-direction: column;
@@ -1176,7 +1160,7 @@ details.edit-drawer[open] > summary {
   border: 0;
 }
 
-.scope-group legend,
+.access-picker legend,
 .checkbox-list legend {
   margin-bottom: 0.45rem;
   font-size: 0.8125rem;
@@ -1204,6 +1188,109 @@ details.edit-drawer[open] > summary {
   accent-color: var(--ink-btn);
   flex-shrink: 0;
   cursor: pointer;
+}
+
+/* Access picker */
+.access-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-bottom: 0.35rem;
+}
+
+.access-level {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.access-level[hidden] {
+  display: none;
+}
+
+.access-level:hover {
+  background: var(--glass-bg-subtle);
+}
+
+.access-level input[type="radio"] {
+  width: 1.05em;
+  height: 1.05em;
+  margin-top: 0.2em;
+  accent-color: var(--ink-btn);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.access-level-label {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.access-level-hint {
+  display: block;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.scope-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  list-style: none;
+  min-height: 2rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.scope-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Disclosure marker: \`display: flex\` drops the native one. Reduced motion is handled globally. */
+.scope-details > summary::before {
+  content: "▸";
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  transition: transform 0.14s ease;
+}
+
+.scope-details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.scope-details > summary:hover {
+  color: var(--text);
+}
+
+.scope-details > summary:focus-visible,
+.access-level:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Without JavaScript the radios cannot drive the checkboxes, so hide them and expand the list. */
+html:not(.js) [data-js-only] {
+  display: none;
+}
+
+@supports selector(::details-content) {
+  html:not(.js) .scope-details::details-content {
+    content-visibility: visible;
+    display: block;
+  }
+
+  html:not(.js) .scope-details > summary {
+    display: none;
+  }
 }
 
 /* Native confirmation modal */
@@ -1369,8 +1456,10 @@ dialog .actions {
   button.danger,
   .nav-tabs a,
   .filter-pill,
-  .preset-btn,
+  .access-level,
+  .scope-details > summary,
   .theme-toggle,
+  .stat-list a,
   details.edit-drawer > summary {
     min-height: 44px;
   }

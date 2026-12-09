@@ -1,10 +1,14 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { sha256Hex } from "../src/crypto";
+import { D1TokenRepository } from "../src/auth/token-repo";
 import type { Bindings } from "../src/env";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
-const testEnv = env as unknown as Bindings;
+const testEnv = env as unknown as Bindings & {
+  TEST_MIGRATIONS?: Array<{ name: string; queries: string[] }>;
+};
 
 describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protection", () => {
   beforeEach(async () => {
@@ -87,7 +91,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Site Build", scopes: "read" }),
+        body: JSON.stringify({ name: "Site Build", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
@@ -134,7 +138,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("ISC-3: rejects missing, invalid, revoked, or under-scoped requests across Micropub, media, and admin", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     // Unauthenticated admin JSON returns 401; Micropub and Media return 401
     expect(
@@ -178,7 +182,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify({ name: "ReadOnly", scopes: "read" }),
+          body: JSON.stringify({ name: "ReadOnly", scopes: "read", site_id: siteId }),
         }),
         testEnv,
       )
@@ -218,10 +222,10 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("renders a copy button and live status region when minting a token from the HTML form", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const res = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -247,23 +251,23 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     expect(html).toContain("navigator.clipboard.writeText");
   });
 
-  it("renders scopes as accessible checkboxes in /admin/tokens and handles multi-checkbox form submission and invalid scopes", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+  it("renders the access picker with scope checkboxes on the site Tokens page and handles multi-checkbox form submission and invalid scopes", async () => {
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const pageRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         headers: { Cookie: cookieHeader, Accept: "text/html" },
       }),
       testEnv,
     );
     expect(pageRes.status).toBe(200);
     const pageHtml = await pageRes.text();
-    expect(pageHtml).toContain('<fieldset class="scope-group"');
-    expect(pageHtml).toContain("<legend>Scopes</legend>");
+    expect(pageHtml).toContain('<fieldset class="access-picker"');
+    expect(pageHtml).toContain("<legend>Access</legend>");
     for (const scope of ["create", "update", "delete", "media", "read", "draft"]) {
       expect(pageHtml).toMatch(
         new RegExp(
-          `<input(?=[^>]*type="checkbox")(?=[^>]*id="scope-${scope}")(?=[^>]*name="scopes")(?=[^>]*value="${scope}")(?=[^>]*checked(?:="")?)[^>]*>`,
+          `<input(?=[^>]*type="checkbox")(?=[^>]*id="token-scope-${scope}")(?=[^>]*name="scopes")(?=[^>]*value="${scope}")(?=[^>]*checked(?:="")?)[^>]*>`,
         ),
       );
     }
@@ -276,7 +280,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     params.append("scopes", "draft");
 
     const mintRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -313,29 +317,32 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Typo Token", scopes: "craete" }),
+        body: JSON.stringify({ name: "Typo Token", scopes: "craete", site_id: siteId }),
       }),
       testEnv,
     );
     expect(typoRes.status).toBe(400);
 
     const emptyRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "text/html",
         },
-        body: new URLSearchParams({ csrf_token: csrfToken, name: "Empty Scopes" }).toString(),
+        body: new URLSearchParams({
+          csrf_token: csrfToken,
+          name: "Empty Scopes",
+        }).toString(),
       }),
       testEnv,
     );
     expect(emptyRes.status).toBe(400);
   });
 
-  it("tracks lastUsedAt (Last seen) and supports permanently deleting active or revoked tokens", async () => {
-    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+  it("tracks lastUsedAt (Last used) and supports permanently deleting active or revoked tokens", async () => {
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const mint1Res = await app.fetch(
       new Request("http://localhost:8787/admin/tokens", {
@@ -346,7 +353,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Tracked Token", scopes: "read" }),
+        body: JSON.stringify({ name: "Tracked Token", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
@@ -366,22 +373,22 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Active To Delete", scopes: "read" }),
+        body: JSON.stringify({ name: "Active To Delete", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
     expect(mint2Res.status).toBe(201);
     const mint2 = (await mint2Res.json()) as { token: string; record: { id: string } };
 
-    // Before first use: Last seen: Never and both /revoke and /delete forms present
+    // Before first use: Last used: Never and both /revoke and /delete forms present
     const beforeHtmlRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         headers: { Cookie: cookieHeader, Accept: "text/html" },
       }),
       testEnv,
     );
     const beforeHtml = await beforeHtmlRes.text();
-    expect(beforeHtml).toContain("Last seen: Never");
+    expect(beforeHtml).toContain("Last used: Never");
     expect(beforeHtml).toContain(`/admin/tokens/${mint1.record.id}/revoke`);
     expect(beforeHtml).toContain(`/admin/tokens/${mint1.record.id}/delete`);
 
@@ -407,7 +414,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
 
     const afterHtml = await (
       await app.fetch(
-        new Request("http://localhost:8787/admin/tokens", {
+        new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
           headers: { Cookie: cookieHeader, Accept: "text/html" },
         }),
         testEnv,
@@ -415,7 +422,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
     ).text();
     expect(afterHtml).toMatch(
       new RegExp(
-        `Last seen: <time data-relative(?:="")? datetime="${trackedAfterUse!.lastUsedAt}"`,
+        `Last used: <time data-relative(?:="")? datetime="${trackedAfterUse!.lastUsedAt}"`,
       ),
     );
 
@@ -431,7 +438,7 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
 
     const revokedHtml = await (
       await app.fetch(
-        new Request("http://localhost:8787/admin/tokens", {
+        new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
           headers: { Cookie: cookieHeader, Accept: "text/html" },
         }),
         testEnv,
@@ -489,14 +496,10 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
   });
 
   it("sets Cache-Control: no-store and Pragma: no-cache on minted token HTML and JSON responses", async () => {
-    const githubClient = createMockGitHubClient({
-      "owner-code": { id: "1001", login: "owner" },
-    });
-    const app = createApp({ githubClient });
-    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { app, cookieHeader, csrfToken, siteId } = await setupOwnerAndSites();
 
     const htmlMintRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -523,12 +526,373 @@ describe("ISC-2 & ISC-3: scoped access token management and Bearer auth protecti
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "JSON Mint", scopes: "read" }),
+        body: JSON.stringify({ name: "JSON Mint", scopes: "read", site_id: siteId }),
       }),
       testEnv,
     );
     expect(jsonMintRes.status).toBe(201);
     expect(jsonMintRes.headers.get("cache-control")).toBe("no-store");
     expect(jsonMintRes.headers.get("pragma")).toBe("no-cache");
+  });
+
+  it("ISC-2: POST /admin/tokens requires site_id", async () => {
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "No site", scopes: "read" }),
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "invalid_request",
+      error_description: "site_id is required",
+    });
+  });
+
+  it("ISC-2: POST /admin/tokens rejects a site that is not the user's", async () => {
+    const { app, cookieHeader, csrfToken } = await setupOwnerAndSites();
+    const res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Wrong site", scopes: "read", site_id: "nope" }),
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "invalid_request",
+      error_description: "Unknown site_id",
+    });
+  });
+
+  it("ISC-2: mintToken rejects a missing siteId", async () => {
+    await setupOwnerAndSites();
+    const repo = new D1TokenRepository(testEnv.DB);
+    const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
+    await expect(
+      repo.mintToken({ userId: user!.id, siteId: "", name: "x", scopes: ["read"] }),
+    ).rejects.toThrow("Token site is required");
+  });
+
+  async function insertToken(id: string, userId: string, siteId: string | null, plaintext: string) {
+    await testEnv.DB.prepare(
+      `INSERT INTO access_tokens (id, user_id, site_id, name, token_hash, scopes, created_at)
+       VALUES (?, ?, ?, 'old', ?, 'create read', ?)`,
+    )
+      .bind(id, userId, siteId, await sha256Hex(plaintext), new Date().toISOString())
+      .run();
+  }
+
+  it("ISC-3: rejects an active token with no site", async () => {
+    const { app } = await setupOwnerAndSites();
+    const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
+    const plaintext = "mp_unpinned_test_token";
+    await insertToken("t-null", user!.id, null, plaintext);
+    const res = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=config", {
+        headers: { Authorization: `Bearer ${plaintext}` },
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({
+      error: "unauthorized",
+      error_description: "Invalid or revoked access token",
+    });
+  });
+
+  it("ISC-3: migration 0008 deletes tokens with no site", async () => {
+    const { siteId } = await setupOwnerAndSites();
+    const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
+    await insertToken("t-null", user!.id, null, "mp_null_token");
+    await insertToken("t-pinned", user!.id, siteId, "mp_pinned_token");
+    const migration = testEnv.TEST_MIGRATIONS?.find((m) =>
+      m.name.startsWith("0008_delete_unpinned_tokens"),
+    );
+    expect(migration).toBeDefined();
+    for (const query of migration!.queries) {
+      await testEnv.DB.exec(query);
+    }
+    const { results } = await testEnv.DB.prepare("SELECT id FROM access_tokens").all<{
+      id: string;
+    }>();
+    expect(results.map((r) => r.id)).toEqual(["t-pinned"]);
+  });
+});
+
+describe("ISC-2: per-site Tokens page", () => {
+  beforeEach(async () => {
+    await resetDb(testEnv.DB);
+  });
+
+  type SiteJson = { id: string; name: string };
+  type MintJson = { token: string; record: { id: string; name: string; siteId: string } };
+
+  async function setupTwoSites() {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
+
+    async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
+      const res = await app.fetch(
+        new Request(`http://localhost:8787${path}`, {
+          method: "POST",
+          headers: {
+            Cookie: cookieHeader,
+            "X-CSRF-Token": csrfToken,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+        testEnv,
+      );
+      expect(res.status).toBeLessThan(300);
+      return (await res.json()) as T;
+    }
+
+    async function get(path: string, accept = "text/html"): Promise<Response> {
+      return app.fetch(
+        new Request(`http://localhost:8787${path}`, {
+          headers: { Cookie: cookieHeader, Accept: accept },
+        }),
+        testEnv,
+      );
+    }
+
+    async function getHtml(path: string): Promise<string> {
+      const res = await get(path);
+      expect(res.status).toBe(200);
+      return res.text();
+    }
+
+    async function postForm(
+      path: string,
+      fields: Record<string, string | string[]>,
+    ): Promise<Response> {
+      const params = new URLSearchParams();
+      params.append("csrf_token", csrfToken);
+      for (const [key, value] of Object.entries(fields)) {
+        for (const v of Array.isArray(value) ? value : [value]) params.append(key, v);
+      }
+      return app.fetch(
+        new Request(`http://localhost:8787${path}`, {
+          method: "POST",
+          headers: {
+            Cookie: cookieHeader,
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "text/html",
+          },
+          body: params.toString(),
+        }),
+        testEnv,
+      );
+    }
+
+    const siteA = (
+      await postJson<{ site: SiteJson }>("/admin/sites", {
+        name: "Site A",
+        site_url: "https://site-a.example.com",
+      })
+    ).site;
+    const siteB = (
+      await postJson<{ site: SiteJson }>("/admin/sites", {
+        name: "Site B",
+        site_url: "https://site-b.example.com",
+      })
+    ).site;
+    const tokenA = await postJson<MintJson>("/admin/tokens", {
+      name: "Token for A",
+      scopes: "read",
+      site_id: siteA.id,
+    });
+    const tokenB = await postJson<MintJson>("/admin/tokens", {
+      name: "Token for B",
+      scopes: "read",
+      site_id: siteB.id,
+    });
+
+    return { app, cookieHeader, csrfToken, siteA, siteB, tokenA, tokenB, get, getHtml, postForm };
+  }
+
+  it("ISC-2: isolates tokens per site", async () => {
+    const { siteA, siteB, tokenA, tokenB, getHtml, get, postForm } = await setupTwoSites();
+    const html = await getHtml(`/admin/sites/${siteA.id}/tokens?status=all`);
+    expect(html).toContain("Access tokens for Site A");
+    expect(html).toContain(tokenA.record.name);
+    expect(html).not.toContain(tokenB.record.name);
+    expect(html).toContain("<title>Access tokens — Site A — Micropub CMS</title>");
+    expect(html).not.toContain("All sites");
+    expect(html).not.toContain('name="site_id"');
+    expect(html).toContain(`action="/admin/sites/${siteA.id}/tokens"`);
+    expect(html).toContain(`href="/admin/sites/${siteA.id}/tokens?status=active"`);
+
+    const json = (await (
+      await get(`/admin/sites/${siteB.id}/tokens`, "application/json")
+    ).json()) as {
+      site: { id: string };
+      tokens: Array<{ name: string }>;
+    };
+    expect(json.site.id).toBe(siteB.id);
+    expect(json.tokens.map((t) => t.name)).toEqual(["Token for B"]);
+
+    const revoke = await postForm(`/admin/tokens/${tokenB.record.id}/revoke`, {});
+    expect(revoke.status).toBe(303);
+    const revokedHtml = await getHtml(`/admin/sites/${siteA.id}/tokens?status=revoked`);
+    expect(revokedHtml).not.toContain(tokenB.record.name);
+    expect(revokedHtml).toContain("Revoked (0)");
+  });
+
+  it("ISC-2: site tokens page 404s for another user's site", async () => {
+    const { get, postForm } = await setupTwoSites();
+    const now = new Date().toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare(
+        "INSERT INTO users (id, username, created_at, updated_at) VALUES ('bob', 'bob', ?, ?)",
+      ).bind(now, now),
+      testEnv.DB.prepare(
+        `INSERT INTO sites (id, user_id, slug, name, site_url, is_default, created_at, updated_at)
+         VALUES ('bob-site', 'bob', 'bob', 'Bob Site', 'https://bob.example.com', 1, ?, ?)`,
+      ).bind(now, now),
+    ]);
+    const res = await get("/admin/sites/bob-site/tokens");
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain("Bob Site");
+    expect((await get("/admin/sites/bob-site/tokens", "application/json")).status).toBe(404);
+    const mint = await postForm("/admin/sites/bob-site/tokens", { name: "x", scopes: ["read"] });
+    expect(mint.status).toBe(404);
+    const count = await testEnv.DB.prepare(
+      "SELECT COUNT(*) AS n FROM access_tokens WHERE site_id = 'bob-site'",
+    ).first<{ n: number }>();
+    expect(count?.n).toBe(0);
+  });
+
+  it("ISC-2: creates a token from the site page pinned to that site", async () => {
+    const { siteA, siteB, postForm } = await setupTwoSites();
+    const res = await postForm(`/admin/sites/${siteB.id}/tokens`, {
+      name: "Build",
+      scopes: ["read"],
+      site_id: siteA.id,
+    });
+    expect(res.status).toBe(201);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const html = await res.text();
+    expect(html).toContain(`href="/admin/sites/${siteB.id}/tokens"`);
+    expect(html).toMatch(/<code id="minted-token">mp_[a-f0-9]+<\/code>/);
+    const row = await testEnv.DB.prepare(
+      "SELECT site_id FROM access_tokens WHERE name = 'Build'",
+    ).first<{ site_id: string }>();
+    expect(row?.site_id).toBe(siteB.id);
+  });
+
+  it("ISC-2: rejects a site page mint without a CSRF token", async () => {
+    const { app, cookieHeader, siteA } = await setupTwoSites();
+    const res = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${siteA.id}/tokens`, {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+        },
+        body: new URLSearchParams({ name: "No CSRF", scopes: "read" }).toString(),
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(403);
+    const row = await testEnv.DB.prepare(
+      "SELECT id FROM access_tokens WHERE name = 'No CSRF'",
+    ).first();
+    expect(row).toBeNull();
+  });
+
+  it("ISC-2: re-renders a custom scope set after an error", async () => {
+    const { siteA, postForm } = await setupTwoSites();
+    const res = await postForm(`/admin/sites/${siteA.id}/tokens`, {
+      name: "",
+      scopes: ["create", "media", "read"],
+    });
+    expect(res.status).toBe(400);
+    const html = await res.text();
+    expect(html).toContain("Access tokens for Site A");
+    expect(html).toMatch(/value="custom"[^>]*checked/);
+    expect(html).toMatch(/<details[^>]*open/);
+  });
+
+  it("ISC-2: redirects revoke and delete back to the token's site", async () => {
+    const { siteB, tokenB, postForm } = await setupTwoSites();
+    const r = await postForm(`/admin/tokens/${tokenB.record.id}/revoke`, {});
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe(`/admin/sites/${siteB.id}/tokens?notice=token_revoked`);
+    const d = await postForm(`/admin/tokens/${tokenB.record.id}/delete`, {});
+    expect(d.status).toBe(303);
+    expect(d.headers.get("location")).toBe(`/admin/sites/${siteB.id}/tokens?notice=token_deleted`);
+  });
+
+  it("ISC-2: redirects revoke and delete of a token with no site to the sites list", async () => {
+    const { postForm } = await setupTwoSites();
+    const user = await testEnv.DB.prepare("SELECT id FROM users LIMIT 1").first<{ id: string }>();
+    for (const id of ["null-1", "null-2"]) {
+      await testEnv.DB.prepare(
+        `INSERT INTO access_tokens (id, user_id, site_id, name, token_hash, scopes, created_at)
+         VALUES (?, ?, NULL, 'old', ?, 'read', ?)`,
+      )
+        .bind(id, user!.id, await sha256Hex(id), new Date().toISOString())
+        .run();
+    }
+    const r = await postForm("/admin/tokens/null-1/revoke", {});
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("/admin/sites?notice=token_revoked");
+    const d = await postForm("/admin/tokens/null-2/delete", {});
+    expect(d.status).toBe(303);
+    expect(d.headers.get("location")).toBe("/admin/sites?notice=token_deleted");
+  });
+
+  it("ISC-2: /admin/tokens redirects to the default site's tokens page", async () => {
+    const { siteA, get } = await setupTwoSites();
+    const res = await get("/admin/tokens?status=active");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`/admin/sites/${siteA.id}/tokens?status=active`);
+
+    const withNotice = await get("/admin/tokens?notice=token_revoked");
+    expect(withNotice.headers.get("location")).toBe(
+      `/admin/sites/${siteA.id}/tokens?notice=token_revoked`,
+    );
+
+    const json = await get("/admin/tokens", "application/json");
+    expect(json.status).toBe(200);
+    expect(((await json.json()) as { tokens: unknown[] }).tokens).toHaveLength(2);
+  });
+
+  it("ISC-2: /admin/tokens redirects to the sites list when there are no sites", async () => {
+    const githubClient = createMockGitHubClient({
+      "owner-code": { id: "1001", login: "owner" },
+    });
+    const app = createApp({ githubClient });
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const res = await app.fetch(
+      new Request("http://localhost:8787/admin/tokens", {
+        headers: { Cookie: cookieHeader, Accept: "text/html" },
+      }),
+      testEnv,
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/admin/sites");
   });
 });

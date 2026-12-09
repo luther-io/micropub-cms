@@ -15,8 +15,10 @@ import { deriveSiteSlug } from "../src/sites/site-repo";
 import {
   ConfirmDialog,
   ConfirmTriggerButton,
+  AccessPicker,
   PageShell,
-  ScopeCheckboxes,
+  READ_WRITE_SCOPES,
+  accessLevelFor,
   renderDocument,
 } from "../src/ui";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
@@ -203,7 +205,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(tokenFormErrRes.headers.get("content-type")).toContain("text/html");
     const tokenFormErrHtml = await tokenFormErrRes.text();
     expect(tokenFormErrHtml).toContain("Unsupported scope(s): bogus");
-    expect(tokenFormErrHtml).toContain('href="/admin/tokens"');
+    expect(tokenFormErrHtml).toContain('href="/admin/sites"');
 
     // JSON callers continue receiving JSON
     const tokenJsonErrRes = await app.fetch(
@@ -232,7 +234,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(await authErrRes.text()).toContain("Invalid authorization request");
   });
 
-  it("renders PageShell nav, ScopeCheckboxes, and native ConfirmDialog without redundant modal ARIA", () => {
+  it("renders PageShell nav, AccessPicker, and native ConfirmDialog without redundant modal ARIA", () => {
     const rendered = String(
       renderDocument(
         <PageShell
@@ -242,7 +244,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
           csrfToken="csrf-123"
           notice={{ tone: "success", text: "Site created." }}
         >
-          <ScopeCheckboxes idPrefix="mint" selectedScopes={["create", "read"]} />
+          <AccessPicker idPrefix="mint" name="scopes" selectedScopes={["create", "read"]} />
           <ConfirmTriggerButton dialogId="del-1" label="Delete Site" />
           <ConfirmDialog
             id="del-1"
@@ -265,6 +267,9 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(rendered.split("</header>")[0]).not.toContain("data-theme-toggle");
     expect(rendered).toContain('for="mint-scope-create"');
     expect(rendered).toContain('id="mint-scope-create"');
+    // The flex summary keeps a visible disclosure marker that turns when open.
+    expect(rendered).toMatch(/\.scope-details > summary::before \{\s*content: "▸";/);
+    expect(rendered).toContain(".scope-details[open] > summary::before {");
     expect(rendered).toContain('command="show-modal"');
     expect(rendered).toContain('commandfor="del-1"');
     expect(rendered).toContain('<dialog id="del-1" aria-labelledby="del-1-title">');
@@ -374,15 +379,30 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(sitesHtml).toContain('data-warn-unsaved="true"');
   });
 
-  it("renders #19 /admin/tokens with presets, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
+  it("renders #19 site Tokens page with the access picker, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
     const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv, "owner-code");
 
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Main", site_url: "https://main.example.com" }),
+      }),
+      testEnv,
+    );
+    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
+
     const badMintRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -401,10 +421,10 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     const badMintHtml = await badMintRes.text();
     expect(badMintHtml).toContain("Preserved Token Name");
     expect(badMintHtml).toContain("Unsupported scope(s)");
-    expect(badMintHtml).toContain('data-scope-preset="create update delete media read draft"');
+    expect(badMintHtml).toContain("data-access-picker");
 
     const mintedRes = await app.fetch(
-      new Request("http://localhost:8787/admin/tokens", {
+      new Request(`http://localhost:8787/admin/sites/${siteId}/tokens`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -421,7 +441,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     );
     expect(mintedRes.status).toBe(201);
     const mintedHtml = await mintedRes.text();
-    expect(mintedHtml).toContain("Access token minted");
+    expect(mintedHtml).toContain("Access token created");
     expect(mintedHtml).toContain("CLI Consumer");
     expect(mintedHtml).toContain("creates another token; this one stays active");
     expect(mintedHtml).toContain("dirtyForms=new Set()");
@@ -429,23 +449,27 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
 
     const activeFilterHtml = await (
       await app.fetch(
-        new Request("http://localhost:8787/admin/tokens?status=active", {
+        new Request(`http://localhost:8787/admin/sites/${siteId}/tokens?status=active`, {
           headers: { Cookie: cookieHeader },
         }),
         testEnv,
       )
     ).text();
-    expect(activeFilterHtml).toContain('href="/admin/tokens?status=active"');
+    expect(activeFilterHtml).toContain(`href="/admin/sites/${siteId}/tokens?status=active"`);
     expect(activeFilterHtml).toContain("Revoke CLI Consumer?");
     expect(activeFilterHtml).toContain("Delete CLI Consumer?");
   });
 
-  it("renders #20 /auth consent with 0-site notice, editable scope checkboxes, and multi-checkbox approval", async () => {
+  it("renders #20 /auth consent with no-site notice, editable scope checkboxes, and multi-checkbox approval", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const { cookieHeader, csrfToken: adminCsrf } = await loginViaMockGitHub(
+      app,
+      testEnv,
+      "owner-code",
+    );
 
     const challenge = await sha256Base64Url("consent-pkce-verifier-string-123456");
     const authRes = await app.fetch(
@@ -466,9 +490,24 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(authRes.status).toBe(200);
     const html = await authRes.text();
     expect(html).toContain("quill.example.test");
-    expect(html).toContain("Configure a site");
+    expect(html).toContain("Add a site before authorizing apps.");
+    expect(html).not.toContain('value="approve"');
     expect(html).toContain('id="consent-scope-create"');
-    expect(html).toContain("Authorize application");
+
+    const siteRes = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": adminCsrf,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Quill Site", site_url: "https://quill-site.example.com" }),
+      }),
+      testEnv,
+    );
+    const siteId = ((await siteRes.json()) as { site: { id: string } }).site.id;
 
     const csrfToken = html.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
     const params = new URLSearchParams({
@@ -479,6 +518,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       state: "s1",
       code_challenge: challenge,
       code_challenge_method: "S256",
+      site_id: siteId,
       decision: "approve",
     });
     params.append("scope", "create");
@@ -506,6 +546,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       state: "s1",
       code_challenge: challenge,
       code_challenge_method: "S256",
+      site_id: siteId,
       decision: "approve",
     });
     const emptyScopeRes = await app.fetch(
@@ -520,5 +561,41 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       testEnv,
     );
     expect(emptyScopeRes.status).toBe(400);
+  });
+
+  it("accessLevelFor maps scope sets to levels", () => {
+    expect(accessLevelFor(["read"])).toBe("read-only");
+    expect(accessLevelFor(["draft", "read", "media", "delete", "update", "create"])).toBe(
+      "read-write",
+    );
+    expect(accessLevelFor(["create", "media", "read"])).toBe("custom");
+    expect(accessLevelFor([])).toBe("custom");
+  });
+
+  it("AccessPicker defaults to read-write with details collapsed and Custom hidden", () => {
+    const html = String(
+      <AccessPicker idPrefix="token" name="scopes" selectedScopes={READ_WRITE_SCOPES} />,
+    );
+    expect(html).toMatch(/value="read-write"[^>]*checked/);
+    expect(html).not.toMatch(/<details[^>]*open/);
+    expect(html).toMatch(/class="access-level"[^>]*hidden[^>]*>[\s\S]*value="custom"/);
+    expect(html.match(/name="scopes"[^>]*checked/g)).toHaveLength(6);
+    expect(html).not.toContain("data-scope-preset");
+    expect(html).not.toMatch(
+      /<label[^>]*class="access-level"[^>]*hidden[^>]*>\s*<input[^>]*value="read-(only|write)"/,
+    );
+    expect(html).not.toMatch(/<input[^>]*type="radio"[^>]*name="scopes"/);
+    expect(html).not.toMatch(/<input[^>]*name="scopes"[^>]*type="radio"/);
+    expect(html).toContain("Read posts and settings. For site builds.");
+    expect(html).toContain("Create, edit, delete and upload. For writing apps.");
+  });
+
+  it("AccessPicker re-renders a custom scope set", () => {
+    const html = String(
+      <AccessPicker idPrefix="token" name="scopes" selectedScopes={["create", "media", "read"]} />,
+    );
+    expect(html).toMatch(/value="custom"[^>]*checked/);
+    expect(html).toMatch(/<details[^>]*open/);
+    expect(html.match(/name="scopes"[^>]*checked/g)).toHaveLength(3);
   });
 });

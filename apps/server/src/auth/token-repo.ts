@@ -12,9 +12,11 @@ export interface AccessTokenRecord {
   revokedAt: string | null;
 }
 
+export type PinnedAccessTokenRecord = AccessTokenRecord & { siteId: string };
+
 export interface MintTokenInput {
   userId: string;
-  siteId?: string | null;
+  siteId: string;
   name: string;
   scopes: string[];
   clientId?: string | null;
@@ -23,6 +25,7 @@ export interface MintTokenInput {
 export interface TokenRepository {
   mintToken(input: MintTokenInput): Promise<{ record: AccessTokenRecord; plaintext: string }>;
   listByUser(userId: string): Promise<AccessTokenRecord[]>;
+  findByIdForUser(id: string, userId: string): Promise<AccessTokenRecord | null>;
   findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null>;
   revoke(id: string, userId: string): Promise<boolean>;
   revokeByPlaintext(plaintext: string): Promise<boolean>;
@@ -99,6 +102,10 @@ export class D1TokenRepository implements TokenRepository {
     input: MintTokenInput,
   ): Promise<{ record: AccessTokenRecord; plaintext: string }> {
     const name = input.name.trim();
+    const siteId = input.siteId?.trim();
+    if (!siteId) {
+      throw new Error("Token site is required");
+    }
     if (!name) {
       throw new Error("Token name is required");
     }
@@ -120,7 +127,7 @@ export class D1TokenRepository implements TokenRepository {
       .bind(
         id,
         input.userId,
-        input.siteId ?? null,
+        siteId,
         name,
         tokenHash,
         scopes.join(" "),
@@ -134,7 +141,7 @@ export class D1TokenRepository implements TokenRepository {
       record: {
         id,
         userId: input.userId,
-        siteId: input.siteId ?? null,
+        siteId,
         name,
         scopes,
         clientId: input.clientId ?? null,
@@ -151,6 +158,14 @@ export class D1TokenRepository implements TokenRepository {
       .bind(userId)
       .all<AccessTokenRow>();
     return results.map(mapTokenRow);
+  }
+
+  async findByIdForUser(id: string, userId: string): Promise<AccessTokenRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${TOKEN_COLS} FROM access_tokens WHERE id = ? AND user_id = ?`)
+      .bind(id, userId)
+      .first<AccessTokenRow>();
+    return row ? mapTokenRow(row) : null;
   }
 
   async findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null> {

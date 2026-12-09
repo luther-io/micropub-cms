@@ -53,7 +53,7 @@ export async function resolveTargetSiteOrError(
   siteRepo: SiteRepository,
   params: {
     userId: string;
-    tokenSiteId?: string | null;
+    tokenSiteId: string;
     mpDestination?: string | null;
   },
 ): Promise<{ ok: true; site: SiteRecord } | { ok: false; response: Response }> {

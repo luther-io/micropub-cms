@@ -18,11 +18,15 @@ import {
   verifyAdminCsrfToken,
   wantsJsonResponse,
 } from "../auth/session";
-import { normalizeScopes, SUPPORTED_TOKEN_SCOPES } from "../auth/token-repo";
+import {
+  normalizeScopes,
+  SUPPORTED_TOKEN_SCOPES,
+  type AccessTokenRecord,
+} from "../auth/token-repo";
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
 import { buildMediaUrl } from "../media/media-service";
-import { assertSiteUrlIsNotServer } from "../sites/site-repo";
+import { assertSiteUrlIsNotServer, type SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
   renderAdminOverviewPage,
@@ -589,73 +593,34 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     return c.html(renderAdminMediaPage({ site, assets, paging, csrfToken }));
   });
 
-  app.get("/admin/tokens", requireAdminSession, async (c) => {
+  const siteTokensPath = (siteId: string) => `/admin/sites/${encodeURIComponent(siteId)}/tokens`;
+
+  /** Validates and mints a token for a Site, answering JSON or the site Tokens page. */
+  const mintForSite = async (
+    c: Context<AppEnv>,
+    site: SiteRecord,
+    input: { name: string; scopes: string[]; isJsonBody: boolean },
+  ): Promise<Response> => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const { tokens: tokenRepo, sites: siteRepo } = getAppRepos(c);
-    const [tokens, sites] = await Promise.all([
-      tokenRepo.listByUser(user.id),
-      siteRepo.listByUser(user.id),
-    ]);
+    const tokenRepo = getAppRepos(c).tokens;
+    const { name, scopes, isJsonBody } = input;
 
-    if (prefersJson(c)) {
-      return c.json({ tokens });
-    }
-
-    const csrfToken = await createAdminCsrfToken(user.id, config);
-    const statusFilter = parseTokenStatusFilter(c.req.query("status"));
-    return c.html(
-      renderAdminTokensPage({
-        tokens,
-        sites,
-        csrfToken,
-        statusFilter,
-        notice: resolveNotice(c.req.query("notice")),
-      }),
-    );
-  });
-
-  app.post("/admin/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
-    const config = getAppConfig(c);
-    const user = c.get("sessionUser");
-    const { tokens: tokenRepo, sites: siteRepo } = getAppRepos(c);
-    const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
-    const body = isJsonBody
-      ? ((await c.req.json()) as Record<string, unknown>)
-      : ((await c.req.parseBody({ all: true })) as Record<string, unknown>);
-
-    const firstValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
-    const name = String(firstValue(body.name) ?? "").trim();
-    const rawScopes = Array.isArray(body.scopes)
-      ? body.scopes.map(String)
-      : typeof body.scopes === "string"
-        ? body.scopes
-        : "";
-    const scopes = normalizeScopes(rawScopes);
-    const rawSiteValue = firstValue(body.site_id) ?? firstValue(body.siteId);
-    const rawSiteId = typeof rawSiteValue === "string" ? rawSiteValue.trim() : "";
-    const siteId = rawSiteId || null;
-
-    const renderTokenFormError = async (message: string) => {
+    const renderError = async (message: string) => {
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ error: "invalid_request", error_description: message }, 400);
       }
-      const [tokens, sites, csrfToken] = await Promise.all([
+      const [tokens, csrfToken] = await Promise.all([
         tokenRepo.listByUser(user.id),
-        siteRepo.listByUser(user.id),
         createAdminCsrfToken(user.id, config),
       ]);
       return c.html(
         renderAdminTokensPage({
-          tokens,
-          sites,
+          site,
+          tokens: tokens.filter((t) => t.siteId === site.id),
           csrfToken,
           mintError: message,
-          mintValues: {
-            name,
-            scopes,
-            siteId: rawSiteId,
-          },
+          mintValues: { name, scopes },
         }),
         400,
       );
@@ -663,22 +628,13 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
 
     const unsupportedScopes = scopes.filter((scope) => !SUPPORTED_TOKEN_SCOPES.has(scope));
     if (unsupportedScopes.length > 0) {
-      return renderTokenFormError(`Unsupported scope(s): ${unsupportedScopes.join(", ")}`);
-    }
-
-    let resolvedSiteName = "All sites";
-    if (siteId) {
-      const site = await siteRepo.findByIdForUser(siteId, user.id);
-      if (!site) {
-        return renderTokenFormError("Unknown site_id");
-      }
-      resolvedSiteName = site.name;
+      return renderError(`Unsupported scope(s): ${unsupportedScopes.join(", ")}`);
     }
 
     try {
       const { record, plaintext } = await tokenRepo.mintToken({
         userId: user.id,
-        siteId,
+        siteId: site.id,
         name,
         scopes,
       });
@@ -692,53 +648,156 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         renderMintedTokenPage({
           plaintext,
           record,
-          siteLabel: resolvedSiteName,
+          siteLabel: site.name,
+          backHref: siteTokensPath(site.id),
           csrfToken,
         }),
         201,
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Invalid token request";
-      return renderTokenFormError(message);
+      return renderError(error instanceof Error ? error.message : "Invalid token request");
     }
+  };
+
+  const readMintBody = async (c: Context<AppEnv>) => {
+    const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
+    const body = isJsonBody
+      ? ((await c.req.json()) as Record<string, unknown>)
+      : ((await c.req.parseBody({ all: true })) as Record<string, unknown>);
+    const firstValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
+    const name = String(firstValue(body.name) ?? "").trim();
+    const rawScopes = Array.isArray(body.scopes)
+      ? body.scopes.map(String)
+      : typeof body.scopes === "string"
+        ? body.scopes
+        : "";
+    const rawSiteValue = firstValue(body.site_id) ?? firstValue(body.siteId);
+    return {
+      isJsonBody,
+      name,
+      scopes: normalizeScopes(rawScopes),
+      rawSiteId: typeof rawSiteValue === "string" ? rawSiteValue.trim() : "",
+    };
+  };
+
+  app.get("/admin/sites/:id/tokens", requireAdminSession, async (c) => {
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const { sites: siteRepo, tokens: tokenRepo } = getAppRepos(c);
+    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+
+    const tokens = (await tokenRepo.listByUser(user.id)).filter((t) => t.siteId === site.id);
+    if (prefersJson(c)) {
+      return c.json({ site, tokens });
+    }
+
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    return c.html(
+      renderAdminTokensPage({
+        site,
+        tokens,
+        csrfToken,
+        statusFilter: parseTokenStatusFilter(c.req.query("status")),
+        notice: resolveNotice(c.req.query("notice")),
+      }),
+    );
   });
+
+  app.post("/admin/sites/:id/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
+    const user = c.get("sessionUser");
+    const site = await getAppRepos(c).sites.findByIdForUser(c.req.param("id"), user.id);
+    if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+    // The Site comes from the path; any `site_id` in the body is ignored.
+    const { isJsonBody, name, scopes } = await readMintBody(c);
+    return mintForSite(c, site, { name, scopes, isJsonBody });
+  });
+
+  app.get("/admin/tokens", requireAdminSession, async (c) => {
+    const user = c.get("sessionUser");
+    const { tokens: tokenRepo, sites: siteRepo } = getAppRepos(c);
+
+    if (prefersJson(c)) {
+      return c.json({ tokens: await tokenRepo.listByUser(user.id) });
+    }
+
+    const sites = await siteRepo.listByUser(user.id);
+    const target = sites.find((s) => s.isDefault) ?? sites[0];
+    if (!target) return c.redirect("/admin/sites", 302);
+
+    const query = new URLSearchParams();
+    for (const key of ["status", "notice"]) {
+      const value = c.req.query(key);
+      if (value) query.set(key, value);
+    }
+    const search = query.toString();
+    return c.redirect(`${siteTokensPath(target.id)}${search ? `?${search}` : ""}`, 302);
+  });
+
+  app.post("/admin/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
+    const user = c.get("sessionUser");
+    const { isJsonBody, name, scopes, rawSiteId } = await readMintBody(c);
+    const site = rawSiteId ? await getAppRepos(c).sites.findByIdForUser(rawSiteId, user.id) : null;
+    if (!site) {
+      const unsupportedScopes = scopes.filter((scope) => !SUPPORTED_TOKEN_SCOPES.has(scope));
+      const message =
+        unsupportedScopes.length > 0
+          ? `Unsupported scope(s): ${unsupportedScopes.join(", ")}`
+          : rawSiteId
+            ? "Unknown site_id"
+            : "site_id is required";
+      return adminMutationError(c, {
+        status: 400,
+        isJsonBody,
+        error: "invalid_request",
+        message,
+        heading: "Could not create access token",
+        backHref: "/admin/sites",
+        backLabel: "Back to sites",
+      });
+    }
+    return mintForSite(c, site, { name, scopes, isJsonBody });
+  });
+
+  /** Where to send the browser after revoking or deleting a token. */
+  const tokenReturnPath = (token: AccessTokenRecord | null, notice: string) =>
+    token?.siteId
+      ? `${siteTokensPath(token.siteId)}?notice=${notice}`
+      : `/admin/sites?notice=${notice}`;
+
+  const tokenNotFound = (c: Context<AppEnv>) =>
+    adminMutationError(c, {
+      status: 404,
+      error: "not_found",
+      heading: "Access token not found",
+      backHref: "/admin/sites",
+      backLabel: "Back to sites",
+    });
 
   app.post("/admin/tokens/:id/revoke", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
     const tokenRepo = getAppRepos(c).tokens;
-    const revoked = await tokenRepo.revoke(c.req.param("id"), user.id);
-    if (!revoked) {
-      return adminMutationError(c, {
-        status: 404,
-        error: "not_found",
-        heading: "Access token not found",
-        backHref: "/admin/tokens",
-        backLabel: "Back to access tokens",
-      });
+    const token = await tokenRepo.findByIdForUser(c.req.param("id"), user.id);
+    if (!token || !(await tokenRepo.revoke(token.id, user.id))) {
+      return tokenNotFound(c);
     }
     if (prefersJson(c)) {
       return c.json({ revoked: true }, 200);
     }
-    return c.redirect("/admin/tokens?notice=token_revoked", 303);
+    return c.redirect(tokenReturnPath(token, "token_revoked"), 303);
   });
 
   const handleDeleteToken = async (c: Context<AppEnv>) => {
     const user = c.get("sessionUser");
     const tokenRepo = getAppRepos(c).tokens;
-    const deleted = await tokenRepo.delete(c.req.param("id") ?? "", user.id);
-    if (!deleted) {
-      return adminMutationError(c, {
-        status: 404,
-        error: "not_found",
-        heading: "Access token not found",
-        backHref: "/admin/tokens",
-        backLabel: "Back to access tokens",
-      });
+    const token = await tokenRepo.findByIdForUser(c.req.param("id") ?? "", user.id);
+    if (!token || !(await tokenRepo.delete(token.id, user.id))) {
+      return tokenNotFound(c);
     }
     if (prefersJson(c) || c.req.method === "DELETE") {
       return c.json({ deleted: true }, 200);
     }
-    return c.redirect("/admin/tokens?notice=token_deleted", 303);
+    return c.redirect(tokenReturnPath(token, "token_deleted"), 303);
   };
 
   app.post("/admin/tokens/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteToken);

@@ -99,9 +99,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
 
     if (q === "config") {
       const allSites = await siteRepo.listByUser(authToken.userId);
-      const visibleSites = authToken.siteId
-        ? allSites.filter((s) => s.id === authToken.siteId)
-        : allSites;
+      const visibleSites = allSites.filter((s) => s.id === authToken.siteId);
 
       return c.json({
         "media-endpoint": `${config.serverBaseUrl}/media`,

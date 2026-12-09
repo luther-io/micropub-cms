@@ -1,7 +1,11 @@
 import type { Context } from "hono";
 import { D1AuthCodeRepository, type AuthCodeRepository } from "./auth/auth-code-repo";
 import { D1SessionRepository, type SessionRepository } from "./auth/session-repo";
-import { D1TokenRepository, type AccessTokenRecord, type TokenRepository } from "./auth/token-repo";
+import {
+  D1TokenRepository,
+  type PinnedAccessTokenRecord,
+  type TokenRepository,
+} from "./auth/token-repo";
 import { D1UserRepository, type UserRecord, type UserRepository } from "./auth/user-repo";
 import { parseConfig, type AppConfig, type Bindings } from "./env";
 import { HttpDeployHookNotifier, type DeployHookNotifier } from "./deploy/deploy-hook";
@@ -15,7 +19,7 @@ export interface SessionVariables {
 }
 
 export interface AuthTokenVariables {
-  authToken: AccessTokenRecord;
+  authToken: PinnedAccessTokenRecord;
 }
 
 export interface AppRepositories {
