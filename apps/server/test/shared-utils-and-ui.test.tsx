@@ -11,7 +11,7 @@ import {
   parseHttpUrl,
 } from "../src/http-url";
 import { nextMonotonicTimestamp } from "../src/posts/types";
-import { deriveSiteSlug } from "../src/sites/site-repo";
+import { deriveHandle } from "../src/sites/handle";
 import {
   ConfirmDialog,
   ConfirmTriggerButton,
@@ -30,9 +30,9 @@ describe("Issue #15: shared URL/slug/post helpers and request-scoped repositorie
     await resetDb(testEnv.DB);
   });
 
-  it("strips diacritics in deriveSiteSlug and normalizes HTTP URLs consistently", () => {
-    expect(deriveSiteSlug("Café Journal", "https://cafe.example.com")).toBe("cafe-journal");
-    expect(deriveSiteSlug("   ", "https://notes.example.com")).toBe("notes-example-com");
+  it("strips diacritics in deriveHandle and normalizes HTTP URLs consistently", () => {
+    expect(deriveHandle("Café Journal")).toBe("cafe-journal");
+    expect(deriveHandle("My Lovely Garden!")).toBe("my-lovely-garden");
 
     expect(parseHttpUrl("https://example.com/path")?.hostname).toBe("example.com");
     expect(parseHttpUrl("javascript:alert(1)")).toBeNull();

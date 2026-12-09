@@ -311,6 +311,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       : ((await c.req.parseBody()) as Record<string, unknown>);
 
     const nameInput = String(body.name ?? "");
+    const handleInput =
+      typeof body.handle === "string"
+        ? body.handle
+        : typeof body.slug === "string"
+          ? body.slug
+          : undefined;
     const siteUrlInput = String(body.site_url ?? body.siteUrl ?? "");
     const rawMediaBase =
       typeof body.media_base_url === "string"
@@ -332,7 +338,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       const site = await siteRepo.create(user.id, {
         name: nameInput,
         siteUrl: siteUrlInput,
-        slug: typeof body.slug === "string" ? body.slug : undefined,
+        slug: handleInput,
         mediaBaseUrl: rawMediaBase,
         deployWebhookUrl: rawDeployHook,
         isDefault,
@@ -359,6 +365,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           createError: message,
           createValues: {
             name: nameInput,
+            handle: handleInput ?? "",
             siteUrl: siteUrlInput,
             mediaBaseUrl: rawMediaBase ?? "",
             deployWebhookUrl: rawDeployHook ?? "",
