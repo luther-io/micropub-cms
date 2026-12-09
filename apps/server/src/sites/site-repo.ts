@@ -26,6 +26,7 @@ export interface CreateSiteInput {
 
 export interface UpdateSiteInput {
   name?: string;
+  slug?: string;
   siteUrl?: string;
   mediaBaseUrl?: string | null;
   deployWebhookUrl?: string | null;
@@ -250,6 +251,22 @@ export class D1SiteRepository implements SiteRepository {
         ? existing.deployWebhookUrl
         : normalizeDeployWebhookUrl(patch.deployWebhookUrl);
 
+    const requestedHandle = patch.slug !== undefined ? patch.slug.trim() : existing.slug;
+    const renaming = requestedHandle !== existing.slug;
+    if (renaming) {
+      const ruleError = handleRuleError(requestedHandle);
+      if (ruleError) {
+        throw new Error(ruleError);
+      }
+      const taken = await this.db
+        .prepare("SELECT id FROM sites WHERE slug = ? AND id != ?")
+        .bind(requestedHandle, id)
+        .first();
+      if (taken) {
+        throw new Error(handleTakenError(requestedHandle));
+      }
+    }
+
     const now = new Date().toISOString();
     const statements: D1PreparedStatement[] = [];
 
@@ -263,10 +280,10 @@ export class D1SiteRepository implements SiteRepository {
         this.db
           .prepare(
             `UPDATE sites
-             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, is_default = 1, updated_at = ?
+             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, slug = ?, is_default = 1, updated_at = ?
              WHERE id = ? AND user_id = ?`,
           )
-          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, now, id, userId),
+          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, requestedHandle, now, id, userId),
       );
     } else {
       // Leave is_default untouched when patch.isDefault was not requested so an ordinary edit
@@ -275,14 +292,39 @@ export class D1SiteRepository implements SiteRepository {
         this.db
           .prepare(
             `UPDATE sites
-             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, updated_at = ?
+             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, slug = ?, updated_at = ?
              WHERE id = ? AND user_id = ?`,
           )
-          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, now, id, userId),
+          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, requestedHandle, now, id, userId),
       );
     }
 
-    await this.db.batch(statements);
+    if (renaming) {
+      // A released handle can be claimed by another Site, so credentials granted under the
+      // old sign-in address must not survive the rename (see ADR 0003). Revoke every active
+      // token and burn every unused authorization code in the same atomic batch.
+      statements.push(
+        this.db
+          .prepare(
+            "UPDATE access_tokens SET revoked_at = ? WHERE site_id = ? AND revoked_at IS NULL",
+          )
+          .bind(now, id),
+      );
+      statements.push(
+        this.db
+          .prepare("UPDATE auth_codes SET used_at = ? WHERE site_id = ? AND used_at IS NULL")
+          .bind(now, id),
+      );
+    }
+
+    try {
+      await this.db.batch(statements);
+    } catch (error) {
+      if (error instanceof Error && /sites\.slug/.test(error.message)) {
+        throw new Error(handleTakenError(requestedHandle), { cause: error });
+      }
+      throw error;
+    }
     return this.findByIdForUser(id, userId);
   }
 

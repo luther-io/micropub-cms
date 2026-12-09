@@ -401,6 +401,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
       const updated = await siteRepo.update(siteId, user.id, {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
+        ...(body.handle !== undefined || body.slug !== undefined
+          ? { slug: String(body.handle ?? body.slug) }
+          : {}),
         ...(body.site_url !== undefined || body.siteUrl !== undefined
           ? { siteUrl: String(body.site_url ?? body.siteUrl) }
           : {}),
@@ -454,6 +457,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           editError: message,
           editValues: {
             name: String(body.name ?? ""),
+            handle: String(
+              body.handle ?? body.slug ?? sites.find((s) => s.id === siteId)?.slug ?? "",
+            ),
             siteUrl: String(body.site_url ?? body.siteUrl ?? ""),
             mediaBaseUrl:
               hasMediaBaseUrl && rawMediaBaseUrl !== null ? String(rawMediaBaseUrl) : "",

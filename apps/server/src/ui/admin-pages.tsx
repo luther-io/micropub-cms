@@ -227,11 +227,13 @@ function SiteFormFields({
   values,
   serverHost,
   includeHandle = false,
+  warnHandleChange = false,
 }: {
   idPrefix: string;
   values: SiteFormValues;
   serverHost?: string;
   includeHandle?: boolean;
+  warnHandleChange?: boolean;
 }) {
   const urlInputProps = {
     type: "url",
@@ -269,6 +271,8 @@ function SiteFormFields({
           <p id={`${idPrefix}-handle-hint`} class="field-hint">
             Short name for this site, used in its sign-in address. Lowercase letters, digits, and
             hyphens; 2–40 characters.
+            {warnHandleChange &&
+              " Changing it changes the sign-in address: apps must sign in again and scripts need new tokens."}
           </p>
         </div>
       )}
@@ -371,6 +375,7 @@ export function AdminSitesPage({
                   ? editValues
                   : {
                       name: site.name,
+                      handle: site.slug,
                       siteUrl: site.siteUrl,
                       mediaBaseUrl: site.mediaBaseUrl ?? "",
                       deployWebhookUrl: site.deployWebhookUrl ?? "",
@@ -440,6 +445,8 @@ export function AdminSitesPage({
                           idPrefix={`site-${site.id}`}
                           values={formVals}
                           serverHost={serverHost}
+                          includeHandle
+                          warnHandleChange
                         />
                         <div class="actions">
                           <button type="submit" class="btn btn-primary">
