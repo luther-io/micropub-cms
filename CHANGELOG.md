@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.0.3](https://github.com/luther-io/micropub-cms/compare/v0.0.2...v0.0.3) (2026-12-09)
+
+
+### Features
+
+* **admin:** add favicon and unique page titles ([7af19de](https://github.com/luther-io/micropub-cms/commit/7af19de05369c26de0ba7c4b1980ea23db3e794e))
+* **admin:** add favicon and unique page titles ([da2a38b](https://github.com/luther-io/micropub-cms/commit/da2a38baa0863921ad690ba3a4b1cb3873749295))
+* **admin:** manage access tokens per site ([123dc2e](https://github.com/luther-io/micropub-cms/commit/123dc2e556570b6a14b480901f31c8601b147369))
+* **admin:** read-only / read-write access picker ([2b70617](https://github.com/luther-io/micropub-cms/commit/2b70617a16a7aa4042f759a4720d88e4e2077dd6))
+* **indieauth:** require a site on consent ([f133558](https://github.com/luther-io/micropub-cms/commit/f13355897d62a2a582bb9d4110b748f8e9e7ad2c))
+* **tokens:** manage access tokens per site ([3751f10](https://github.com/luther-io/micropub-cms/commit/3751f10cd26fe635f0a1275a23c7144bb9c882dd))
+* **tokens:** reject and delete access tokens without a site ([33cd25b](https://github.com/luther-io/micropub-cms/commit/33cd25bd649164d0b7c397cbbd157d25417115cf))
+* **tokens:** require a site when minting access tokens ([db4c32b](https://github.com/luther-io/micropub-cms/commit/db4c32b72cf4aeed6fabb2fd86bdfc8495e9084e))
+
+
+### Bug Fixes
+
+* **admin:** access picker no-JS fallback and touch target ([1572ba8](https://github.com/luther-io/micropub-cms/commit/1572ba85ae5c0f55859f0c075865b3692160b91e))
+* **admin:** replace overview mint button with manage sites and simplify token copy ([aef2c44](https://github.com/luther-io/micropub-cms/commit/aef2c44911f643a5becd7be85d219122653e8e63))
+* **admin:** show scopes disclosure marker and cover token page edges ([4f75b76](https://github.com/luther-io/micropub-cms/commit/4f75b76672a71082e72e97031fe8285f2b323e5d))
+* **admin:** tidy per-site token leftovers ([b587301](https://github.com/luther-io/micropub-cms/commit/b587301ae6c9715568bd4a67af8fb897dcbc2986))
+
 ## [0.0.2](https://github.com/luther-io/micropub-cms/compare/v0.0.1...v0.0.2) (2026-12-08)
 
 
