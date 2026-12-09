@@ -324,7 +324,7 @@ function SiteFormFields({
           value={values.siteUrl}
         />
         <p id={`${idPrefix}-url-hint`} class="field-hint">
-          Your public website, where posts appear. Leave blank to use this site's sign-in address on
+          The base URL for new posts. Leave blank to use this site's sign-in address on
           {serverHost ? <span translate="no"> {serverHost}</span> : " this CMS"}.
         </p>
       </div>

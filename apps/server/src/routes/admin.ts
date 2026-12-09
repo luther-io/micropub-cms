@@ -29,7 +29,7 @@ import { randomHex, timingSafeEqual } from "../crypto";
 import { buildMediaUrl } from "../media/media-service";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
-import { handleRuleError } from "../sites/handle";
+import { handleRuleError, siteIssuer } from "../sites/handle";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
@@ -536,16 +536,22 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.deploy_webhook_url !== undefined || body.deployWebhookUrl !== undefined;
     const rawDeployWebhookUrl =
       body.deploy_webhook_url !== undefined ? body.deploy_webhook_url : body.deployWebhookUrl;
+    const handleInput = body.handle ?? body.slug;
+    const rawSiteUrl = body.site_url ?? body.siteUrl;
+    const siteUrlInput = rawSiteUrl === undefined ? undefined : String(rawSiteUrl).trim();
+    const nextHandle = handleInput === undefined ? target.slug : String(handleInput).trim();
+    const previousDefault = siteIssuer(config.serverBaseUrl, target.slug);
+    const usesDefault =
+      siteUrlInput === "" ||
+      (target.siteUrl === previousDefault &&
+        (siteUrlInput === undefined || siteUrlInput === previousDefault));
+    const siteUrl = usesDefault ? siteIssuer(config.serverBaseUrl, nextHandle) : siteUrlInput;
 
     try {
       const updated = await siteRepo.update(siteId, user.id, {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
-        ...(body.handle !== undefined || body.slug !== undefined
-          ? { slug: String(body.handle ?? body.slug) }
-          : {}),
-        ...(body.site_url !== undefined || body.siteUrl !== undefined
-          ? { siteUrl: String(body.site_url ?? body.siteUrl) }
-          : {}),
+        slug: handleInput === undefined ? undefined : nextHandle,
+        siteUrl,
         ...(hasMediaBaseUrl
           ? {
               mediaBaseUrl: rawMediaBaseUrl === null ? null : String(rawMediaBaseUrl),

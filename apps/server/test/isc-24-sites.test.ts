@@ -635,6 +635,28 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       "http://localhost:8787/sites/no-url",
     );
 
+    const renamed = await app.fetch(
+      new Request("http://localhost:8787/admin/sites/no-url/", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ handle: "new-handle" }),
+      }),
+      testEnv,
+    );
+    expect(renamed.status).toBe(200);
+    expect(((await renamed.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
+      "http://localhost:8787/sites/new-handle",
+    );
+    const reused = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: "Reused", handle: "no-url", site_url: "" }),
+      }),
+      testEnv,
+    );
+    expect(reused.status).toBe(201);
+
     // An explicit CMS URL is accepted now.
     const cmsUrl = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
