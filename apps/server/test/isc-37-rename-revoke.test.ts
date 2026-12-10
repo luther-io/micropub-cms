@@ -284,12 +284,55 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
         garden.id,
         snapshot.userId,
         { slug: "grove", isDefault: true },
-        { serverBaseUrl: BASE, expectedAuthRevision: snapshot.authRevision },
+        {
+          serverBaseUrl: BASE,
+          expectedAuthRevision: snapshot.authRevision,
+          expectedSiteUrl: snapshot.siteUrl,
+        },
       ),
     ).rejects.toThrow("This Site has changed");
     expect(await sites.findById(garden.id)).toMatchObject({ slug: "orchard", isDefault: false });
     expect((await sites.findById(pond.id))?.isDefault).toBe(true);
     expect(await tokenWorks(app, currentToken)).toBe(200);
+  });
+
+  it("server/ISC-37: a rename cannot overwrite a newer Published Site URL", async () => {
+    const { app, owner } = await setup();
+    const originalUrl = `${BASE}/sites/garden`;
+    const customUrl = "https://publishing.example.com";
+    const garden = await createSite(app, owner, "garden", originalUrl);
+    const token = await mintToken(app, owner, garden.id, "Current token");
+    const sites = new D1SiteRepository(testEnv.DB);
+    const update = sites.update.bind(sites);
+    sites.update = async (id, userId, patch, options) => {
+      await update(id, userId, { siteUrl: customUrl });
+      return update(id, userId, patch, options);
+    };
+    const renameApp = createApp({ createRepos: () => ({ sites }) });
+    const submit = (target: App, siteUrl: string) =>
+      target.fetch(
+        new Request(`${BASE}/admin/sites/garden/`, {
+          method: "POST",
+          headers: jsonHeaders(owner),
+          body: JSON.stringify({ handle: "orchard", site_url: siteUrl }),
+        }),
+        testEnv,
+      );
+
+    const stale = await submit(renameApp, `${originalUrl}/`);
+    expect(stale.status).toBe(400);
+    expect(await stale.json()).toMatchObject({
+      error_description: "The Published Site URL has changed. Reload the page and try again.",
+    });
+    expect(await sites.findById(garden.id)).toMatchObject({ slug: "garden", siteUrl: customUrl });
+    expect(await tokenWorks(app, token)).toBe(200);
+
+    const replacementUrl = "https://orchard.example.com";
+    expect((await submit(app, replacementUrl)).status).toBe(200);
+    expect(await sites.findById(garden.id)).toMatchObject({
+      slug: "orchard",
+      siteUrl: replacementUrl,
+    });
   });
 
   it("server/ISC-37: an invalid, reserved, or taken rename keeps the handle and credentials", async () => {

@@ -561,7 +561,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           isDefault:
             body.is_default === true || body.is_default === "true" || body.isDefault === true,
         },
-        { serverBaseUrl: config.serverBaseUrl, expectedAuthRevision: target.authRevision },
+        {
+          serverBaseUrl: config.serverBaseUrl,
+          expectedAuthRevision: target.authRevision,
+          expectedSiteUrl: target.siteUrl,
+        },
       );
 
       if (!updated) {

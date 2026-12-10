@@ -44,6 +44,7 @@ export interface UpdateSiteInput {
 interface SiteUpdateOptions {
   serverBaseUrl: string;
   expectedAuthRevision: number;
+  expectedSiteUrl: string;
 }
 
 export interface SiteRepository {
@@ -253,6 +254,9 @@ export class D1SiteRepository implements SiteRepository {
     const requestedHandle = patch.slug?.trim() ?? existing.slug;
     const renaming = requestedHandle !== existing.slug;
     if (renaming) {
+      if (options && existing.siteUrl !== options.expectedSiteUrl) {
+        throw new Error("The Published Site URL has changed. Reload the page and try again.");
+      }
       const ruleError = handleRuleError(requestedHandle);
       if (ruleError) throw new Error(ruleError);
     }
