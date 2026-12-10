@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.6](https://github.com/luther-io/micropub-cms/compare/v0.0.5...v0.0.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **smoke:** match updated root sign-in guidance copy from [#108](https://github.com/luther-io/micropub-cms/issues/108) ([10570df](https://github.com/luther-io/micropub-cms/commit/10570df5393dff3cb1f8abae4ba1da45fffd8a52))
+* **smoke:** match updated root sign-in guidance copy from [#108](https://github.com/luther-io/micropub-cms/issues/108) ([48595fd](https://github.com/luther-io/micropub-cms/commit/48595fd91ea355b962478d29088826d9b3abfd27))
+
 ## [0.0.5](https://github.com/luther-io/micropub-cms/compare/v0.0.4...v0.0.5) (2026-12-10)
 
 
