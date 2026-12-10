@@ -339,7 +339,8 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     return c.html(
       renderSiteProfilePage({
         siteName: site.name,
-        publishedSiteUrl: site.siteUrl,
+        publishedSiteUrl:
+          site.siteUrl === siteIssuer(config.serverBaseUrl, site.slug) ? null : site.siteUrl,
         headLinks,
       }),
     );

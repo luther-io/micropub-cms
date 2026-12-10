@@ -90,7 +90,7 @@ export function renderErrorPage(props: ErrorPageProps): string {
 /** Props for a Site's public sign-in address page (`/sites/{handle}/`). */
 export interface SiteProfilePageProps {
   siteName: string;
-  publishedSiteUrl: string;
+  publishedSiteUrl: string | null;
   headLinks: readonly HeadLink[];
 }
 
@@ -100,13 +100,19 @@ export function SiteProfilePage({ siteName, publishedSiteUrl, headLinks }: SiteP
     <PageShell title={`${siteName} — Micropub CMS`} headLinks={headLinks} noindex layout="centered">
       <div class="page-header">
         <h1>{siteName}</h1>
-        <p class="subtitle">
-          Posts from this site publish at{" "}
-          <a href={publishedSiteUrl} translate="no">
-            {publishedSiteUrl}
-          </a>
-          .
-        </p>
+        {publishedSiteUrl === null ? (
+          <p class="subtitle">
+            This address is the base for Post URLs. Micropub CMS does not display Posts here.
+          </p>
+        ) : (
+          <p class="subtitle">
+            Posts from this site publish at{" "}
+            <a href={publishedSiteUrl} translate="no">
+              {publishedSiteUrl}
+            </a>
+            .
+          </p>
+        )}
       </div>
       <section class="panel" aria-labelledby="site-signin-heading">
         <div class="panel-header">

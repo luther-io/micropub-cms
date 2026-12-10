@@ -634,6 +634,11 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(((await noUrl.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
       "http://localhost:8787/sites/no-url",
     );
+    const signIn = await app.fetch(new Request("http://localhost:8787/sites/no-url/"), testEnv);
+    expect(signIn.status).toBe(200);
+    const signInHtml = await signIn.text();
+    expect(signInHtml).toContain("Micropub CMS does not display Posts here.");
+    expect(signInHtml).not.toContain('href="http://localhost:8787/sites/no-url"');
 
     const renamed = await app.fetch(
       new Request("http://localhost:8787/admin/sites/no-url/", {

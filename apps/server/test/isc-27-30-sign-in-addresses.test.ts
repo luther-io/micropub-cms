@@ -92,7 +92,7 @@ describe("per-Site sign-in addresses", () => {
     const html = await res.text();
     expect(html).toContain('name="robots" content="noindex"');
     expect(html).toContain("Garden");
-    expect(html).toContain("https://garden.example.com");
+    expect(html).toContain('href="https://garden.example.com"');
     expect(html).toContain('rel="indieauth-metadata"');
     expect(html).toContain('rel="micropub"');
 
