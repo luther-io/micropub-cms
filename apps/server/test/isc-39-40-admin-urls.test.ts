@@ -59,6 +59,48 @@ describe("server/ISC-39 & server/ISC-40: handle-based admin URLs", () => {
   const get = (app: App, owner: Auth, path: string) =>
     app.fetch(new Request(`${BASE}${path}`, { headers: { Cookie: owner.cookieHeader } }), testEnv);
 
+  it("admin-ui/ISC-1 and admin-ui/ISC-4: edits a Site through its own page and preserves the login return path", async () => {
+    const { app, owner, garden } = await setup();
+    const path = "/admin/sites/garden/edit/";
+    const signedIn = await loginViaMockGitHub(app, testEnv, "owner-code", path);
+    expect(signedIn.location).toBe(path);
+    const editor = await get(app, owner, path);
+    expect(editor.status).toBe(200);
+    const editorHtml = await editor.text();
+    expect(editorHtml).toContain("<h1>Edit site details</h1>");
+    expect(editorHtml).toContain('href="/admin/sites" class="btn btn-secondary">Cancel</a>');
+    const revision = editorHtml.match(/name="site_edit_revision" value="(\d+)"/)?.[1];
+    expect(revision).toBeDefined();
+
+    const submit = (siteUrl: string) =>
+      app.fetch(
+        new Request(`${BASE}/admin/sites/garden/`, {
+          method: "POST",
+          headers: { Cookie: owner.cookieHeader },
+          body: new URLSearchParams({
+            csrf_token: owner.csrfToken,
+            site_id: garden.id,
+            site_edit_revision: revision!,
+            name: "Garden revised",
+            handle: "garden",
+            site_url: siteUrl,
+          }),
+        }),
+        testEnv,
+      );
+    const invalid = await submit("ftp://invalid.example.com");
+    expect(invalid.status).toBe(400);
+    const invalidHtml = await invalid.text();
+    expect(invalidHtml).toContain("<h1>Edit site details</h1>");
+    expect(invalidHtml).toContain('value="Garden revised"');
+    expect(invalidHtml).toContain('value="ftp://invalid.example.com"');
+
+    const saved = await submit("https://garden.example.com");
+    expect(saved.status).toBe(303);
+    expect(saved.headers.get("location")).toBe("/admin/sites?notice=site_updated");
+    expect(await (await get(app, owner, "/admin/sites")).text()).toContain("Garden revised");
+  });
+
   it("server/ISC-39: a Site's admin pages resolve by handle with trailing slashes", async () => {
     const { app, owner, garden, token } = await setup();
     const create = await app.fetch(
@@ -82,6 +124,7 @@ describe("server/ISC-39 & server/ISC-40: handle-based admin URLs", () => {
     expect(homeHtml).toContain('href="/admin/sites/garden/tokens/"');
 
     for (const path of [
+      "/admin/sites/garden/edit/",
       "/admin/sites/garden/posts/",
       "/admin/sites/garden/media/",
       "/admin/sites/garden/tokens/",

@@ -47,7 +47,7 @@ describe("per-Site sign-in addresses", () => {
       expect(res.status).toBe(status);
       const html = await res.text();
       expect(html).toContain("Sign in to the CMS.");
-      expect(html).toContain("Open Sites and copy");
+      expect(html).toContain("Open Edit site details");
       expect(html).toContain("Enter that address in your app");
       expect(html).toMatch(/href="\/admin"[^>]*>Sign in to the CMS/);
     }

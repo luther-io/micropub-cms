@@ -9,7 +9,8 @@ import {
   PageShell,
   AccessPicker,
   READ_ONLY_SCOPES,
-  READ_WRITE_SCOPES,
+  AdminDialog,
+  DialogClose,
   StatusBanner,
   renderDocument,
 } from "./components";
@@ -35,169 +36,6 @@ export interface MintTokenFormValues {
   scopes: string[];
 }
 
-/** Props for `/admin` overview page. */
-export interface AdminOverviewPageProps {
-  username: string;
-  serverBaseUrl: string;
-  sites: readonly SiteRecord[];
-  tokens: readonly AccessTokenRecord[];
-  csrfToken: string;
-  notice?: NoticeBanner | null;
-  showSettings?: boolean;
-}
-
-/** `/admin` overview dashboard showing summary counts, copyable endpoints, and discovery HTML tags. */
-export function AdminOverviewPage({
-  username,
-  serverBaseUrl,
-  sites,
-  tokens,
-  csrfToken,
-  notice,
-  showSettings = false,
-}: AdminOverviewPageProps) {
-  const defaultSite = sites.find((s) => s.isDefault) ?? null;
-  const activeTokens = tokens.filter((t) => !t.revokedAt);
-  const activeCountBySite = new Map<string, number>();
-  for (const t of activeTokens) {
-    if (t.siteId) activeCountBySite.set(t.siteId, (activeCountBySite.get(t.siteId) ?? 0) + 1);
-  }
-  const micropubUrl = `${serverBaseUrl}/micropub`;
-
-  return (
-    <PageShell
-      title="Overview — Micropub CMS"
-      showNav
-      activeNav="overview"
-      showSettings={showSettings}
-      csrfToken={csrfToken}
-      notice={notice}
-    >
-      <div class="page-header">
-        <div class="page-header-row">
-          <div>
-            <h1>Signed in as {username}</h1>
-            <p class="subtitle">
-              Manage your publishing sites, scoped Micropub access tokens, and IndieWeb discovery
-              endpoints.
-            </p>
-          </div>
-          <div class="actions">
-            <a href="/admin/sites#add-site" class="btn btn-secondary">
-              Add site
-            </a>
-            <a href="/admin/sites" class="btn btn-primary">
-              Manage sites
-            </a>
-          </div>
-        </div>
-      </div>
-
-      <section class="stats-grid" aria-label="Instance summary">
-        <div class="stat-card">
-          <span class="stat-label">Configured sites</span>
-          <span class="stat-value">{sites.length}</span>
-          <div class="stat-meta">
-            {defaultSite ? (
-              <span>
-                Default: <strong>{defaultSite.name}</strong> (
-                <code translate="no">{defaultSite.siteUrl}</code>)
-              </span>
-            ) : (
-              <span>
-                No sites yet. <a href="/admin/sites#add-site">Add your first site</a>.
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <span class="stat-label">Active access tokens</span>
-          <span class="stat-value">{activeTokens.length}</span>
-          <div class="stat-meta">
-            {sites.length === 0 ? (
-              <span>Add a site to issue access tokens for it.</span>
-            ) : (
-              <ul class="stat-list">
-                {sites.map((site) => (
-                  <li key={site.id}>
-                    <span>
-                      <a href={siteViewerPath(site.slug, "tokens")}>{site.name}</a>:{" "}
-                      {activeCountBySite.get(site.id) ?? 0} active
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="connection-details-heading">
-        <div class="panel-header">
-          <h2 id="connection-details-heading">IndieWeb connection details</h2>
-          <span class="muted">For Micropub clients &amp; site consumers</span>
-        </div>
-
-        <div class="kv-list">
-          <div class="kv-row">
-            <div class="kv-label">
-              <span class="method-badge method-badge-post">POST</span>
-              <span>Micropub</span>
-            </div>
-            <div class="kv-value">
-              <code id="overview-micropub-url" class="code-uri" translate="no">
-                {micropubUrl}
-              </code>
-              <CopyButton targetId="overview-micropub-url" label="Copy" />
-            </div>
-          </div>
-        </div>
-
-        {sites.length > 0 && (
-          <div class="kv-list kv-list-bordered">
-            {sites.map((site) => (
-              <div class="kv-row" key={site.id}>
-                <div class="kv-label">{site.name} sign-in</div>
-                <div class="kv-value">
-                  <code id={`overview-signin-${site.id}`} class="code-uri" translate="no">
-                    {`${serverBaseUrl}/sites/${site.slug}/`}
-                  </code>
-                  <CopyButton targetId={`overview-signin-${site.id}`} label="Copy" />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section class="panel" aria-labelledby="session-security-heading">
-        <div class="panel-header">
-          <h2 id="session-security-heading">Session security</h2>
-        </div>
-        <div class="panel-body">
-          <div class="page-header-row">
-            <p class="subtitle">
-              Sign out of the admin on every device. Access tokens keep working.
-            </p>
-            <form method="post" action="/admin/logout-all">
-              <input type="hidden" name="csrf_token" value={csrfToken} />
-              <button type="submit" class="btn btn-secondary">
-                Sign out everywhere
-              </button>
-            </form>
-          </div>
-        </div>
-      </section>
-    </PageShell>
-  );
-}
-
-/** Renders the `/admin` overview HTML document. */
-export function renderAdminOverviewPage(props: AdminOverviewPageProps): string {
-  return renderDocument(<AdminOverviewPage {...props} />);
-}
-
 /** Props for `/admin/sites` page. */
 export interface AdminSitesPageProps {
   sites: readonly SiteRecord[];
@@ -205,9 +43,6 @@ export interface AdminSitesPageProps {
   notice?: NoticeBanner | null;
   createError?: string;
   createValues?: SiteFormValues;
-  editingSiteId?: string;
-  editError?: string;
-  editValues?: SiteFormValues;
   /** CMS host shown in the Site URL hint so it isn't mistaken for the public site. */
   serverHost?: string;
   serverBaseUrl?: string;
@@ -329,16 +164,12 @@ function SiteFormFields({
   );
 }
 
-/** `/admin/sites` management page with scannable Site rows and `<details>` edit drawers. */
 export function AdminSitesPage({
   sites,
   csrfToken,
   notice,
   createError,
   createValues,
-  editingSiteId,
-  editError,
-  editValues,
   serverHost,
   serverBaseUrl = "",
   showSettings = false,
@@ -352,208 +183,248 @@ export function AdminSitesPage({
       csrfToken={csrfToken}
       notice={notice}
     >
-      <div class="page-header">
+      <div class="page-header-row">
         <h1>Sites</h1>
-        <p class="subtitle">
-          The websites your posts publish to, with optional media domains and deploy hooks.
-        </p>
+        <a class="btn btn-primary" href="#add-site">
+          Add site
+        </a>
       </div>
-
-      <section class="panel" aria-labelledby="configured-sites-heading">
-        <div class="panel-header">
-          <h2 id="configured-sites-heading">Configured sites ({sites.length})</h2>
-        </div>
-
+      <section class="panel" aria-label="Publishing sites">
         {sites.length === 0 ? (
-          <div class="panel-body">
-            <p class="muted">No sites yet. Add your first site below.</p>
-          </div>
+          <p class="empty-state">No sites yet.</p>
         ) : (
-          <div class="site-list">
-            {sites.map((site) => {
-              const isEditingThis = editingSiteId === site.id;
-              const formVals: SiteFormValues =
-                isEditingThis && editValues
-                  ? editValues
-                  : {
-                      name: site.name,
-                      handle: site.slug,
-                      siteUrl: site.siteUrl,
-                      mediaBaseUrl: site.mediaBaseUrl ?? "",
-                      deployWebhookUrl: site.deployWebhookUrl ?? "",
-                    };
-
-              return (
-                <article key={site.id} class="site-item">
-                  <div class="site-item-header">
-                    <div class="site-item-main">
-                      <div class="site-title-row">
-                        <h3>
-                          <a href={siteViewerPath(site.slug)}>{site.name}</a>
-                        </h3>
-                        {site.isDefault && <span class="tag tag-accent">Default</span>}
-                      </div>
-                      <div class="site-meta-row">
-                        <a href={site.siteUrl} translate="no">
-                          {site.siteUrl}
-                        </a>
-                        {site.mediaBaseUrl && (
-                          <span class="tag" translate="no">
-                            Media: {site.mediaBaseUrl}
-                          </span>
-                        )}
-                        {site.deployWebhookUrl && <span class="tag">Deploy hook on</span>}
-                      </div>
-                      {serverBaseUrl && (
-                        <div class="site-meta-row">
-                          <span class="muted">Sign-in address</span>
-                          <code id={`site-signin-${site.id}`} class="code-uri" translate="no">
-                            {`${serverBaseUrl}/sites/${site.slug}/`}
-                          </code>
-                          <CopyButton targetId={`site-signin-${site.id}`} label="Copy" />
-                        </div>
-                      )}
+          <ul class="site-list">
+            {sites.map((site) => (
+              <li key={site.id} class="site-item">
+                <div class="site-item-header">
+                  <div class="site-item-main">
+                    <div class="site-title-row">
+                      <h2>
+                        <a href={siteViewerPath(site.slug)}>{site.name}</a>
+                      </h2>
+                      {site.isDefault && <span class="tag tag-accent">Default</span>}
                     </div>
-
-                    <div class="actions">
-                      <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
-                        Posts
+                    <div class="site-meta-row">
+                      <a href={site.siteUrl} translate="no">
+                        {site.siteUrl}
                       </a>
-                      <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "media")}>
-                        Media
-                      </a>
-                      <a
-                        class="btn btn-sm btn-secondary"
-                        href={siteViewerPath(site.slug, "tokens")}
-                      >
-                        Tokens
-                      </a>
-                      {!site.isDefault && (
-                        <form method="post" action={`/admin/sites/${site.slug}/default/`}>
-                          <input type="hidden" name="csrf_token" value={csrfToken} />
-                          <input type="hidden" name="site_id" value={site.id} />
-                          <button type="submit" class="btn btn-sm btn-secondary">
-                            Set as default
-                          </button>
-                        </form>
-                      )}
-                      <ConfirmTriggerButton
-                        dialogId={`delete-site-${site.id}`}
-                        label="Delete site"
-                        className="danger"
-                      />
                     </div>
                   </div>
-
-                  <details class="edit-drawer" open={isEditingThis}>
-                    <summary>Edit site</summary>
-                    <div class="stack-sm">
-                      {isEditingThis && editError && (
-                        <StatusBanner notice={{ tone: "error", text: editError }} />
-                      )}
-                      <form
-                        method="post"
-                        action={`/admin/sites/${site.slug}/`}
-                        data-warn-unsaved="true"
-                        class="stack-sm"
-                        data-handle-form=""
-                        data-server-base={serverBaseUrl}
-                        data-exclude={site.id}
-                      >
-                        <input type="hidden" name="csrf_token" value={csrfToken} />
-                        <input type="hidden" name="site_id" value={site.id} />
-                        <input type="hidden" name="site_edit_revision" value={site.editRevision} />
-                        <SiteFormFields
-                          idPrefix={`site-${site.id}`}
-                          values={formVals}
-                          serverHost={serverHost}
-                          serverBaseUrl={serverBaseUrl}
-                          includeHandle
-                          warnHandleChange
-                        />
-                        <div class="actions">
-                          <button type="submit" class="btn btn-primary">
-                            Save changes
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  </details>
-
-                  <ConfirmDialog
-                    id={`delete-site-${site.id}`}
-                    titleId={`delete-site-title-${site.id}`}
-                    title={`Delete ${site.name}?`}
-                    description={`This permanently deletes ${site.name} (${site.siteUrl}) and all posts belonging to it, and deletes its access tokens.`}
-                    action={`/admin/sites/${site.slug}/delete/`}
-                    csrfToken={csrfToken}
-                    hiddenFields={{ site_id: site.id }}
-                    confirmLabel="Delete site"
-                  />
-                </article>
-              );
-            })}
-          </div>
+                  <nav class="actions" aria-label={`Actions for ${site.name}`}>
+                    <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
+                      Posts
+                    </a>
+                    <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "media")}>
+                      Media
+                    </a>
+                    <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "tokens")}>
+                      Tokens
+                    </a>
+                    <a class="btn btn-sm btn-secondary" href={siteEditPath(site.slug)}>
+                      Edit site details
+                    </a>
+                  </nav>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
-
-      <section id="add-site" class="panel" aria-labelledby="add-site-heading">
-        <div class="panel-header">
-          <h2 id="add-site-heading">Add a site</h2>
-        </div>
-        <div class="panel-body">
-          <details class="edit-drawer" open={sites.length === 0 || Boolean(createError)}>
-            <summary>Site details</summary>
-            <div class="stack-sm">
-              {createError && <StatusBanner notice={{ tone: "error", text: createError }} />}
-              <form
-                method="post"
-                action="/admin/sites"
-                class="stack-sm"
-                data-handle-form=""
-                data-server-base={serverBaseUrl}
-              >
-                <input type="hidden" name="csrf_token" value={csrfToken} />
-                <SiteFormFields
-                  idPrefix="new-site"
-                  values={{
-                    name: createValues?.name ?? "",
-                    handle: createValues?.handle ?? "",
-                    siteUrl: createValues?.siteUrl ?? "",
-                    mediaBaseUrl: createValues?.mediaBaseUrl ?? "",
-                    deployWebhookUrl: createValues?.deployWebhookUrl ?? "",
-                  }}
-                  serverHost={serverHost}
-                  serverBaseUrl={serverBaseUrl}
-                  includeHandle
-                />
-                <label class="checkbox-row" for="new-site-default">
-                  <input
-                    id="new-site-default"
-                    type="checkbox"
-                    name="is_default"
-                    value="true"
-                    checked={Boolean(createValues?.isDefault)}
-                  />
-                  <span>Make default site</span>
-                </label>
-                <div class="actions">
-                  <button type="submit" class="btn btn-primary">
-                    Add site
-                  </button>
-                </div>
-              </form>
+      <details id="add-site" class="edit-drawer add-site" open={Boolean(createError)}>
+        <summary>Add a site</summary>
+        <div class="stack-sm">
+          {createError && <StatusBanner notice={{ tone: "error", text: createError }} />}
+          <form
+            method="post"
+            action="/admin/sites"
+            class="stack-sm"
+            data-handle-form=""
+            data-server-base={serverBaseUrl}
+          >
+            <input type="hidden" name="csrf_token" value={csrfToken} />
+            <SiteFormFields
+              idPrefix="new-site"
+              values={{
+                name: createValues?.name ?? "",
+                handle: createValues?.handle ?? "",
+                siteUrl: createValues?.siteUrl ?? "",
+                mediaBaseUrl: createValues?.mediaBaseUrl ?? "",
+                deployWebhookUrl: createValues?.deployWebhookUrl ?? "",
+              }}
+              serverHost={serverHost}
+              serverBaseUrl={serverBaseUrl}
+              includeHandle
+            />
+            <label class="checkbox-row" for="new-site-default">
+              <input
+                id="new-site-default"
+                type="checkbox"
+                name="is_default"
+                value="true"
+                checked={Boolean(createValues?.isDefault)}
+              />
+              <span>Make default site</span>
+            </label>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">
+                Add site
+              </button>
             </div>
-          </details>
+          </form>
         </div>
-      </section>
+      </details>
     </PageShell>
   );
 }
 
-/** Renders the `/admin/sites` HTML document. */
 export function renderAdminSitesPage(props: AdminSitesPageProps): string {
   return renderDocument(<AdminSitesPage {...props} />);
+}
+
+export function siteEditPath(handle: string): string {
+  return `${siteViewerPath(handle)}edit/`;
+}
+
+export interface AdminSiteEditPageProps {
+  site: SiteRecord;
+  csrfToken: string;
+  serverBaseUrl: string;
+  showSettings?: boolean;
+  error?: string;
+  values?: SiteFormValues;
+  conflict?: boolean;
+  editRevision?: string;
+}
+
+export function renderAdminSiteEditPage({
+  site,
+  csrfToken,
+  serverBaseUrl,
+  showSettings,
+  error,
+  values = {
+    name: site.name,
+    handle: site.slug,
+    siteUrl: site.siteUrl,
+    mediaBaseUrl: site.mediaBaseUrl ?? "",
+    deployWebhookUrl: site.deployWebhookUrl ?? "",
+    isDefault: site.isDefault,
+  },
+  conflict = false,
+  editRevision = String(site.editRevision),
+}: AdminSiteEditPageProps): string {
+  const sitePath = siteViewerPath(site.slug);
+  const siteFieldId = `site-${site.id}`;
+  const deleteDialogId = `delete-site-${site.id}`;
+  return renderDocument(
+    <PageShell
+      title={`Edit site details — ${site.name} — Micropub CMS`}
+      showNav
+      activeNav="sites"
+      showSettings={showSettings}
+      csrfToken={csrfToken}
+    >
+      <div class="page-header">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/admin/sites">Sites</a>
+        </nav>
+        <h1>Edit site details</h1>
+        <div class="site-title-row">
+          <span class="subtitle">{site.name}</span>
+          {site.isDefault && <span class="tag tag-accent">Default</span>}
+        </div>
+      </div>
+      {error && <StatusBanner notice={{ tone: "error", text: error }} />}
+      <form
+        class="panel"
+        method="post"
+        action={sitePath}
+        data-warn-unsaved={conflict ? undefined : "true"}
+        data-handle-form=""
+        data-server-base={serverBaseUrl}
+        data-exclude={site.id}
+      >
+        <div class="panel-body stack-sm">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <input type="hidden" name="site_id" value={site.id} />
+          <input type="hidden" name="site_edit_revision" value={editRevision} />
+          <SiteFormFields
+            idPrefix={siteFieldId}
+            values={values}
+            serverHost={new URL(serverBaseUrl).host}
+            serverBaseUrl={serverBaseUrl}
+            includeHandle
+            warnHandleChange
+          />
+          {!site.isDefault && (
+            <label class="checkbox-row">
+              <input type="checkbox" name="is_default" value="true" checked={values.isDefault} />
+              <span>Make default site</span>
+            </label>
+          )}
+        </div>
+        <div class="panel-footer actions">
+          <a href="/admin/sites" class="btn btn-secondary">
+            Cancel
+          </a>
+          {conflict ? (
+            <a href={siteEditPath(site.slug)} class="btn btn-primary">
+              Reload site details
+            </a>
+          ) : (
+            <button type="submit" class="btn btn-primary">
+              Save changes
+            </button>
+          )}
+        </div>
+      </form>
+
+      <details class="edit-drawer">
+        <summary>IndieWeb connection details</summary>
+        <div class="stack-sm">
+          <div class="site-meta-row">
+            <span>Sign-in address</span>
+            <code id={`site-signin-${site.id}`} class="code-uri" translate="no">
+              {`${serverBaseUrl}/sites/${site.slug}/`}
+            </code>
+            <CopyButton targetId={`site-signin-${site.id}`} />
+          </div>
+          <div class="site-meta-row">
+            <span>Micropub endpoint</span>
+            <code
+              id="site-micropub-url"
+              class="code-uri"
+              translate="no"
+            >{`${serverBaseUrl}/micropub`}</code>
+            <CopyButton targetId="site-micropub-url" />
+          </div>
+        </div>
+      </details>
+
+      <section class="panel" aria-labelledby="site-delete-heading">
+        <div class="panel-body page-header-row">
+          <div>
+            <h2 id="site-delete-heading">Delete site</h2>
+            <p class="muted">Permanently delete this site, its posts, and its access tokens.</p>
+          </div>
+          <ConfirmTriggerButton
+            dialogId={deleteDialogId}
+            label="Delete site"
+            className="btn btn-quiet-danger"
+          />
+        </div>
+      </section>
+      <ConfirmDialog
+        id={deleteDialogId}
+        title={`Delete ${site.name}?`}
+        description={`This permanently deletes ${site.name}, its posts, and its access tokens.`}
+        action={`${sitePath}delete/`}
+        csrfToken={csrfToken}
+        hiddenFields={{ site_id: site.id }}
+        confirmLabel="Delete site"
+      />
+    </PageShell>,
+  );
 }
 
 /** Props for a Site's Tokens page (`/admin/sites/:id/tokens`). */
@@ -623,7 +494,7 @@ function TokenRow({ token, csrfToken }: { token: AccessTokenRecord; csrfToken: s
           <ConfirmTriggerButton
             dialogId={`delete-token-${token.id}`}
             label="Delete"
-            className="danger"
+            className="btn btn-sm btn-quiet-danger"
           />
         </div>
       </div>
@@ -671,7 +542,7 @@ export function AdminTokensPage({
   const tokensPath = siteViewerPath(site.slug, "tokens");
   const activeTokens = tokens.filter((t) => !t.revokedAt);
   const revokedTokens = tokens.filter((t) => Boolean(t.revokedAt));
-  const selectedScopes = mintValues?.scopes ?? READ_WRITE_SCOPES;
+  const selectedScopes = mintValues?.scopes ?? READ_ONLY_SCOPES;
 
   const showActive = statusFilter === "all" || statusFilter === "active";
   const showRevoked = statusFilter === "all" || statusFilter === "revoked";
@@ -685,82 +556,38 @@ export function AdminTokensPage({
       csrfToken={csrfToken}
       notice={notice}
     >
-      <SiteViewerHeader
-        site={site}
-        active="tokens"
-        heading={`Access tokens for ${site.name}`}
-        subtitle="Create scoped tokens for Micropub clients and site builds, and revoke ones you no longer use."
-      />
+      <SiteViewerHeader site={site} active="tokens" heading="Tokens" />
 
-      <section id="mint-token" class="panel" aria-labelledby="mint-token-heading">
-        <div class="panel-header">
-          <h2 id="mint-token-heading">New access token</h2>
-        </div>
-        <div class="panel-body stack-sm">
-          {mintError && <StatusBanner notice={{ tone: "error", text: mintError }} />}
-          <form
-            id="mint-token-form"
-            method="post"
-            action={tokensPath}
-            data-require-scopes="true"
-            class="stack-sm"
+      <div class="page-header-row token-toolbar">
+        <nav class="filter-bar" aria-label="Token status filter">
+          <a
+            href={`${tokensPath}?status=all`}
+            class="filter-pill"
+            aria-current={statusFilter === "all" ? "true" : undefined}
           >
-            <input type="hidden" name="csrf_token" value={csrfToken} />
-            <input type="hidden" name="site_id" value={site.id} />
-            <div class="form-grid">
-              <div class="field">
-                <label htmlFor="token-name">Name</label>
-                <input
-                  id="token-name"
-                  type="text"
-                  name="name"
-                  autocomplete="off"
-                  placeholder="OutPost on Mac"
-                  value={mintValues?.name ?? ""}
-                  required
-                />
-              </div>
-            </div>
-
-            <AccessPicker
-              idPrefix="token"
-              name="scopes"
-              selectedScopes={selectedScopes}
-              errorId="scopes-error"
-            />
-
-            <div class="actions">
-              <button type="submit" class="btn btn-primary">
-                Create token
-              </button>
-            </div>
-          </form>
-        </div>
-      </section>
-
-      <nav class="filter-bar" aria-label="Token status filter">
-        <a
-          href={`${tokensPath}?status=all`}
-          class="filter-pill"
-          aria-current={statusFilter === "all" ? "true" : undefined}
-        >
-          All ({tokens.length})
-        </a>
-        <a
-          href={`${tokensPath}?status=active`}
-          class="filter-pill"
-          aria-current={statusFilter === "active" ? "true" : undefined}
-        >
-          Active ({activeTokens.length})
-        </a>
-        <a
-          href={`${tokensPath}?status=revoked`}
-          class="filter-pill"
-          aria-current={statusFilter === "revoked" ? "true" : undefined}
-        >
-          Revoked ({revokedTokens.length})
-        </a>
-      </nav>
+            All ({tokens.length})
+          </a>
+          <a
+            href={`${tokensPath}?status=active`}
+            class="filter-pill"
+            aria-current={statusFilter === "active" ? "true" : undefined}
+          >
+            Active ({activeTokens.length})
+          </a>
+          <a
+            href={`${tokensPath}?status=revoked`}
+            class="filter-pill"
+            aria-current={statusFilter === "revoked" ? "true" : undefined}
+          >
+            Revoked ({revokedTokens.length})
+          </a>
+        </nav>
+        <ConfirmTriggerButton
+          dialogId="mint-token"
+          label="New access token"
+          className="btn btn-primary"
+        />
+      </div>
 
       {showActive && (
         <section class="panel" aria-labelledby="active-tokens-heading">
@@ -799,6 +626,50 @@ export function AdminTokensPage({
           )}
         </section>
       )}
+      <AdminDialog id="mint-token" title="New access token" open={Boolean(mintError)}>
+        <div class="stack-sm">
+          {mintError && <StatusBanner notice={{ tone: "error", text: mintError }} />}
+          <form
+            id="mint-token-form"
+            method="post"
+            action={tokensPath}
+            data-require-scopes="true"
+            class="stack-sm"
+          >
+            <input type="hidden" name="csrf_token" value={csrfToken} />
+            <input type="hidden" name="site_id" value={site.id} />
+            <div>
+              <div class="field">
+                <label htmlFor="token-name">Name</label>
+                <input
+                  id="token-name"
+                  type="text"
+                  name="name"
+                  autocomplete="off"
+                  autofocus
+                  placeholder="OutPost on Mac"
+                  value={mintValues?.name ?? ""}
+                  required
+                />
+              </div>
+            </div>
+
+            <AccessPicker
+              idPrefix="token"
+              name="scopes"
+              selectedScopes={selectedScopes}
+              errorId="scopes-error"
+            />
+
+            <div class="actions">
+              <DialogClose id="mint-token" />
+              <button type="submit" class="btn btn-primary">
+                Create token
+              </button>
+            </div>
+          </form>
+        </div>
+      </AdminDialog>
     </PageShell>
   );
 }
@@ -1097,67 +968,108 @@ export function AdminSettingsPage({
 
       <section class="panel" aria-labelledby="settings-reserved-heading">
         <div class="panel-header">
-          <h2 id="settings-reserved-heading">Reserved handles ({reservedHandles.length})</h2>
+          <div class="stack-sm">
+            <h2 id="settings-reserved-heading">Reserved handles</h2>
+            <p class="muted">
+              New and renamed sites cannot use these handles. Existing sites keep working.
+            </p>
+          </div>
+          <ConfirmTriggerButton
+            dialogId="reserve-handle"
+            label="Reserve handle"
+            className="btn btn-primary"
+          />
         </div>
-        <div class="panel-body stack-sm">
-          <p class="subtitle">
-            No new or renamed site may use these handles. Existing sites keep working.
-          </p>
+        {reservedHandles.length === 0 ? (
+          <p class="empty-state">No reserved handles.</p>
+        ) : (
           <ul class="token-list">
-            {reservedHandles.map(({ handle, revision }) => (
-              <li key={handle} class="token-item">
-                <div class="token-item-main">
+            {reservedHandles.map(({ handle, revision }) => {
+              const renameId = `rename-handle-${handle}`;
+              const removeId = `remove-handle-${handle}`;
+              return (
+                <li key={handle} class="token-item reserved-handle-row">
                   <code translate="no">{handle}</code>
-                </div>
-                <div class="actions">
-                  <form
-                    method="post"
-                    action="/admin/settings/reserved-handles/rename/"
-                    class="inline-form"
+                  <fieldset
+                    class="actions reserved-handle-actions"
+                    aria-label={`Actions for ${handle}`}
                   >
-                    <input type="hidden" name="csrf_token" value={csrfToken} />
-                    <input type="hidden" name="from" value={handle} />
-                    <input type="hidden" name="revision" value={revision} />
-                    <input
-                      type="text"
-                      name="to"
-                      value={handle}
-                      aria-label={`Rename reserved handle ${handle}`}
-                      spellcheck={false}
-                      autocomplete="off"
+                    <ConfirmTriggerButton dialogId={renameId} label="Rename" variant="secondary" />
+                    <ConfirmTriggerButton
+                      dialogId={removeId}
+                      label="Remove"
+                      className="btn btn-sm btn-quiet-danger"
                     />
-                    <button type="submit" class="btn btn-sm btn-secondary">
-                      Rename
-                    </button>
-                  </form>
-                  <form method="post" action="/admin/settings/reserved-handles/delete/">
-                    <input type="hidden" name="csrf_token" value={csrfToken} />
-                    <input type="hidden" name="handle" value={handle} />
-                    <input type="hidden" name="revision" value={revision} />
-                    <button type="submit" class="btn btn-sm danger">
-                      Remove
-                    </button>
-                  </form>
-                </div>
-              </li>
-            ))}
+                  </fieldset>
+                  <AdminDialog id={renameId} title={`Rename reserved handle ${handle}`}>
+                    <form
+                      method="post"
+                      action="/admin/settings/reserved-handles/rename/"
+                      class="stack-sm"
+                    >
+                      <input type="hidden" name="csrf_token" value={csrfToken} />
+                      <input type="hidden" name="from" value={handle} />
+                      <input type="hidden" name="revision" value={revision} />
+                      <div class="field">
+                        <label htmlFor={`${renameId}-input`}>Handle</label>
+                        <input
+                          id={`${renameId}-input`}
+                          type="text"
+                          name="to"
+                          value={handle}
+                          spellcheck={false}
+                          autocomplete="off"
+                          required
+                          autofocus
+                        />
+                      </div>
+                      <div class="actions">
+                        <DialogClose id={renameId} />
+                        <button type="submit" class="btn btn-primary">
+                          Save handle
+                        </button>
+                      </div>
+                    </form>
+                  </AdminDialog>
+                  <ConfirmDialog
+                    id={removeId}
+                    title={`Remove reservation for ${handle}?`}
+                    description="A new or renamed site can claim this handle after you remove the reservation."
+                    action="/admin/settings/reserved-handles/delete/"
+                    csrfToken={csrfToken}
+                    hiddenFields={{ handle, revision }}
+                    confirmLabel="Remove reservation"
+                  />
+                </li>
+              );
+            })}
           </ul>
-          <form method="post" action="/admin/settings/reserved-handles/" class="inline-form">
-            <input type="hidden" name="csrf_token" value={csrfToken} />
+        )}
+      </section>
+      <AdminDialog id="reserve-handle" title="Reserve a handle">
+        <form method="post" action="/admin/settings/reserved-handles/" class="stack-sm">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <div class="field">
+            <label htmlFor="new-reserved-handle">Handle</label>
             <input
+              id="new-reserved-handle"
               type="text"
               name="handle"
               placeholder="new-handle"
-              aria-label="New reserved handle"
               spellcheck={false}
               autocomplete="off"
+              required
+              autofocus
             />
+          </div>
+          <div class="actions">
+            <DialogClose id="reserve-handle" />
             <button type="submit" class="btn btn-primary">
               Reserve handle
             </button>
-          </form>
-        </div>
-      </section>
+          </div>
+        </form>
+      </AdminDialog>
     </PageShell>
   );
 }

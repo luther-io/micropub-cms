@@ -265,11 +265,14 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
     expect(pageHtml).toContain('<fieldset class="access-picker"');
     expect(pageHtml).toContain("<legend>Access</legend>");
     for (const scope of ["create", "update", "delete", "media", "read", "draft"]) {
-      expect(pageHtml).toMatch(
-        new RegExp(
-          `<input(?=[^>]*type="checkbox")(?=[^>]*id="token-scope-${scope}")(?=[^>]*name="scopes")(?=[^>]*value="${scope}")(?=[^>]*checked(?:="")?)[^>]*>`,
-        ),
-      );
+      const checkbox = pageHtml.match(
+        new RegExp(`<input[^>]*id="token-scope-${scope}"[^>]*>`),
+      )?.[0];
+      expect(checkbox).toBeDefined();
+      expect(checkbox).toContain('type="checkbox"');
+      expect(checkbox).toContain('name="scopes"');
+      expect(checkbox).toContain(`value="${scope}"`);
+      expect(checkbox?.includes("checked")).toBe(scope === "read");
     }
 
     const params = new URLSearchParams();
@@ -734,7 +737,7 @@ describe("server/ISC-2: per-site Tokens page", () => {
   it("server/ISC-2: isolates tokens per site", async () => {
     const { siteA, siteB, tokenA, tokenB, getHtml, get, postForm } = await setupTwoSites();
     const html = await getHtml(`/admin/sites/${siteA.slug}/tokens/?status=all`);
-    expect(html).toContain("Access tokens for Site A");
+    expect(html).toContain("<h1>Tokens</h1>");
     expect(html).toContain(tokenA.record.name);
     expect(html).not.toContain(tokenB.record.name);
     expect(html).toContain("<title>Access tokens — Site A — Micropub CMS</title>");
@@ -834,7 +837,7 @@ describe("server/ISC-2: per-site Tokens page", () => {
     });
     expect(res.status).toBe(400);
     const html = await res.text();
-    expect(html).toContain("Access tokens for Site A");
+    expect(html).toContain("<h1>Tokens</h1>");
     expect(html).toMatch(/value="custom"[^>]*checked/);
     expect(html).toMatch(/<details[^>]*open/);
   });

@@ -964,6 +964,18 @@ describe("Phase 1 Image Handling", () => {
       capturedAt: "2026-11-01T16:30:00",
     });
 
+    const grid = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${site.slug}/media/`, {
+        headers: { Cookie: cookieHeader },
+      }),
+      testEnv,
+    );
+    const gridHtml = await grid.text();
+    expect(gridHtml).toContain(`src="${item.variants["480"]!.url}"`);
+    expect(gridHtml).toContain(`href="${item.variants["960"]!.url}"`);
+    expect(gridHtml).toContain("Backfill WebP &amp; EXIF");
+    expect(gridHtml).toContain("1500×2000");
+
     // Re-running backfill skips the already-populated asset without re-inspecting or re-encoding.
     const inspectCountBeforeRerun = inspectCalls;
     const rerunRes = await app.fetch(

@@ -343,7 +343,9 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     const token = await mintToken(app, owner, garden.id, "Current token");
     const editRevision = async () => {
       const response = await app.fetch(
-        new Request(`${BASE}/admin/sites`, { headers: { Cookie: owner.cookieHeader } }),
+        new Request(`${BASE}/admin/sites/garden/edit/`, {
+          headers: { Cookie: owner.cookieHeader },
+        }),
         testEnv,
       );
       expect(response.status).toBe(200);
@@ -372,7 +374,9 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     expect((await submitForm(staleRevision, "garden", customUrl)).status).toBe(303);
     const stale = await submitForm(staleRevision, "orchard", originalUrl);
     expect(stale.status).toBe(409);
-    expect(await stale.text()).toContain("Reload the Sites page and try again.");
+    const staleHtml = await stale.text();
+    expect(staleHtml).toContain("Reload site details");
+    expect(staleHtml).toContain('value="orchard"');
     const sites = new D1SiteRepository(testEnv.DB);
     expect(await sites.findById(garden.id)).toMatchObject({ slug: "garden", siteUrl: customUrl });
     expect(await tokenWorks(app, token)).toBe(200);
@@ -448,7 +452,7 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     const { app, owner } = await setup();
     await createSite(app, owner, "garden", "https://garden.example.com");
     const page = await app.fetch(
-      new Request(`${BASE}/admin/sites`, { headers: { Cookie: owner.cookieHeader } }),
+      new Request(`${BASE}/admin/sites/garden/edit/`, { headers: { Cookie: owner.cookieHeader } }),
       testEnv,
     );
     const html = await page.text();

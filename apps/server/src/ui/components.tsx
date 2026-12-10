@@ -6,7 +6,7 @@ import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
 
 /** Navigation tab identifier in the authenticated admin shell. */
-export type AdminNavSection = "overview" | "sites" | "settings";
+export type AdminNavSection = "sites" | "settings";
 
 /** Page layout width mode: focused centered card or wide workspace. */
 export type PageLayout = "centered" | "wide";
@@ -85,9 +85,24 @@ const UI_RUNTIME_SCRIPT = [
   "      }",
   "    },true);",
   "  }",
+  "  function revealAddSite(){",
+  '    if(location.hash==="#add-site"){',
+  '      var addSite=document.getElementById("add-site");',
+  "      if(addSite){addSite.open=true;}",
+  "    }",
+  "  }",
+  "  revealAddSite();",
+  '  window.addEventListener("hashchange",revealAddSite);',
+  '  document.querySelectorAll("dialog[data-reopen-dialog][open]").forEach(function(dialog){',
+  '    if(typeof dialog.showModal==="function"){dialog.removeAttribute("open");dialog.showModal();}',
+  "  });",
   '  document.addEventListener("click",function(event){',
   "    var target=event.target;",
   "    if(!(target instanceof Element)){return;}",
+  `    if(target.closest('a[href="#add-site"]')){`,
+  '      var addSite=document.getElementById("add-site");',
+  "      if(addSite){addSite.open=true;}",
+  "    }",
   '    var themeBtn=target.closest("[data-theme-toggle]");',
   "    if(themeBtn){",
   "      var meta=document.querySelector('meta[name=\"color-scheme\"]');",
@@ -102,6 +117,13 @@ const UI_RUNTIME_SCRIPT = [
   "      var copyEl=copyId?document.getElementById(copyId):null;",
   "      if(copyEl){copyTargetText(copyBtn,copyEl);}",
   "      return;",
+  "    }",
+  '    var previewLink=target.closest("a[data-preview-dialog]");',
+  "    if(previewLink&&event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){",
+  '      var preview=document.getElementById(previewLink.getAttribute("data-preview-dialog"));',
+  '      if(preview&&typeof preview.showModal==="function"){',
+  "        event.preventDefault();previewLink.focus();preview.showModal();return;",
+  "      }",
   "    }",
   "    var openBtn=target.closest('[command=\"show-modal\"][commandfor]');",
   "    if(openBtn){",
@@ -377,6 +399,47 @@ export function ConfirmTriggerButton({
   );
 }
 
+export function AdminDialog({
+  id,
+  title,
+  children,
+  open = false,
+  wide = false,
+}: {
+  id: string;
+  title: string;
+  children: Child;
+  open?: boolean;
+  wide?: boolean;
+}) {
+  return (
+    <dialog
+      id={id}
+      class={wide ? "preview-dialog" : undefined}
+      aria-labelledby={`${id}-title`}
+      open={open}
+      data-reopen-dialog={open ? "" : undefined}
+    >
+      <h2 id={`${id}-title`}>{title}</h2>
+      {children}
+    </dialog>
+  );
+}
+
+export function DialogClose({ id, label = "Cancel" }: { id: string; label?: string }) {
+  return (
+    <button
+      type="button"
+      class="btn btn-secondary"
+      commandfor={id}
+      command="close"
+      data-dialog-close="true"
+    >
+      {label}
+    </button>
+  );
+}
+
 /** Accessible native `<dialog>` confirmation prompt backed by a POST form. */
 export interface ConfirmDialogProps {
   id: string;
@@ -557,7 +620,6 @@ export function PageShell({
   children,
 }: PageShellProps) {
   const navItems: ReadonlyArray<{ key: AdminNavSection; href: string; label: string }> = [
-    { key: "overview", href: "/admin", label: "Overview" },
     { key: "sites", href: "/admin/sites", label: "Sites" },
     ...(showSettings
       ? [{ key: "settings" as const, href: "/admin/settings/", label: "Settings" }]
@@ -589,7 +651,7 @@ export function PageShell({
         <header class="topbar">
           <div class="topbar-inner">
             <div class="topbar-left">
-              <a href={hasNav ? "/admin" : "/"} class="brand-link">
+              <a href={hasNav ? "/admin/sites" : "/"} class="brand-link">
                 <span class="brand-mark">
                   <BrandIcon />
                 </span>
@@ -610,14 +672,23 @@ export function PageShell({
               )}
             </div>
             {hasNav && csrfToken && (
-              <div class="topbar-actions">
-                <form method="post" action="/admin/logout">
-                  <input type="hidden" name="csrf_token" value={csrfToken} />
-                  <button type="submit" class="btn btn-sm btn-secondary">
-                    Sign out
-                  </button>
-                </form>
-              </div>
+              <details class="topbar-actions account-menu">
+                <summary class="btn btn-sm btn-secondary">Account</summary>
+                <div class="account-menu-actions">
+                  <form method="post" action="/admin/logout">
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <button type="submit" class="btn btn-sm btn-secondary">
+                      Sign out
+                    </button>
+                  </form>
+                  <form method="post" action="/admin/logout-all">
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <button type="submit" class="btn btn-sm btn-secondary">
+                      Sign out everywhere
+                    </button>
+                  </form>
+                </div>
+              </details>
             )}
           </div>
         </header>

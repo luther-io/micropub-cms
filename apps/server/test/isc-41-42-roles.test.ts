@@ -102,7 +102,7 @@ describe("server/ISC-41 & server/ISC-42: Super Admin role and instance Settings 
     const owner = await loginViaMockGitHub(app, testEnv, "owner-code");
 
     const overview = await app.fetch(
-      new Request(`${BASE}/admin`, { headers: { Cookie: owner.cookieHeader } }),
+      new Request(`${BASE}/admin/sites`, { headers: { Cookie: owner.cookieHeader } }),
       testEnv,
     );
     expect(await overview.text()).toContain('href="/admin/settings/"');
@@ -135,10 +135,12 @@ describe("server/ISC-41 & server/ISC-42: Super Admin role and instance Settings 
     expect(settings.status).toBe(404);
 
     const overview = await app.fetch(
-      new Request(`${BASE}/admin`, { headers: { Cookie: cookie } }),
+      new Request(`${BASE}/admin/sites`, { headers: { Cookie: cookie } }),
       testEnv,
     );
     expect(overview.status).toBe(200);
-    expect(await overview.text()).not.toContain('href="/admin/settings/"');
+    const sitesHtml = await overview.text();
+    expect(sitesHtml).not.toContain('href="/admin/settings/"');
+    expect(sitesHtml).toContain('action="/admin/logout-all"');
   });
 });
