@@ -30,13 +30,34 @@ script:pre-request {
 }
 
 tests {
-  test("Includes the draft created on the second Site", function () {
+  test("Includes the draft created on the second Site", async function () {
     const draftUrl = bru.getVar("secondDraftUrl");
-    const hasDraft = res.getBody().items.some(function (item) {
-      const statuses = item.properties && item.properties["post-status"];
-      const urls = item.properties && item.properties.url;
-      return urls?.includes(draftUrl) && statuses?.includes("draft");
-    });
-    expect(hasDraft).to.equal(true);
+    expect(draftUrl).to.be.a("string").and.not.empty;
+
+    let page = res.getBody();
+    while (true) {
+      if (page.items.some(function (item) {
+        return item.properties?.url?.includes(draftUrl) &&
+          item.properties?.["post-status"]?.includes("draft");
+      })) return;
+
+      if (!page.paging.hasMore) break;
+      expect(page.items).not.to.be.empty;
+      const response = await bru.sendRequest({
+        method: "GET",
+        url: bru.interpolate("{{baseUrl}}/micropub"),
+        headers: { Authorization: "Bearer " + bru.getEnvVar("mpcmsNotesToken") },
+        params: {
+          q: "source",
+          "mp-destination": bru.interpolate("{{secondSiteUrl}}"),
+          "post-status": "all",
+          offset: page.paging.offset + page.items.length
+        }
+      });
+      expect(response.status).to.equal(200);
+      expect(response.data.paging.offset).to.be.greaterThan(page.paging.offset);
+      page = response.data;
+    }
+    expect.fail("Did not find the created draft in the second Site's source pages.");
   });
 }
