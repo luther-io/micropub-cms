@@ -18,7 +18,7 @@ describe("server/ISC-43: the Super Admin's read-only instance user list", () => 
       githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
     });
     const owner = await loginViaMockGitHub(app, testEnv, "owner-code");
-    await app.fetch(
+    const create = await app.fetch(
       new Request(`${BASE}/admin/sites`, {
         method: "POST",
         headers: {
@@ -35,6 +35,7 @@ describe("server/ISC-43: the Super Admin's read-only instance user list", () => 
       }),
       testEnv,
     );
+    expect(create.status).toBe(201);
     const users = new D1UserRepository(testEnv.DB);
     await users.createUserWithIdentity({
       username: "siteless",
@@ -46,20 +47,33 @@ describe("server/ISC-43: the Super Admin's read-only instance user list", () => 
 
   it("server/ISC-43: lists every user with username, role, site count, joined, and last sign-in", async () => {
     const { app, owner } = await setup();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare(
+        "UPDATE users SET created_at = '2026-01-02T12:00:00.000Z' WHERE username = 'owner'",
+      ),
+      testEnv.DB.prepare(
+        "UPDATE users SET created_at = '2026-02-03T12:00:00.000Z' WHERE username = 'siteless'",
+      ),
+      testEnv.DB.prepare("UPDATE sessions SET created_at = '2026-04-05T12:00:00.000Z'"),
+      testEnv.DB.prepare(
+        `INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at)
+         SELECT 'older-session', id, 'older-session-hash', '2026-03-04T12:00:00.000Z', '2026-03-05T12:00:00.000Z'
+         FROM users WHERE username = 'owner'`,
+      ),
+    ]);
     const res = await app.fetch(
       new Request(`${BASE}/admin/settings/`, { headers: { Cookie: owner.cookieHeader } }),
       testEnv,
     );
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("owner");
-    expect(html).toContain("Super Admin");
-    expect(html).toContain("siteless");
-    expect(html).toContain("User");
-    // The user with no sessions has no recorded sign-in.
-    expect(html).toContain("Not recorded");
-    // A sign-in happened for the owner, so today's date appears (joined / last sign-in).
-    expect(html).toContain(new Date().toISOString().slice(0, 10));
+    expect(html).toContain('id="settings-users-table"');
+    expect(html).toContain(
+      '<tr><td translate="no">owner</td><td>Super Admin</td><td>1</td><td>2026-01-02</td><td>2026-04-05</td></tr>',
+    );
+    expect(html).toContain(
+      '<tr><td translate="no">siteless</td><td>User</td><td>0</td><td>2026-02-03</td><td>Not recorded</td></tr>',
+    );
   });
 
   it("server/ISC-43: the user list is read-only", async () => {
@@ -69,7 +83,8 @@ describe("server/ISC-43: the Super Admin's read-only instance user list", () => 
       testEnv,
     );
     const html = await res.text();
-    const table = html.slice(html.indexOf("<table"), html.indexOf("</table>"));
+    const table = html.match(/<table\b[\s\S]*?<\/table>/)?.[0];
+    expect(table).toBeDefined();
     expect(table).not.toContain("<input");
     expect(table).not.toContain("<button");
     expect(table).not.toContain("<form");

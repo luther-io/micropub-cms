@@ -1071,7 +1071,7 @@ export function AdminSettingsPage({ username, csrfToken, notice, users }: AdminS
           <h2 id="settings-users-heading">Users ({users.length})</h2>
           <span class="muted">Read-only</span>
         </div>
-        <div class="panel-body">
+        <div class="panel-body" id="settings-users-table">
           <table class="data-table">
             <thead>
               <tr>

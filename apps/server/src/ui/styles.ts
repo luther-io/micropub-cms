@@ -649,6 +649,10 @@ p {
 }
 
 /* Read-only data tables (instance user list) */
+#settings-users-table {
+  overflow-x: auto;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;
