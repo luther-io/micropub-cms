@@ -739,7 +739,7 @@ describe("server/ISC-2: per-site Tokens page", () => {
     expect(html).not.toContain(tokenB.record.name);
     expect(html).toContain("<title>Access tokens — Site A — Micropub CMS</title>");
     expect(html).not.toContain("All sites");
-    expect(html).not.toContain('name="site_id"');
+    expect(html).toContain(`name="site_id" value="${siteA.id}"`);
     expect(html).toContain(`action="/admin/sites/${siteA.slug}/tokens/"`);
     expect(html).toContain(`href="/admin/sites/${siteA.slug}/tokens/?status=active"`);
 
@@ -775,7 +775,11 @@ describe("server/ISC-2: per-site Tokens page", () => {
     expect(res.status).toBe(404);
     expect(await res.text()).not.toContain("Bob Site");
     expect((await get("/admin/sites/bob/tokens/", "application/json")).status).toBe(404);
-    const mint = await postForm("/admin/sites/bob-site/tokens", { name: "x", scopes: ["read"] });
+    const mint = await postForm("/admin/sites/bob/tokens/", {
+      name: "x",
+      scopes: ["read"],
+      site_id: "bob-site",
+    });
     expect(mint.status).toBe(404);
     const count = await testEnv.DB.prepare(
       "SELECT COUNT(*) AS n FROM access_tokens WHERE site_id = 'bob-site'",
@@ -784,11 +788,11 @@ describe("server/ISC-2: per-site Tokens page", () => {
   });
 
   it("server/ISC-2: creates a token from the site page pinned to that site", async () => {
-    const { siteA, siteB, postForm } = await setupTwoSites();
+    const { siteB, postForm } = await setupTwoSites();
     const res = await postForm(`/admin/sites/${siteB.slug}/tokens/`, {
       name: "Build",
       scopes: ["read"],
-      site_id: siteA.id,
+      site_id: siteB.id,
     });
     expect(res.status).toBe(201);
     expect(res.headers.get("cache-control")).toBe("no-store");

@@ -742,6 +742,7 @@ export function AdminTokensPage({
             class="stack-sm"
           >
             <input type="hidden" name="csrf_token" value={csrfToken} />
+            <input type="hidden" name="site_id" value={site.id} />
             <div class="form-grid">
               <div class="field">
                 <label htmlFor="token-name">Name</label>

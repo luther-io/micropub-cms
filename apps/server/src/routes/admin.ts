@@ -620,7 +620,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         body = {};
       }
     }
-    const submitted = body.site_id ?? body.siteId;
+    const submitted = body?.site_id === undefined ? body?.siteId : body.site_id;
     return submitted !== undefined && String(submitted) !== target.id;
   };
 
@@ -845,6 +845,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       name,
       scopes: normalizeScopes(rawScopes),
       rawSiteId: typeof rawSiteValue === "string" ? rawSiteValue.trim() : "",
+      body,
     };
   };
 
@@ -876,8 +877,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   app.post("/admin/sites/:handle/tokens/", requireAdminSession, requireAdminCsrf, async (c) => {
     const site = await ownedSiteByHandle(c);
     if (!site) return viewerNotFound(c, "Site", "/admin/sites");
-    // The Site comes from the path; any `site_id` in the body is ignored.
-    const { isJsonBody, name, scopes } = await readMintBody(c);
+    const { isJsonBody, name, scopes, body } = await readMintBody(c);
+    if (await isStaleSiteForm(c, site, body)) return viewerNotFound(c, "Site", "/admin/sites");
     return mintForSite(c, site, { name, scopes, isJsonBody });
   });
 
@@ -934,7 +935,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     notice: string,
   ) => {
     if (!token?.siteId) return `/admin/sites?notice=${notice}`;
-    const site = await getAppRepos(c).sites.findById(token.siteId);
+    const site = await getAppRepos(c)
+      .sites.findByIdForUser(token.siteId, token.userId)
+      .catch(() => null);
     return site ? `${siteTokensPath(site.slug)}?notice=${notice}` : `/admin/sites?notice=${notice}`;
   };
 

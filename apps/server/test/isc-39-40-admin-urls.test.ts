@@ -179,6 +179,7 @@ describe("server/ISC-39 & server/ISC-40: handle-based admin URLs", () => {
       "/admin/sites/garden/delete/",
       "/admin/sites/garden/",
       "/admin/sites/garden/default/",
+      "/admin/sites/garden/tokens/",
     ]) {
       const res = await app.fetch(
         new Request(`${BASE}${path}`, {

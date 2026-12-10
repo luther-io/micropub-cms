@@ -303,7 +303,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       expect(anonJson.status).toBe(401);
     }
 
-    // Another account's Site and Post are never shown, even by direct id.
+    // Another account's Site and Post are never shown, even by direct URL.
     const now = new Date().toISOString();
     await testEnv.DB.batch([
       testEnv.DB.prepare(
@@ -320,9 +320,9 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     ]);
 
     for (const path of [
-      "/admin/sites/other-site/posts/",
-      "/admin/sites/other-site/media/",
-      "/admin/sites/other-site/posts/article/secret/",
+      "/admin/sites/other/posts/",
+      "/admin/sites/other/media/",
+      "/admin/sites/other/posts/article/secret/",
       `${sitePath}/posts/article/other-post/`,
       `${sitePath}/posts/article/does-not-exist/`,
       // A Post is only shown under the Site it belongs to.
