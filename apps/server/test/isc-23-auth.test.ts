@@ -23,7 +23,7 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
     expect(columnNames).not.toContain("password_hash");
   });
 
-  it("claims ownership on first GitHub login, blocks second GitHub users, and supports logout", async () => {
+  it("admin-ui/ISC-4: normal sign-in lands on Sites, claims ownership, and supports logout", async () => {
     const githubClient = createMockGitHubClient({
       "alice-code": { id: "1001", login: "alice", name: "Alice", email: "alice@example.com" },
       "bob-code": { id: "2002", login: "bob", name: "Bob", email: "bob@example.com" },
@@ -41,15 +41,23 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
     expect(aliceLogin.location).toBe("/admin");
     expect(aliceLogin.cookieHeader).toContain("mpub_session=");
 
-    // /admin renders signed-in user
+    // /admin sends signed-in users to Sites
     const adminRes = await app.fetch(
       new Request("http://localhost:8787/admin", {
         headers: { Cookie: aliceLogin.cookieHeader },
       }),
       testEnv,
     );
-    expect(adminRes.status).toBe(200);
-    expect(await adminRes.text()).toContain("Signed in as alice");
+    expect(adminRes.status).toBe(302);
+    expect(adminRes.headers.get("location")).toBe("/admin/sites");
+    const sites = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        headers: { Cookie: aliceLogin.cookieHeader },
+      }),
+      testEnv,
+    );
+    expect(sites.status).toBe(200);
+    expect(await sites.text()).toContain("<h1>Sites</h1>");
 
     // Second different GitHub user is rejected with 403 and no user row created
     const bobLogin = await loginViaMockGitHub(app, testEnv, "bob-code");
@@ -142,7 +150,7 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
     expect(second).toBeNull();
   });
 
-  it("stores hashed D1 sessions, invalidates replayed cookies on logout/logout-all, sets no-store, and enforces token purpose", async () => {
+  it("admin-ui/ISC-12: stores hashed D1 sessions, invalidates replayed cookies on logout/logout-all, sets no-store, and enforces token purpose", async () => {
     const githubClient = createMockGitHubClient({
       "alice-code": { id: "1001", login: "alice", name: "Alice" },
     });
@@ -153,7 +161,7 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
 
     // Admin responses set no-store headers and include Sign out all sessions
     const adminRes = await app.fetch(
-      new Request("http://localhost:8787/admin", {
+      new Request("http://localhost:8787/admin/sites", {
         headers: { Cookie: session1.cookieHeader },
       }),
       testEnv,
@@ -220,6 +228,22 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
       testEnv,
     );
     expect(site.status).toBe(201);
+    const { site: garden } = (await site.json()) as { site: { id: string } };
+    const minted = await app.fetch(
+      new Request("http://localhost:8787/admin/sites/garden/tokens/", {
+        method: "POST",
+        headers: {
+          Cookie: session1.cookieHeader,
+          "X-CSRF-Token": session1.csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Build", scopes: ["read"], site_id: garden.id }),
+      }),
+      testEnv,
+    );
+    expect(minted.status).toBe(201);
+    const { token } = (await minted.json()) as { token: string };
     const challenge = await sha256Base64Url("purpose-separation-pkce-verifier-string");
     const consentPageRes = await app.fetch(
       new Request(
@@ -312,6 +336,14 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
     );
     expect(logoutAllRes.status).toBe(200);
     expect(await logoutAllRes.json()).toEqual({ revoked: true });
+
+    const usingToken = await app.fetch(
+      new Request("http://localhost:8787/micropub?q=config", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      testEnv,
+    );
+    expect(usingToken.status).toBe(200);
 
     const replay2Res = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {

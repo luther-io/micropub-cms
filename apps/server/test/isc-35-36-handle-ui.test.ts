@@ -62,28 +62,28 @@ describe("server/ISC-35 & server/ISC-36: handle availability and copyable sign-i
     );
   });
 
-  it("server/ISC-36: the Sites row shows the sign-in address with a Copy button", async () => {
+  it("admin-ui/ISC-5: the Sites row links to the editor with connection details", async () => {
     const { app, owner, site } = await setup();
     const res = await app.fetch(
       new Request(`${BASE}/admin/sites`, { headers: { Cookie: owner.cookieHeader } }),
       testEnv,
     );
     const html = await res.text();
-    expect(html).toContain(`${BASE}/sites/garden/`);
-    expect(html).toContain(`id="site-signin-${site.id}"`);
-    expect(html).toContain(`commandfor="site-signin-${site.id}"`);
+    expect(html).toContain('href="/admin/sites/garden/edit/"');
+    expect(html).not.toContain(`id="site-signin-${site.id}"`);
   });
 
-  it("server/ISC-36: the Overview shows each site's sign-in address with Copy", async () => {
+  it("server/ISC-36 and admin-ui/ISC-2: the editor shows the site's sign-in address with Copy", async () => {
     const { app, owner, site } = await setup();
     const res = await app.fetch(
-      new Request(`${BASE}/admin`, { headers: { Cookie: owner.cookieHeader } }),
+      new Request(`${BASE}/admin/sites/garden/edit/`, { headers: { Cookie: owner.cookieHeader } }),
       testEnv,
     );
     const html = await res.text();
     expect(html).toContain(`${BASE}/sites/garden/`);
-    expect(html).toContain(`id="overview-signin-${site.id}"`);
-    expect(html).toContain(`commandfor="overview-signin-${site.id}"`);
+    expect(html).toContain(`id="site-signin-${site.id}"`);
+    expect(html).toContain(`commandfor="site-signin-${site.id}"`);
+    expect(html).toContain('commandfor="site-micropub-url"');
   });
 
   it("server/ISC-36: the site form previews the address and announces availability politely", async () => {

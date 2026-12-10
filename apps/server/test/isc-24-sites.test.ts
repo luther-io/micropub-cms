@@ -211,7 +211,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     if (!unknown.ok) expect(unknown.status).toBe(400);
   });
 
-  it("deletes sites cleanly, cascades posts, deletes site-pinned tokens, and promotes a new default", async () => {
+  it("admin-ui/ISC-3: confirms deletion in the editor and removes the Site and its content", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -244,7 +244,6 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     const site2 = await createSite("Site Two", "https://two.example.com");
     expect(site1.isDefault).toBe(true);
 
-    // Verify HTML confirmation dialog markup on /admin/sites
     const sitesHtml = await (
       await app.fetch(
         new Request("http://localhost:8787/admin/sites", {
@@ -253,16 +252,25 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         testEnv,
       )
     ).text();
-    expect(sitesHtml).toContain(
-      `<button type="button" class="danger" command="show-modal" commandfor="delete-site-${site2.id}">Delete site</button>`,
+    expect(sitesHtml).not.toContain("Delete site");
+    const editHtml = await (
+      await app.fetch(
+        new Request(`http://localhost:8787/admin/sites/${site2.slug}/edit/`, {
+          headers: { Cookie: cookieHeader, Accept: "text/html" },
+        }),
+        testEnv,
+      )
+    ).text();
+    expect(editHtml).toContain(`command="show-modal" commandfor="delete-site-${site2.id}"`);
+    expect(editHtml).toContain(
+      `<dialog id="delete-site-${site2.id}" aria-labelledby="delete-site-${site2.id}-title">`,
     );
-    expect(sitesHtml).toContain(
-      `<dialog id="delete-site-${site2.id}" aria-labelledby="delete-site-title-${site2.id}">`,
-    );
-    expect(sitesHtml).toMatch(/autofocus(?:="")?>Cancel<\/button>/);
-    expect(sitesHtml).toContain(`/admin/sites/${site2.slug}/delete/`);
-    expect(sitesHtml).not.toContain('role="dialog"');
-    expect(sitesHtml).not.toContain("aria-modal");
+    expect(editHtml).toMatch(/autofocus(?:="")?>Cancel<\/button>/);
+    expect(editHtml).toContain(`/admin/sites/${site2.slug}/delete/`);
+    expect(editHtml).toContain("Delete Site Two?");
+    expect(editHtml).toContain("its posts, and its access tokens");
+    expect(editHtml).not.toContain('role="dialog"');
+    expect(editHtml).not.toContain("aria-modal");
 
     // Mint a token pinned to site1 and a token pinned exclusively to site2
     const site1Token = (

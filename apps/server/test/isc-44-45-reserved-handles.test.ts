@@ -67,7 +67,7 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
     return reservations.find((reservation) => reservation.handle === handle)!.revision;
   };
 
-  it("server/ISC-44: the seed reserved handles are present and block new sites", async () => {
+  it("server/ISC-44 and admin-ui/ISC-11: reserved handles are listed with focused dialogs and block new sites", async () => {
     const { app, owner } = await setup();
     const settings = await app.fetch(
       new Request(`${BASE}/admin/settings/`, { headers: { Cookie: owner.cookieHeader } }),
@@ -88,6 +88,10 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
       "www",
     ]) {
       expect(html).toContain(`<code translate="no">${handle}</code>`);
+    }
+    for (const id of ["reserve-handle", "rename-handle-admin", "remove-handle-admin"]) {
+      expect(html).toContain(`command="show-modal" commandfor="${id}"`);
+      expect(html).toContain(`<dialog id="${id}"`);
     }
     const blocked = await createSite(app, owner, "admin");
     expect(blocked.status).toBe(400);

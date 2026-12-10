@@ -281,12 +281,12 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
   });
 });
 
-describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent views", () => {
+describe("Sites, site editing, tokens, and IndieAuth consent views", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
 
-  it("renders #17 /admin overview with site/token counts, default site, copyable discovery tags, and /admin/logout", async () => {
+  it("admin-ui/ISC-5: shows Site actions and account controls on the Sites landing page", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -307,27 +307,27 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       testEnv,
     );
 
-    const overviewHtml = await (
+    const sitesHtml = await (
       await app.fetch(
-        new Request("http://localhost:8787/admin", {
+        new Request("http://localhost:8787/admin/sites", {
           headers: { Cookie: cookieHeader },
         }),
         testEnv,
       )
     ).text();
 
-    expect(overviewHtml).toContain("Signed in as owner");
-    expect(overviewHtml).toContain("Configured sites");
-    expect(overviewHtml).toContain("Main Site");
-    expect(overviewHtml).toContain("http://localhost:8787/micropub");
-    expect(overviewHtml).not.toContain(
-      "http://localhost:8787/.well-known/oauth-authorization-server",
-    );
-    expect(overviewHtml).not.toContain('id="overview-discovery-tags"');
-    expect(overviewHtml).toContain('action="/admin/logout"');
+    expect(sitesHtml).toContain("<h1>Sites</h1>");
+    expect(sitesHtml).toContain("Main Site");
+    for (const section of ["posts", "media", "tokens", "edit"]) {
+      expect(sitesHtml).toContain(`href="/admin/sites/main-site/${section}/"`);
+    }
+    expect(sitesHtml).not.toContain("Active access tokens");
+    expect(sitesHtml).not.toContain("Delete site");
+    expect(sitesHtml).toContain('action="/admin/logout"');
+    expect(sitesHtml).toContain('action="/admin/logout-all"');
   });
 
-  it("renders #18 /admin/sites with <details> edit drawers, Deploy Hook URL labels, inline 400 validation errors, and notices", async () => {
+  it("preserves the Add site form and its validation errors on the Sites page", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -379,11 +379,11 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
       )
     ).text();
     expect(sitesHtml).toContain("Site created.");
-    expect(sitesHtml).toContain('<details class="edit-drawer"');
-    expect(sitesHtml).toContain('data-warn-unsaved="true"');
+    expect(sitesHtml).toContain('<details id="add-site"');
+    expect(sitesHtml).toContain('href="/admin/sites/docs-site/edit/"');
   });
 
-  it("renders #19 site Tokens page with the access picker, revoke/delete dialogs, status filter, inline 400 errors, and minted summary without offsetWidth", async () => {
+  it("admin-ui/ISC-7, admin-ui/ISC-8, admin-ui/ISC-9: lists tokens, reopens creation on validation errors, and confirms revoke and delete", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -426,6 +426,7 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(badMintHtml).toContain("Preserved Token Name");
     expect(badMintHtml).toContain("Unsupported scope(s)");
     expect(badMintHtml).toContain("data-access-picker");
+    expect(badMintHtml).toMatch(/<dialog id="mint-token"[^>]* open/);
 
     const mintedRes = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/`, {
@@ -462,6 +463,10 @@ describe("Issues #17-#20: admin overview, sites, tokens, and IndieAuth consent v
     expect(activeFilterHtml).toContain(`href="/admin/sites/${siteSlug}/tokens/?status=active"`);
     expect(activeFilterHtml).toContain("Revoke CLI Consumer?");
     expect(activeFilterHtml).toContain("Delete CLI Consumer?");
+    expect(activeFilterHtml).toContain('value="read-only" checked');
+    expect(activeFilterHtml.indexOf("Revoke CLI Consumer?")).toBeLessThan(
+      activeFilterHtml.indexOf('<dialog id="mint-token"'),
+    );
   });
 
   it("renders Site consent with editable scope checkboxes and supports custom approval", async () => {

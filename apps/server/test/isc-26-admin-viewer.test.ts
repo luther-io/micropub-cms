@@ -237,7 +237,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(photoHtml).toContain('<span class="tag tag-accent">Photo</span>');
   });
 
-  it("server/ISC-26: shows a Site's Media Assets newest first as thumbnails", async () => {
+  it("server/ISC-26 and admin-ui/ISC-10: shows newest-first thumbnails and previews for the selected Site", async () => {
     const { app, token, tokenB, siteA, siteB, page } = await seed();
 
     async function upload(file: File, destination?: string): Promise<string> {
@@ -266,9 +266,26 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     const res = await page(`/admin/sites/${siteA.slug}/media/`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain(`<img src="${secondUrl}" alt="second.gif"`);
-    expect(html).toContain(`<img src="${firstUrl}" alt="first.png"`);
-    expect(html.indexOf(secondUrl)).toBeLessThan(html.indexOf(firstUrl));
+    const media = await app.fetch(
+      new Request("http://localhost:8787/media?q=source", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      testEnv,
+    );
+    const { items } = (await media.json()) as {
+      items: Array<{ url: string; variants: { "480"?: { url: string }; "960"?: { url: string } } }>;
+    };
+    expect(items.map((item) => item.url)).toEqual([secondUrl, firstUrl]);
+    expect(html).toContain(
+      `<img src="${items[0]!.variants["480"]?.url ?? secondUrl}" alt="second.gif"`,
+    );
+    expect(html).toContain(
+      `<img src="${items[1]!.variants["480"]?.url ?? firstUrl}" alt="first.png"`,
+    );
+    expect(html.indexOf("second.gif")).toBeLessThan(html.indexOf("first.png"));
+    expect(html).toMatch(/data-preview-dialog="media-preview-/);
+    expect(html).toMatch(/<dialog id="media-preview-/);
+    expect(html).toContain(`action="/admin/sites/${siteA.slug}/media/backfill/"`);
     expect(html).toContain("image/webp ·");
     expect(html).toContain("Page 1 of 1 · 2 images");
     expect(html).not.toContain(otherSiteUrl);
@@ -278,11 +295,11 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/media/?page=1`);
 
     const siteBHtml = await (await page(`/admin/sites/${siteB.slug}/media/`)).text();
-    expect(siteBHtml).toContain(`<img src="${otherSiteUrl}" alt="other-site.webp"`);
+    expect(siteBHtml).toContain(`href="${otherSiteUrl}"`);
     expect(siteBHtml).not.toContain(firstUrl);
   });
 
-  it("server/ISC-26: requires an Admin Session, hides other accounts' content, and offers no write controls", async () => {
+  it("server/ISC-26: requires an Admin Session and prevents editing Posts or Media Assets", async () => {
     const { app, siteA, siteB, createPost, page, postPathFor } = await seed();
     const sitePath = `/admin/sites/${siteA.slug}`;
     const ownUrl = await createPost({ name: ["Mine"], content: ["Body"] });
@@ -336,7 +353,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
     expect(await (await page(`${sitePath}/posts/`)).text()).not.toContain("Secret Post");
 
-    // The only form on the viewer pages is Sign Out, and the routes accept no writes.
+    // Session actions are available here. The read-only content routes accept no POSTs.
     const ownPath = await postPathFor(ownUrl);
     for (const path of [
       `${sitePath}/posts/`,
@@ -344,8 +361,10 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       `${sitePath}/media/`,
     ]) {
       const html = await (await page(path)).text();
-      expect(html.match(/<form\b[^>]*>/g)).toEqual(['<form method="post" action="/admin/logout">']);
-      expect(html).not.toContain("<dialog");
+      expect(html.match(/<form\b[^>]*>/g)).toEqual([
+        '<form method="post" action="/admin/logout">',
+        '<form method="post" action="/admin/logout-all">',
+      ]);
 
       const write = await app.fetch(
         new Request(`http://localhost:8787${path}`, { method: "POST" }),
@@ -364,7 +383,6 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       expect(sitesHtml).toContain(`href="/admin/sites/${site.slug}/media/"`);
       expect(sitesHtml).toContain(`href="/admin/sites/${site.slug}/tokens/"`);
     }
-    expect(sitesHtml).toContain("deletes its access tokens.");
 
     const postsHtml = await (await page(`/admin/sites/${siteA.slug}/posts/`)).text();
     expect(postsHtml).toContain("No posts on this site yet.");
@@ -389,22 +407,24 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
   });
 
-  it("server/ISC-2: drops the top-level Tokens nav and links the overview to each site's Tokens page", async () => {
+  it("admin-ui/ISC-6: puts each Site's sections in the same navigation with the current section selected", async () => {
     const { siteA, siteB, page } = await seed();
-
+    const sections = ["posts", "media", "tokens"];
     const sitesHtml = await (await page("/admin/sites")).text();
     expect(sitesHtml).not.toContain('href="/admin/tokens"');
-
-    const overviewHtml = await (await page("/admin")).text();
-    expect(overviewHtml).not.toContain('href="/admin/tokens"');
-    expect(overviewHtml).not.toContain("Mint access token");
-    expect(overviewHtml).toMatch(
-      /<a href="\/admin\/sites" class="btn btn-primary">\s*Manage sites\s*<\/a>/,
-    );
     for (const site of [siteA, siteB]) {
-      expect(overviewHtml).toContain(`href="/admin/sites/${site.slug}/tokens/"`);
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.slug}/tokens/"`);
+      for (const active of sections) {
+        const html = await (await page(`/admin/sites/${site.slug}/${active}/`)).text();
+        expect(html).toContain('aria-label="Site content"');
+        expect(html).toContain(
+          `href="/admin/sites/${site.slug}/">${site.slug === siteA.slug ? "Site A" : "Site B"}</a>`,
+        );
+        for (const section of sections) {
+          const link = `href="/admin/sites/${site.slug}/${section}/" class="filter-pill"`;
+          expect(html).toContain(section === active ? `${link} aria-current="true"` : `${link}>`);
+        }
+      }
     }
-    expect(overviewHtml).toMatch(/Site A<\/a>: 1 active/);
-    expect(overviewHtml).toMatch(/Site B<\/a>: 1 active/);
   });
 });

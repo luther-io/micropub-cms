@@ -2,7 +2,7 @@ import type { MediaExif } from "../media/exif";
 import type { PublicMediaVariants } from "../media/media-service";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
-import { PageShell, renderDocument } from "./components";
+import { AdminDialog, DialogClose, PageShell, renderDocument } from "./components";
 import type { NoticeBanner } from "./notices";
 
 /** Page position for a read-only viewer list. */
@@ -91,7 +91,7 @@ export function SiteViewerHeader({
 }: {
   site: SiteRecord;
   active?: SiteSection;
-  subtitle: string;
+  subtitle?: string;
   heading?: string;
 }) {
   return (
@@ -104,7 +104,7 @@ export function SiteViewerHeader({
       <div class="page-header-row">
         <div>
           <h1>{heading}</h1>
-          <p class="subtitle">{subtitle}</p>
+          {subtitle && <p class="subtitle">{subtitle}</p>}
         </div>
         <nav class="filter-bar" aria-label="Site content">
           {SITE_SECTIONS.map((section) => (
@@ -213,7 +213,8 @@ export function AdminPostsPage({
       <SiteViewerHeader
         site={site}
         active="posts"
-        subtitle="Everything stored for this site, newest first. Read-only: create and edit posts in your Micropub client."
+        heading="Posts"
+        subtitle="Create and edit posts from your Micropub client."
       />
 
       <section class="panel" aria-labelledby="posts-heading">
@@ -312,24 +313,15 @@ export function AdminPostDetailPage({
       showSettings={showSettings}
       csrfToken={csrfToken}
     >
-      <div class="page-header">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <a href="/admin/sites">Sites</a>
-          <span aria-hidden="true">/</span>
-          <a href={siteViewerPath(site.slug, "posts")}>{site.name}</a>
-          <span aria-hidden="true">/</span>
-          <span>Post</span>
-        </nav>
-        <div class="viewer-toolbar">
-          <div class="token-title-row">
-            <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
-            <PostStatusTag post={post} />
-          </div>
-          <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
-            Back to posts
-          </a>
+      <SiteViewerHeader site={site} active="posts" heading={postHeading(post)} />
+      <div class="viewer-toolbar">
+        <div class="token-title-row">
+          <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
+          <PostStatusTag post={post} />
         </div>
-        <h1>{postHeading(post)}</h1>
+        <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
+          Back to posts
+        </a>
       </div>
 
       <section class="panel" aria-labelledby="post-properties-heading">
@@ -498,7 +490,8 @@ export function AdminMediaPage({
       <SiteViewerHeader
         site={site}
         active="media"
-        subtitle="Images uploaded to this site, newest first. Read-only: upload from your Micropub client."
+        heading="Media"
+        subtitle="Upload images from your Micropub client."
       />
 
       <section class="panel" aria-labelledby="media-heading">
@@ -525,11 +518,21 @@ export function AdminMediaPage({
               });
               const cameraSummary = formatCameraExifSummary(asset.exif);
               const captureSummary = formatCaptureWallClock(asset.exif);
+              const thumbnail = variantEntries[0]?.url ?? asset.url;
+              const preview = asset.variants["960"]?.url ?? variantEntries.at(-1)?.url ?? asset.url;
+              const dialogId = `media-preview-${asset.id}`;
+              const fileInfo = `${asset.contentType} · ${formatBytes(asset.sizeBytes)}`;
               return (
                 <figure key={asset.id} class="media-card">
-                  <a class="media-thumb" href={asset.url} rel="noopener noreferrer">
+                  <a
+                    class="media-thumb"
+                    href={preview}
+                    rel="noopener noreferrer"
+                    data-preview-dialog={dialogId}
+                    aria-label={`Preview ${asset.filename}`}
+                  >
                     <img
-                      src={asset.url}
+                      src={thumbnail}
                       alt={asset.filename}
                       loading="lazy"
                       referrerpolicy="no-referrer"
@@ -537,14 +540,29 @@ export function AdminMediaPage({
                   </a>
                   <figcaption>
                     <span translate="no">{asset.filename}</span>
+                    <span class="muted">{fileInfo}</span>
                     <span class="muted">
-                      {asset.contentType} · {formatBytes(asset.sizeBytes)}
+                      <RelativeTime iso={asset.createdAt} />
+                    </span>
+                  </figcaption>
+                  <AdminDialog id={dialogId} title={asset.filename} wide>
+                    <img
+                      class="preview-image"
+                      src={preview}
+                      alt={asset.filename}
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                    />
+                    <p class="muted">
+                      {fileInfo}
                       {asset.width !== null && asset.height !== null
                         ? ` · ${asset.width}×${asset.height}`
                         : ""}
-                    </span>
+                      {" · "}
+                      <RelativeTime iso={asset.createdAt} />
+                    </p>
                     {variantEntries.length > 0 && (
-                      <span class="muted" translate="no">
+                      <p class="muted" translate="no">
                         WebP:{" "}
                         {variantEntries.map((entry, idx) => (
                           <span key={entry.tier}>
@@ -554,14 +572,22 @@ export function AdminMediaPage({
                             </a>
                           </span>
                         ))}
-                      </span>
+                      </p>
                     )}
-                    {cameraSummary && <span class="muted">{cameraSummary}</span>}
-                    {captureSummary && <span class="muted">{captureSummary}</span>}
-                    <span class="muted">
-                      <RelativeTime iso={asset.createdAt} />
-                    </span>
-                  </figcaption>
+                    {cameraSummary && <p class="muted">{cameraSummary}</p>}
+                    {captureSummary && <p class="muted">{captureSummary}</p>}
+                    <div class="actions">
+                      <a
+                        class="btn btn-secondary"
+                        href={preview}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open image
+                      </a>
+                      <DialogClose id={dialogId} label="Close" />
+                    </div>
+                  </AdminDialog>
                 </figure>
               );
             })}

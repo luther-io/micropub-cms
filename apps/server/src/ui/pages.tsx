@@ -22,7 +22,10 @@ export function HomePage() {
         <div class="panel-body stack-sm">
           <ol class="stack-sm">
             <li>Sign in to the CMS.</li>
-            <li>Open Sites and copy the site's sign-in address.</li>
+            <li>
+              Open Edit site details for your site and copy its sign-in address under IndieWeb
+              connection details.
+            </li>
             <li>Enter that address in your app to sign in.</li>
           </ol>
           <div class="actions">

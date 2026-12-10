@@ -24,7 +24,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     siteUrl: string,
   ): Promise<string> {
     const adminRes = await app.fetch(
-      new Request("http://localhost:8787/admin", { headers: { Cookie: cookieHeader } }),
+      new Request("http://localhost:8787/admin/sites", { headers: { Cookie: cookieHeader } }),
       testEnv,
     );
     const adminCsrf = (await adminRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;

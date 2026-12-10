@@ -132,7 +132,7 @@ export async function loginViaMockGitHub(
   let csrfToken = "";
   if (callbackRes.status === 302 && cookieHeader.includes("mpub_session=")) {
     const adminRes = await app.fetch(
-      new Request("http://localhost:8787/admin", {
+      new Request("http://localhost:8787/admin/sites", {
         headers: { Cookie: cookieHeader },
       }),
       envBindings,

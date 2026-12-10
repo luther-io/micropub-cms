@@ -44,7 +44,7 @@ import { handleRuleError } from "../sites/handle";
 import { SiteEditConflictError, type SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
-  renderAdminOverviewPage,
+  renderAdminSiteEditPage,
   renderAdminPostDetailPage,
   renderAdminPostsPage,
   renderAdminSettingsPage,
@@ -54,6 +54,7 @@ import {
   renderLoginPage,
   renderMintedTokenPage,
   resolveNotice,
+  type SiteFormValues,
   type TokenStatusFilter,
 } from "../ui";
 import { renderAdminSitePage, siteViewerPath } from "../ui/viewer-pages";
@@ -282,26 +283,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     return c.redirect("/login?notice=sessions_revoked", 302);
   });
 
-  app.get("/admin", requireAdminSession, async (c) => {
-    const config = getAppConfig(c);
-    const user = c.get("sessionUser");
-    const { sites: siteRepo, tokens: tokenRepo } = getAppRepos(c);
-    const [sites, tokens, csrfToken] = await Promise.all([
-      siteRepo.listByUser(user.id),
-      tokenRepo.listByUser(user.id),
-      createAdminCsrfToken(user.id, config),
-    ]);
-    return c.html(
-      renderAdminOverviewPage({
-        username: user.username,
-        serverBaseUrl: config.serverBaseUrl,
-        sites,
-        tokens,
-        csrfToken,
-        notice: resolveNotice(c.req.query("notice")),
-        showSettings: user.role === "super_admin",
-      }),
-    );
+  app.get("/admin", requireAdminSession, (c) => {
+    const query = new URL(c.req.url).search;
+    return c.redirect(`/admin/sites${query}`, 302);
   });
 
   app.get("/admin/settings/", requireAdminSession, requireSuperAdmin, async (c) => {
@@ -554,15 +538,24 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const handleInput = body.handle === undefined ? body.slug : body.handle;
     const rawSiteUrl = body.site_url ?? body.siteUrl;
     const siteUrlInput = rawSiteUrl === undefined ? undefined : String(rawSiteUrl).trim();
+    const editValues: SiteFormValues = {
+      name: String(body.name ?? target.name),
+      handle: String(handleInput ?? target.slug),
+      siteUrl: siteUrlInput ?? target.siteUrl,
+      mediaBaseUrl: hasMediaBaseUrl ? String(rawMediaBaseUrl ?? "") : (target.mediaBaseUrl ?? ""),
+      deployWebhookUrl: hasDeployWebhookUrl
+        ? String(rawDeployWebhookUrl ?? "")
+        : (target.deployWebhookUrl ?? ""),
+      isDefault: target.isDefault || body.is_default === "true",
+    };
     try {
       if (handleInput !== undefined && typeof handleInput !== "string") {
         throw new Error("Handle must be a string.");
       }
       const editRevision = body.site_edit_revision;
       const requiresEditRevision =
-        handleInput !== undefined &&
-        handleInput.trim() !== target.slug &&
-        (!isJsonBody || editRevision !== undefined);
+        editRevision !== undefined ||
+        (!isJsonBody && handleInput !== undefined && handleInput.trim() !== target.slug);
       if (requiresEditRevision && editRevision !== String(target.editRevision)) {
         throw new SiteEditConflictError();
       }
@@ -609,49 +602,30 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
       return c.redirect("/admin/sites?notice=site_updated", 303);
     } catch (error) {
-      if (error instanceof SiteEditConflictError) {
-        return adminMutationError(c, {
-          status: 409,
-          isJsonBody,
-          error: "conflict",
-          heading: "This Site has changed",
-          message: error.message,
-          backHref: "/admin/sites",
-          backLabel: "Reload Sites",
-        });
-      }
+      const conflict = error instanceof SiteEditConflictError;
       const message = error instanceof Error ? error.message : "Invalid site data";
+      const status = conflict ? 409 : 400;
       if (wantsJsonResponse(c, isJsonBody)) {
-        return c.json({ error: "invalid_request", error_description: message }, 400);
+        return c.json(
+          { error: conflict ? "conflict" : "invalid_request", error_description: message },
+          status,
+        );
       }
-      const [sites, csrfToken] = await Promise.all([
-        siteRepo.listByUser(user.id),
-        createAdminCsrfToken(user.id, config),
-      ]);
+      const csrfToken = await createAdminCsrfToken(user.id, config);
       return c.html(
-        renderAdminSitesPage({
-          sites,
+        renderAdminSiteEditPage({
+          site: target,
           csrfToken,
-          serverHost: new URL(config.serverBaseUrl).host,
           serverBaseUrl: config.serverBaseUrl,
-          editingSiteId: siteId,
-          editError: message,
-          editValues: {
-            name: String(body.name ?? ""),
-            handle: String(
-              body.handle ?? body.slug ?? sites.find((s) => s.id === siteId)?.slug ?? "",
-            ),
-            siteUrl: String(body.site_url ?? body.siteUrl ?? ""),
-            mediaBaseUrl:
-              hasMediaBaseUrl && rawMediaBaseUrl !== null ? String(rawMediaBaseUrl) : "",
-            deployWebhookUrl:
-              hasDeployWebhookUrl && rawDeployWebhookUrl !== null
-                ? String(rawDeployWebhookUrl)
-                : "",
-          },
+          error: conflict
+            ? "This site has changed. Reload site details before saving again."
+            : message,
+          values: editValues,
+          conflict,
+          editRevision: conflict ? String(body.site_edit_revision ?? "") : undefined,
           showSettings: user.role === "super_admin",
         }),
-        400,
+        status,
       );
     }
   });
@@ -746,9 +720,25 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const url = new URL(c.req.url);
     return c.redirect(`${url.pathname}/${url.search}`, 301);
   };
-  for (const path of ["", "/posts", "/media", "/tokens", "/posts/:type/:slug"]) {
+  for (const path of ["", "/edit", "/posts", "/media", "/tokens", "/posts/:type/:slug"]) {
     app.get(`/admin/sites/:handle${path}`, requireAdminSession, slashRedirect);
   }
+
+  app.get("/admin/sites/:handle/edit/", requireAdminSession, async (c) => {
+    const site = await ownedSiteByHandle(c);
+    if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const csrfToken = await createAdminCsrfToken(user.id, config);
+    return c.html(
+      renderAdminSiteEditPage({
+        site,
+        csrfToken,
+        serverBaseUrl: config.serverBaseUrl,
+        showSettings: user.role === "super_admin",
+      }),
+    );
+  });
 
   app.get("/admin/sites/:handle/", requireAdminSession, async (c) => {
     const site = await ownedSiteByHandle(c);
