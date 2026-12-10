@@ -185,17 +185,18 @@ Now that `<env>` exists and both its protection rules and the `main` ruleset are
 
 Set the discrete **Environment Variables** (`gh variable set <NAME> --env <env> --body "<VALUE>"`):
 
-| Variable               | Required | Purpose                                                                       |
-| ---------------------- | -------- | ----------------------------------------------------------------------------- |
-| `WORKER_NAME`          | Yes      | Cloudflare Worker name (lowercase alphanumeric + hyphens)                     |
-| `D1_DATABASE_NAME`     | Yes      | Cloudflare D1 database name                                                   |
-| `R2_BUCKET_NAME`       | Yes      | Cloudflare R2 bucket name                                                     |
-| `SERVER_BASE_URL`      | Yes      | Public HTTPS origin of this Worker (no trailing slash)                        |
-| `MEDIA_BASE_URL`       | Yes      | Public HTTPS media origin (`<SERVER_BASE_URL>/media-files` or custom R2 CDN)  |
-| `OAUTH_CLIENT_ID`      | Yes      | Non-secret GitHub OAuth App Client ID for `<env>` (GitHub forbids `GITHUB_*`) |
-| `ALLOWED_GITHUB_USERS` | Yes      | Comma-separated allowlisted GitHub usernames (fail-closed)                    |
-| `CUSTOM_DOMAIN`        | Optional | Single custom domain hostname (mutually exclusive with `ROUTES_JSON`)         |
-| `ROUTES_JSON`          | Optional | Custom Wrangler `routes` JSON array (mutually exclusive with `CUSTOM_DOMAIN`) |
+| Variable                   | Required | Purpose                                                                         |
+| -------------------------- | -------- | ------------------------------------------------------------------------------- |
+| `WORKER_NAME`              | Yes      | Cloudflare Worker name (lowercase alphanumeric + hyphens)                       |
+| `D1_DATABASE_NAME`         | Yes      | Cloudflare D1 database name                                                     |
+| `R2_BUCKET_NAME`           | Yes      | Cloudflare R2 bucket name for public WebP Display Variants                      |
+| `R2_ORIGINALS_BUCKET_NAME` | Yes      | Separate private Cloudflare R2 bucket name for raw originals (no public domain) |
+| `SERVER_BASE_URL`          | Yes      | Public HTTPS origin of this Worker (no trailing slash)                          |
+| `MEDIA_BASE_URL`           | Yes      | Public HTTPS media origin (`<SERVER_BASE_URL>/media-files` or custom R2 CDN)    |
+| `OAUTH_CLIENT_ID`          | Yes      | Non-secret GitHub OAuth App Client ID for `<env>` (GitHub forbids `GITHUB_*`)   |
+| `ALLOWED_GITHUB_USERS`     | Yes      | Comma-separated allowlisted GitHub usernames (fail-closed)                      |
+| `CUSTOM_DOMAIN`            | Optional | Single custom domain hostname (mutually exclusive with `ROUTES_JSON`)           |
+| `ROUTES_JSON`              | Optional | Custom Wrangler `routes` JSON array (mutually exclusive with `CUSTOM_DOMAIN`)   |
 
 Set the remaining **Environment Secrets** (`CLOUDFLARE_API_TOKEN` was set out-of-band by the human in Step 7):
 

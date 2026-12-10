@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import type { Hono } from "hono";
 import type { GitHubOAuthClient, GitHubUserProfile } from "../src/auth/github";
 import type { Bindings } from "../src/env";
@@ -158,20 +159,185 @@ export type SampleImageType =
   | "image/gif"
   | "image/avif";
 
-const SAMPLE_IMAGE_HEADERS: Record<SampleImageType, number[]> = {
-  "image/jpeg": [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01],
-  "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d],
-  "image/webp": [0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50],
-  "image/gif": [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00],
-  "image/avif": [
-    0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0x00, 0x00, 0x00, 0x00,
-    0x61, 0x76, 0x69, 0x66, 0x6d, 0x69, 0x66, 0x31,
-  ],
+const BASE_SAMPLE_IMAGES: Record<SampleImageType, Uint8Array> = {
+  "image/jpeg": new Uint8Array([
+    255, 216, 255, 219, 0, 67, 0, 16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40,
+    26, 24, 22, 22, 24, 49, 35, 37, 29, 40, 58, 51, 61, 60, 57, 51, 56, 55, 64, 72, 92, 78, 64, 68,
+    87, 69, 55, 56, 80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92,
+    101, 103, 99, 255, 219, 0, 67, 1, 17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    99, 255, 192, 0, 17, 8, 0, 1, 0, 1, 3, 1, 34, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0, 21, 0, 1, 1,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 255, 196, 0, 20, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 255, 196, 0, 20, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5,
+    255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 218, 0, 12, 3, 1,
+    0, 2, 17, 3, 17, 0, 63, 0, 170, 1, 49, 239, 255, 217,
+  ]),
+  "image/png": new Uint8Array([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 22, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0,
+    0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 168, 216, 242, 1, 0, 3, 196,
+    2, 29, 55, 30, 248, 155, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+  ]),
+  "image/webp": new Uint8Array([
+    82, 73, 70, 70, 30, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 17, 0, 0, 0, 47, 0, 0, 0, 0, 7, 80,
+    218, 226, 21, 190, 255, 129, 136, 232, 127, 0, 0,
+  ]),
+  "image/gif": new Uint8Array([
+    71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 76, 105, 113, 120, 180, 240, 33, 249, 4, 5, 0, 0,
+    0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 76, 1, 0, 59,
+  ]),
+  "image/avif": new Uint8Array([
+    0, 0, 0, 28, 102, 116, 121, 112, 97, 118, 105, 102, 0, 0, 0, 0, 109, 105, 102, 49, 97, 118, 105,
+    102, 109, 105, 97, 102, 0, 0, 0, 214, 109, 101, 116, 97, 0, 0, 0, 0, 0, 0, 0, 33, 104, 100, 108,
+    114, 0, 0, 0, 0, 0, 0, 0, 0, 112, 105, 99, 116, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    34, 105, 108, 111, 99, 0, 0, 0, 0, 68, 64, 0, 1, 0, 1, 0, 0, 0, 0, 0, 250, 0, 1, 0, 0, 0, 0, 0,
+    0, 0, 34, 0, 0, 0, 35, 105, 105, 110, 102, 0, 0, 0, 0, 0, 1, 0, 0, 0, 21, 105, 110, 102, 101, 2,
+    0, 0, 0, 0, 1, 0, 0, 97, 118, 48, 49, 0, 0, 0, 0, 14, 112, 105, 116, 109, 0, 0, 0, 0, 0, 1, 0,
+    0, 0, 86, 105, 112, 114, 112, 0, 0, 0, 56, 105, 112, 99, 111, 0, 0, 0, 12, 97, 118, 49, 67, 129,
+    32, 2, 0, 0, 0, 0, 20, 105, 115, 112, 101, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 16, 112,
+    105, 120, 105, 0, 0, 0, 0, 3, 8, 8, 8, 0, 0, 0, 22, 105, 112, 109, 97, 0, 0, 0, 0, 0, 0, 0, 1,
+    0, 1, 3, 129, 2, 3, 0, 0, 0, 42, 109, 100, 97, 116, 18, 0, 10, 7, 56, 0, 6, 144, 16, 208, 105,
+    50, 21, 26, 194, 98, 228, 224, 0, 20, 0, 0, 144, 53, 142, 60, 125, 43, 16, 66, 176, 47, 60, 44,
+  ]),
 };
+// Fix byte 15 of BASE_SAMPLE_IMAGES["image/png"] IHDR ASCII 'R' (82).
+BASE_SAMPLE_IMAGES["image/png"][15] = 82;
 
-/** Minimal bytes carrying a real image signature; `seed` varies the payload (and so the SHA-256). */
+function pngCrc32(buf: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i]!;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+export function buildPngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length, false);
+  for (let i = 0; i < 4; i++) {
+    out[4 + i] = type.charCodeAt(i);
+  }
+  out.set(data, 8);
+  dv.setUint32(8 + data.length, pngCrc32(out.subarray(4, 8 + data.length)), false);
+  return out;
+}
+
+/** Build a valid RGB PNG of arbitrary dimensions with optional `eXIf` TIFF payload and seed. */
+export function buildSolidPngBytes(options: {
+  width: number;
+  height: number;
+  rgb?: readonly [number, number, number];
+  exifTiff?: Uint8Array;
+  seed?: string;
+}): Uint8Array {
+  const { width, height, rgb = [80, 140, 210], exifTiff, seed } = options;
+  const ihdr = new Uint8Array(13);
+  const ihdrView = new DataView(ihdr.buffer);
+  ihdrView.setUint32(0, width, false);
+  ihdrView.setUint32(4, height, false);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+
+  const rowStride = 1 + width * 3;
+  const raw = new Uint8Array(height * rowStride);
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * rowStride;
+    raw[rowStart] = 0;
+    for (let x = 0; x < width; x++) {
+      const px = rowStart + 1 + x * 3;
+      raw[px] = rgb[0];
+      raw[px + 1] = rgb[1];
+      raw[px + 2] = rgb[2];
+    }
+  }
+
+  const compressed = new Uint8Array(deflateSync(raw, { level: 1 }));
+  const chunks: Uint8Array[] = [
+    new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+    buildPngChunk("IHDR", ihdr),
+  ];
+  if (exifTiff) {
+    chunks.push(buildPngChunk("eXIf", exifTiff));
+  }
+  if (seed) {
+    const seedBytes = new TextEncoder().encode(`seed\0${seed}`);
+    chunks.push(buildPngChunk("tEXt", seedBytes));
+  }
+  chunks.push(buildPngChunk("IDAT", compressed));
+  chunks.push(buildPngChunk("IEND", new Uint8Array(0)));
+
+  let total = 0;
+  for (const part of chunks) total += part.length;
+  const out = new Uint8Array(total);
+  let cursor = 0;
+  for (const part of chunks) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  return out;
+}
+
+/** Valid 1×1 decodable image bytes; `seed` varies an ancillary metadata comment (and the SHA-256). */
 export function sampleImageBytes(type: SampleImageType, seed = "default"): Uint8Array {
-  return new Uint8Array([...SAMPLE_IMAGE_HEADERS[type], ...new TextEncoder().encode(seed)]);
+  const seedBytes = new TextEncoder().encode(seed);
+  if (type === "image/jpeg") {
+    const base = BASE_SAMPLE_IMAGES["image/jpeg"];
+    const segLen = 2 + seedBytes.length;
+    const out = new Uint8Array(base.length + 2 + segLen);
+    out.set(base.subarray(0, 2), 0);
+    out[2] = 0xff;
+    out[3] = 0xfe;
+    out[4] = (segLen >> 8) & 0xff;
+    out[5] = segLen & 0xff;
+    out.set(seedBytes, 6);
+    out.set(base.subarray(2), 6 + seedBytes.length);
+    return out;
+  }
+  if (type === "image/png") {
+    const base = BASE_SAMPLE_IMAGES["image/png"];
+    const textChunk = buildPngChunk("tEXt", new TextEncoder().encode(`seed\0${seed}`));
+    const iendOffset = base.length - 12;
+    const out = new Uint8Array(base.length + textChunk.length);
+    out.set(base.subarray(0, iendOffset), 0);
+    out.set(textChunk, iendOffset);
+    out.set(base.subarray(iendOffset), iendOffset + textChunk.length);
+    return out;
+  }
+  if (type === "image/webp") {
+    const base = BASE_SAMPLE_IMAGES["image/webp"];
+    const pad = seedBytes.length % 2;
+    const extra = 8 + seedBytes.length + pad;
+    const out = new Uint8Array(base.length + extra);
+    out.set(base, 0);
+    const dv = new DataView(out.buffer);
+    dv.setUint32(4, dv.getUint32(4, true) + extra, true);
+    out.set([83, 69, 69, 68], base.length);
+    dv.setUint32(base.length + 4, seedBytes.length, true);
+    out.set(seedBytes, base.length + 8);
+    return out;
+  }
+  if (type === "image/gif") {
+    const base = BASE_SAMPLE_IMAGES["image/gif"];
+    const sub = seedBytes.subarray(0, 255);
+    const ext = new Uint8Array([0x21, 0xfe, sub.length, ...sub, 0x00]);
+    const out = new Uint8Array(base.length + ext.length);
+    out.set(base.subarray(0, base.length - 1), 0);
+    out.set(ext, base.length - 1);
+    out[out.length - 1] = 0x3b;
+    return out;
+  }
+  const base = BASE_SAMPLE_IMAGES["image/avif"];
+  const boxLen = 8 + seedBytes.length;
+  const out = new Uint8Array(base.length + boxLen);
+  out.set(base, 0);
+  new DataView(out.buffer).setUint32(base.length, boxLen, false);
+  out.set([102, 114, 101, 101], base.length + 4);
+  out.set(seedBytes, base.length + 8);
+  return out;
 }
 
 export function sampleImageFile(type: SampleImageType, name: string, seed = "default"): File {

@@ -10,6 +10,7 @@ const VALID_ENV = {
   D1_DATABASE_NAME: "micropub-cms-staging",
   D1_DATABASE_ID: "11111111-2222-4333-8444-555555555555",
   R2_BUCKET_NAME: "micropub-cms-media-staging",
+  R2_ORIGINALS_BUCKET_NAME: "micropub-cms-originals-staging",
   SERVER_BASE_URL: "https://cms-staging.example.com/",
   MEDIA_BASE_URL: "https://media-staging.example.com/",
   GITHUB_CLIENT_ID: "Iv23liExampleClientId",
@@ -47,7 +48,14 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
           binding: "MEDIA",
           bucket_name: "micropub-cms-media-staging",
         },
+        {
+          binding: "MEDIA_ORIGINALS",
+          bucket_name: "micropub-cms-originals-staging",
+        },
       ],
+      images: {
+        binding: "IMAGES",
+      },
       vars: {
         SERVER_BASE_URL: "https://cms-staging.example.com",
         MEDIA_BASE_URL: "https://media-staging.example.com",

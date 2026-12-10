@@ -2,9 +2,17 @@ import { Hono } from "hono";
 import { requireBearerToken } from "../auth/bearer";
 import { resolveTargetSiteOrError } from "../auth/guards";
 import { BodyTooLargeError, readFormDataWithLimit } from "../body-limit";
-import { getAppConfig, getAppRepos, getMediaStore, type AppEnv } from "../context";
+import {
+  getAppConfig,
+  getAppRepos,
+  getImageProcessor,
+  getMediaStore,
+  getOriginalsStore,
+  type AppEnv,
+} from "../context";
 import {
   buildMediaUrl,
+  buildPublicMediaVariants,
   isMediaKey,
   MAX_MEDIA_BYTES,
   MediaError,
@@ -54,6 +62,10 @@ export function createMediaRoutes(): Hono<AppEnv> {
         name: asset.filename,
         "content-type": asset.contentType,
         size: asset.sizeBytes,
+        width: asset.width,
+        height: asset.height,
+        variants: buildPublicMediaVariants(resolved.site, config.mediaBaseUrl, asset.variants),
+        exif: asset.exif,
       })),
       paging: { limit, offset, total, hasMore: offset + items.length < total },
     });
@@ -120,6 +132,8 @@ export function createMediaRoutes(): Hono<AppEnv> {
       const asset = await storeMediaAsset({
         mediaRepo,
         mediaStore: getMediaStore(c),
+        originalsStore: getOriginalsStore(c),
+        imageProcessor: getImageProcessor(c),
         site: resolved.site,
         file,
       });

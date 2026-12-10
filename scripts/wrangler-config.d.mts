@@ -8,6 +8,9 @@ export interface WranglerBaseConfig {
     database_id?: string;
     migrations_dir?: string;
   }>;
+  images?: {
+    binding?: string;
+  };
 }
 
 export interface RenderedWranglerConfig {
@@ -24,9 +27,12 @@ export interface RenderedWranglerConfig {
     migrations_dir: string;
   }>;
   r2_buckets: Array<{
-    binding: "MEDIA";
+    binding: "MEDIA" | "MEDIA_ORIGINALS";
     bucket_name: string;
   }>;
+  images: {
+    binding: string;
+  };
   vars: {
     SERVER_BASE_URL: string;
     MEDIA_BASE_URL: string;

@@ -452,11 +452,41 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
                   example: {
                     items: [
                       {
-                        url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset.jpg",
+                        url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset-w960.webp",
                         published: "2026-11-29T12:00:00.000Z",
                         name: "sunset.jpg",
-                        "content-type": "image/jpeg",
-                        size: 482113,
+                        "content-type": "image/webp",
+                        size: 84210,
+                        width: 3024,
+                        height: 4032,
+                        variants: {
+                          "480": {
+                            url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset-w480.webp",
+                            width: 480,
+                            height: 640,
+                          },
+                          "960": {
+                            url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset-w960.webp",
+                            width: 960,
+                            height: 1280,
+                          },
+                          "1600": {
+                            url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset-w1600.webp",
+                            width: 1600,
+                            height: 2133,
+                          },
+                        },
+                        exif: {
+                          make: "FUJIFILM",
+                          model: "X-T5",
+                          lens: "XF35mmF2 R WR",
+                          focalLengthMm: 35,
+                          aperture: 2.8,
+                          shutterSpeed: "1/250",
+                          iso: 400,
+                          capturedAt: "2026-11-29T09:00:00",
+                          tzOffset: "+05:30",
+                        },
                       },
                     ],
                     paging: { limit: 20, offset: 0, total: 1, hasMore: false },

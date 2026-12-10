@@ -1,4 +1,15 @@
 import { randomHex } from "../crypto";
+import type { MediaExif } from "./exif";
+import type { DisplayVariantTier } from "./image-processor";
+
+export interface StoredMediaVariant {
+  r2Key: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+}
+
+export type MediaVariantsRecord = Partial<Record<DisplayVariantTier, StoredMediaVariant>>;
 
 export interface MediaAssetRecord {
   id: string;
@@ -9,6 +20,13 @@ export interface MediaAssetRecord {
   contentType: string;
   sizeBytes: number;
   createdAt: string;
+  originalR2Key: string | null;
+  originalContentType: string | null;
+  originalSizeBytes: number | null;
+  width: number | null;
+  height: number | null;
+  variants: MediaVariantsRecord;
+  exif: MediaExif | null;
 }
 
 export interface CreateMediaAssetInput {
@@ -19,6 +37,22 @@ export interface CreateMediaAssetInput {
   contentType: string;
   sizeBytes: number;
   createdAt: string;
+  originalR2Key?: string | null;
+  originalContentType?: string | null;
+  originalSizeBytes?: number | null;
+  width?: number | null;
+  height?: number | null;
+  variants?: MediaVariantsRecord;
+  exif?: MediaExif | null;
+}
+
+export interface UpdateMediaEnrichmentInput {
+  originalContentType?: string | null;
+  originalSizeBytes?: number | null;
+  width: number;
+  height: number;
+  variants: MediaVariantsRecord;
+  exif: MediaExif;
 }
 
 export interface ListMediaOptions {
@@ -33,6 +67,8 @@ export interface MediaRepository {
     siteId: string,
     options: ListMediaOptions,
   ): Promise<{ items: MediaAssetRecord[]; total: number }>;
+  listAllBySite(siteId: string): Promise<MediaAssetRecord[]>;
+  updateEnrichment(id: string, input: UpdateMediaEnrichmentInput): Promise<void>;
 }
 
 interface MediaAssetRow {
@@ -44,6 +80,54 @@ interface MediaAssetRow {
   content_type: string;
   size_bytes: number;
   created_at: string;
+  original_r2_key: string | null;
+  original_content_type: string | null;
+  original_size_bytes: number | null;
+  width: number | null;
+  height: number | null;
+  variants_json: string | null;
+  exif_json: string | null;
+}
+
+function parseVariantsJson(raw: string | null): MediaVariantsRecord {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: MediaVariantsRecord = {};
+    for (const tier of ["480", "960", "1600"] as const) {
+      const entry = (parsed as Record<string, unknown>)[tier];
+      if (
+        entry &&
+        typeof entry === "object" &&
+        typeof (entry as StoredMediaVariant).r2Key === "string" &&
+        typeof (entry as StoredMediaVariant).width === "number" &&
+        typeof (entry as StoredMediaVariant).height === "number" &&
+        typeof (entry as StoredMediaVariant).sizeBytes === "number"
+      ) {
+        out[tier] = {
+          r2Key: (entry as StoredMediaVariant).r2Key,
+          width: (entry as StoredMediaVariant).width,
+          height: (entry as StoredMediaVariant).height,
+          sizeBytes: (entry as StoredMediaVariant).sizeBytes,
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function parseExifJson(raw: string | null): MediaExif | null {
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as MediaExif;
+  } catch {
+    return {};
+  }
 }
 
 function mapMediaAssetRow(row: MediaAssetRow): MediaAssetRecord {
@@ -56,10 +140,21 @@ function mapMediaAssetRow(row: MediaAssetRow): MediaAssetRecord {
     contentType: row.content_type,
     sizeBytes: Number(row.size_bytes),
     createdAt: row.created_at,
+    originalR2Key: row.original_r2_key ?? null,
+    originalContentType: row.original_content_type ?? null,
+    originalSizeBytes:
+      row.original_size_bytes === null || row.original_size_bytes === undefined
+        ? null
+        : Number(row.original_size_bytes),
+    width: row.width === null || row.width === undefined ? null : Number(row.width),
+    height: row.height === null || row.height === undefined ? null : Number(row.height),
+    variants: parseVariantsJson(row.variants_json),
+    exif: parseExifJson(row.exif_json),
   };
 }
 
-const MEDIA_COLS = `id, site_id, sha256, r2_key, filename, content_type, size_bytes, created_at`;
+const MEDIA_COLS = `id, site_id, sha256, r2_key, filename, content_type, size_bytes, created_at,
+  original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json`;
 
 export class D1MediaRepository implements MediaRepository {
   constructor(private readonly db: D1Database) {}
@@ -74,8 +169,21 @@ export class D1MediaRepository implements MediaRepository {
 
   async create(input: CreateMediaAssetInput): Promise<MediaAssetRecord> {
     const id = randomHex(12);
+    const originalR2Key = input.originalR2Key ?? null;
+    const originalContentType = input.originalContentType ?? null;
+    const originalSizeBytes = input.originalSizeBytes ?? null;
+    const width = input.width ?? null;
+    const height = input.height ?? null;
+    const variants = input.variants ?? {};
+    const variantsJson = Object.keys(variants).length > 0 ? JSON.stringify(variants) : null;
+    const exif = input.exif === undefined ? null : input.exif;
+    const exifJson = exif === null ? null : JSON.stringify(exif);
+
     await this.db
-      .prepare(`INSERT INTO media_assets (${MEDIA_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(
+        `INSERT INTO media_assets (${MEDIA_COLS})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
       .bind(
         id,
         input.siteId,
@@ -85,9 +193,33 @@ export class D1MediaRepository implements MediaRepository {
         input.contentType,
         input.sizeBytes,
         input.createdAt,
+        originalR2Key,
+        originalContentType,
+        originalSizeBytes,
+        width,
+        height,
+        variantsJson,
+        exifJson,
       )
       .run();
-    return { id, ...input };
+
+    return {
+      id,
+      siteId: input.siteId,
+      sha256: input.sha256,
+      r2Key: input.r2Key,
+      filename: input.filename,
+      contentType: input.contentType,
+      sizeBytes: input.sizeBytes,
+      createdAt: input.createdAt,
+      originalR2Key,
+      originalContentType,
+      originalSizeBytes,
+      width,
+      height,
+      variants,
+      exif,
+    };
   }
 
   async list(
@@ -108,5 +240,40 @@ export class D1MediaRepository implements MediaRepository {
         .first<{ count: number }>(),
     ]);
     return { items: rows.results.map(mapMediaAssetRow), total: Number(count?.count ?? 0) };
+  }
+
+  async listAllBySite(siteId: string): Promise<MediaAssetRecord[]> {
+    const rows = await this.db
+      .prepare(
+        `SELECT ${MEDIA_COLS} FROM media_assets WHERE site_id = ?
+         ORDER BY created_at ASC, rowid ASC`,
+      )
+      .bind(siteId)
+      .all<MediaAssetRow>();
+    return rows.results.map(mapMediaAssetRow);
+  }
+
+  async updateEnrichment(id: string, input: UpdateMediaEnrichmentInput): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE media_assets
+         SET original_content_type = COALESCE(?, original_content_type),
+             original_size_bytes = COALESCE(?, original_size_bytes),
+             width = ?,
+             height = ?,
+             variants_json = ?,
+             exif_json = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        input.originalContentType ?? null,
+        input.originalSizeBytes ?? null,
+        input.width,
+        input.height,
+        JSON.stringify(input.variants),
+        JSON.stringify(input.exif),
+        id,
+      )
+      .run();
   }
 }

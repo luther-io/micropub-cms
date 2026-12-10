@@ -17,7 +17,14 @@
       "binding": "MEDIA",
       "bucket_name": "micropub-cms-media-local",
     },
+    {
+      "binding": "MEDIA_ORIGINALS",
+      "bucket_name": "micropub-cms-originals-local",
+    },
   ],
+  "images": {
+    "binding": "IMAGES",
+  },
   "vars": {
     "SERVER_BASE_URL": "http://localhost:8787",
     "MEDIA_BASE_URL": "http://localhost:8787/media-files",
