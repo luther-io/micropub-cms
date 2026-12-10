@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.0.4](https://github.com/luther-io/micropub-cms/compare/v0.0.3...v0.0.4) (2026-12-10)
+
+
+### Features
+
+* **server:** copy Site sign-in addresses and check handle availability live ([#66](https://github.com/luther-io/micropub-cms/issues/66)) ([682bf0c](https://github.com/luther-io/micropub-cms/commit/682bf0c2e37a72252ece3c09d9ec8f68baea007b))
+* **server:** give each Site a valid, instance-wide unique handle ([#63](https://github.com/luther-io/micropub-cms/issues/63)) ([6741334](https://github.com/luther-io/micropub-cms/commit/674133403d520aadd727a2a21e2385009913fc8e))
+* **server:** give each Site a valid, instance-wide unique handle ([#63](https://github.com/luther-io/micropub-cms/issues/63)) ([a3bcd77](https://github.com/luther-io/micropub-cms/commit/a3bcd779d0b536ef33e57f5170d6c4056f7497c3))
+* **server:** give the first user the Super Admin role and gate instance Settings ([#62](https://github.com/luther-io/micropub-cms/issues/62)) ([3165d02](https://github.com/luther-io/micropub-cms/commit/3165d021e6a1b6b50bbb44a1a818f12d150129b0))
+* **server:** list instance users read-only in Super Admin Settings ([#65](https://github.com/luther-io/micropub-cms/issues/65)) ([0c6bc71](https://github.com/luther-io/micropub-cms/commit/0c6bc7125839d8e777627efc63a6e9382bad060d))
+* **server:** make the published site URL optional, defaulting to the sign-in address ([5528d8d](https://github.com/luther-io/micropub-cms/commit/5528d8d25555d60c7cb0666c64f6e32aa463dccf))
+* **server:** manage reserved handles in D1 via Super Admin Settings ([#71](https://github.com/luther-io/micropub-cms/issues/71)) ([08bcf39](https://github.com/luther-io/micropub-cms/commit/08bcf390b5a7f6dcbf78ed28d32336f13344b5e9))
+* **server:** retire root IndieAuth discovery ([#68](https://github.com/luther-io/micropub-cms/issues/68)) ([a0d4e0b](https://github.com/luther-io/micropub-cms/commit/a0d4e0b6c4538d6821e8a40e35f768064593c5b4))
+* **server:** revoke a Site's tokens and codes when its handle is renamed ([#67](https://github.com/luther-io/micropub-cms/issues/67)) ([de8483d](https://github.com/luther-io/micropub-cms/commit/de8483db10e268cf1d2939c2ea96398a239b0582))
+* **server:** serve Site admin pages at handle-based URLs ([#69](https://github.com/luther-io/micropub-cms/issues/69)) ([c3a6188](https://github.com/luther-io/micropub-cms/commit/c3a6188c04ad7a38cbf1b3e6ce13f640ced67a1b))
+* **server:** ship Site sign-in addresses and handle-based admin ([3074767](https://github.com/luther-io/micropub-cms/commit/3074767534d6a38fa5bb74e782123efe91a33bd6))
+* **server:** sign in to each Site at its CMS-hosted sign-in address ([#64](https://github.com/luther-io/micropub-cms/issues/64)) ([408a984](https://github.com/luther-io/micropub-cms/commit/408a9840dceac86ac8fd4902c9ef5489503e292e))
+
+
+### Bug Fixes
+
+* **admin:** bind token forms to their original Site ([#69](https://github.com/luther-io/micropub-cms/issues/69)) ([d7ced14](https://github.com/luther-io/micropub-cms/commit/d7ced1428e5b8553ac6e47aa7bc144a5ac1ae5df))
+* **admin:** enforce handle reservations in D1 and bind reservation forms ([#71](https://github.com/luther-io/micropub-cms/issues/71)) ([bf775c5](https://github.com/luther-io/micropub-cms/commit/bf775c51f30114e3c6b3c964c5a98ff7532eedbd))
+* **admin:** keep handle previews and availability current ([#66](https://github.com/luther-io/micropub-cms/issues/66)) ([84fa9ff](https://github.com/luther-io/micropub-cms/commit/84fa9ffe3a4421b2c73aede582238527eccb15b1))
+* **admin:** keep user statistics readable on phones ([#65](https://github.com/luther-io/micropub-cms/issues/65)) ([80134bf](https://github.com/luther-io/micropub-cms/commit/80134bf28778b1903a8d123dc961799353adc028))
+* **admin:** reject renames from stale Site edit forms ([#67](https://github.com/luther-io/micropub-cms/issues/67)) ([7f14ec8](https://github.com/luther-io/micropub-cms/commit/7f14ec8caf1b830a197328567a71bd6a4cbb80d4))
+* **bruno:** follow pagination when checking the second Site draft ([e9d7d29](https://github.com/luther-io/micropub-cms/commit/e9d7d295f29805fe0d8c76b65477c13344b6fa66))
+* **bruno:** use Site destinations discovered from token config ([3904021](https://github.com/luther-io/micropub-cms/commit/39040212cee22faa81071c91bd735925df015e30))
+* **indieauth:** canonicalize Site profile URLs ([#64](https://github.com/luther-io/micropub-cms/issues/64)) ([c6cd5a0](https://github.com/luther-io/micropub-cms/commit/c6cd5a033035e9705f9bf131613fdbe2e263b378))
+* **indieauth:** clarify publishing on Site sign-in pages ([#68](https://github.com/luther-io/micropub-cms/issues/68)) ([3f9c002](https://github.com/luther-io/micropub-cms/commit/3f9c00292104103a17bcc6c0ad564000a527dffb))
+* **indieauth:** keep publishing URL credentials off public profiles ([#68](https://github.com/luther-io/micropub-cms/issues/68)) ([a41dc7b](https://github.com/luther-io/micropub-cms/commit/a41dc7bca12f05339536ce6b5747108e2d631b13))
+* **server:** bind credentials and Site updates to the current handle revision ([#67](https://github.com/luther-io/micropub-cms/issues/67)) ([1dec380](https://github.com/luther-io/micropub-cms/commit/1dec3807fc4cba28c5650b5e129fe0e4f882a02d))
+* **server:** default IndieAuth consent to read-only access ([90fe921](https://github.com/luther-io/micropub-cms/commit/90fe9218ac0d7656e06815469ced21a596df27a6))
+* **server:** preserve concurrent Published Site URL edits during renames ([#67](https://github.com/luther-io/micropub-cms/issues/67)) ([ff19c65](https://github.com/luther-io/micropub-cms/commit/ff19c65501ad6cffef7c37ba5922b0e729ea50de))
+* **server:** restore a Super Admin after a migration rollout ([#62](https://github.com/luther-io/micropub-cms/issues/62)) ([14a0982](https://github.com/luther-io/micropub-cms/commit/14a0982b3b1634f41b3700d459a226ea92f6c643))
+* **server:** update the default published URL on handle rename ([#67](https://github.com/luther-io/micropub-cms/issues/67)) ([7d72ba4](https://github.com/luther-io/micropub-cms/commit/7d72ba43e7ac495ef8c38bed27ec27352956e14e))
+
 ## [0.0.3](https://github.com/luther-io/micropub-cms/compare/v0.0.2...v0.0.3) (2026-12-09)
 
 
