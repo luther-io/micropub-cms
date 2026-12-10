@@ -715,4 +715,39 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(pageHtml).toContain("Published site URL (optional)");
     expect(pageHtml).toContain("Leave blank to use this site");
   });
+
+  it("server/ISC-24: Published Site URL writes reject embedded credentials", async () => {
+    const app = createApp({
+      githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
+    });
+    const owner = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const post = (path: string, body: Record<string, string>) =>
+      app.fetch(
+        new Request(`http://localhost:8787${path}`, {
+          method: "POST",
+          headers: {
+            Cookie: owner.cookieHeader,
+            "X-CSRF-Token": owner.csrfToken,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+        testEnv,
+      );
+    const credentialUrl = "https://fixture-user:fixture-password@garden.example.com";
+    const invalidCreate = await post("/admin/sites", { name: "Garden", site_url: credentialUrl });
+    expect(invalidCreate.status).toBe(400);
+    expect(await invalidCreate.text()).not.toContain("fixture-password");
+
+    const created = await post("/admin/sites", {
+      name: "Garden",
+      site_url: "https://garden.example.com",
+    });
+    expect(created.status).toBe(201);
+    const invalidUpdate = await post("/admin/sites/garden/", { site_url: credentialUrl });
+    expect(invalidUpdate.status).toBe(400);
+    expect(await invalidUpdate.text()).not.toContain("fixture-password");
+    const garden = await new D1SiteRepository(testEnv.DB).findByHandle("garden");
+    expect(garden?.siteUrl).toBe("https://garden.example.com");
+  });
 });

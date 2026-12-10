@@ -102,7 +102,7 @@ export function SiteProfilePage({ siteName, publishedSiteUrl, headLinks }: SiteP
         <h1>{siteName}</h1>
         {publishedSiteUrl === null ? (
           <p class="subtitle">
-            This address is the base for Post URLs. Micropub CMS does not display Posts here.
+            Use this address to sign in. Micropub CMS does not display Posts here.
           </p>
         ) : (
           <p class="subtitle">

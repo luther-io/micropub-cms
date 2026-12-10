@@ -120,6 +120,21 @@ describe("per-Site sign-in addresses", () => {
     expect(unknown.status).toBe(404);
   });
 
+  it("server/ISC-27: the public profile omits a legacy URL containing credentials", async () => {
+    const { app, site } = await setup();
+    await testEnv.DB.prepare("UPDATE sites SET site_url = ? WHERE id = ?")
+      .bind("https://fixture-user:fixture-password@garden.example.com", site.id)
+      .run();
+
+    const res = await app.fetch(new Request(`${BASE}/sites/garden/`), testEnv);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("link")).toContain('rel="indieauth-metadata"');
+    const html = await res.text();
+    expect(html).not.toContain("fixture-user");
+    expect(html).not.toContain("fixture-password");
+    expect(html).not.toContain("garden.example.com");
+  });
+
   it("server/ISC-29: consent is locked to the Site and redirects with the Site issuer", async () => {
     const { app, owner } = await setup();
     const challenge = await sha256Base64Url("per-site-consent-verifier");

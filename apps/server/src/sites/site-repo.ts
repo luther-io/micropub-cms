@@ -103,6 +103,15 @@ export function normalizeSiteUrl(raw: string): string {
   });
 }
 
+function normalizePublishedSiteUrl(raw: string): string {
+  const normalized = normalizeSiteUrl(raw);
+  const { username, password } = new URL(normalized);
+  if (username || password) {
+    throw new Error("Remove the username and password from the Published Site URL.");
+  }
+  return normalized;
+}
+
 const SITE_COLS = `id, user_id, slug, auth_revision, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
 
 function rethrowSiteWriteError(error: unknown, handle: string): never {
@@ -180,7 +189,7 @@ export class D1SiteRepository implements SiteRepository {
     }
     // Without a published URL, new Post URLs use the Site's Sign-in Address as their base.
     const siteUrl = input.siteUrl?.trim()
-      ? normalizeSiteUrl(input.siteUrl)
+      ? normalizePublishedSiteUrl(input.siteUrl)
       : siteIssuer(serverBaseUrl, slug);
 
     const id = randomHex(12);
@@ -266,7 +275,7 @@ export class D1SiteRepository implements SiteRepository {
     const submittedSiteUrl =
       patch.siteUrl === undefined || (options && resetSiteUrl)
         ? undefined
-        : normalizeSiteUrl(patch.siteUrl);
+        : normalizePublishedSiteUrl(patch.siteUrl);
     const useDefault =
       options &&
       (resetSiteUrl ||

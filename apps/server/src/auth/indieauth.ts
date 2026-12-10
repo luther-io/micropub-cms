@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { sha256Base64Url, signPayload, timingSafeEqual, verifyPayload } from "../crypto";
-import { isHttpUrl } from "../http-url";
+import { isHttpUrl, parseHttpUrl } from "../http-url";
 import { signInAddress, siteIssuer } from "../sites/handle";
 import type { SiteRecord } from "../sites/site-repo";
 import {
@@ -336,11 +336,16 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       { rel: "micropub", href: `${config.serverBaseUrl}/micropub` },
     ] as const;
     c.header("Link", headLinks.map((l) => `<${l.href}>; rel="${l.rel}"`).join(", "));
+    const publishedUrl = parseHttpUrl(site.siteUrl);
+    const showPublishedUrl =
+      publishedUrl &&
+      !publishedUrl.username &&
+      !publishedUrl.password &&
+      site.siteUrl !== siteIssuer(config.serverBaseUrl, site.slug);
     return c.html(
       renderSiteProfilePage({
         siteName: site.name,
-        publishedSiteUrl:
-          site.siteUrl === siteIssuer(config.serverBaseUrl, site.slug) ? null : site.siteUrl,
+        publishedSiteUrl: showPublishedUrl ? site.siteUrl : null,
         headLinks,
       }),
     );
