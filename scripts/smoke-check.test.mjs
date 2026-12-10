@@ -32,7 +32,7 @@ async function withMockServer(overrides, fn) {
         Link: links.join(", "),
       });
       res.end(
-        "<!doctype html><html><body>Sign in to the CMS. Open Sites and copy the address. Enter that address in your app.</body></html>",
+        "<!doctype html><html><body>Sign in to the CMS. Open Edit site details for your site and copy its sign-in address under IndieWeb connection details. Enter that address in your app.</body></html>",
       );
       return;
     }
