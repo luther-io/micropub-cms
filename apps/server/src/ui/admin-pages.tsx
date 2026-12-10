@@ -462,6 +462,7 @@ export function AdminSitesPage({
                       >
                         <input type="hidden" name="csrf_token" value={csrfToken} />
                         <input type="hidden" name="site_id" value={site.id} />
+                        <input type="hidden" name="site_edit_revision" value={site.editRevision} />
                         <SiteFormFields
                           idPrefix={`site-${site.id}`}
                           values={formVals}

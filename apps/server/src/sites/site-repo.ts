@@ -13,6 +13,7 @@ export interface SiteRecord {
   userId: string;
   slug: string;
   authRevision: number;
+  editRevision: number;
   name: string;
   siteUrl: string;
   mediaBaseUrl: string | null;
@@ -45,6 +46,13 @@ interface SiteUpdateOptions {
   serverBaseUrl: string;
   expectedAuthRevision: number;
   expectedSiteUrl: string;
+  expectedEditRevision?: number;
+}
+
+export class SiteEditConflictError extends Error {
+  constructor() {
+    super("Reload the Sites page and try again.");
+  }
 }
 
 export interface SiteRepository {
@@ -69,6 +77,7 @@ interface SiteRow {
   user_id: string;
   slug: string;
   auth_revision: number;
+  edit_revision: number;
   name: string;
   site_url: string;
   media_base_url: string | null;
@@ -84,6 +93,7 @@ function mapSiteRow(row: SiteRow): SiteRecord {
     userId: row.user_id,
     slug: row.slug,
     authRevision: row.auth_revision,
+    editRevision: row.edit_revision,
     name: row.name,
     siteUrl: row.site_url,
     mediaBaseUrl: row.media_base_url,
@@ -112,7 +122,7 @@ function normalizePublishedSiteUrl(raw: string): string {
   return normalized;
 }
 
-const SITE_COLS = `id, user_id, slug, auth_revision, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
+const SITE_COLS = `id, user_id, slug, auth_revision, edit_revision, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
 
 function rethrowSiteWriteError(error: unknown, handle: string): never {
   if (error instanceof Error) {
@@ -235,6 +245,7 @@ export class D1SiteRepository implements SiteRepository {
       userId,
       slug,
       authRevision: 0,
+      editRevision: 0,
       name,
       siteUrl,
       mediaBaseUrl,
@@ -253,6 +264,10 @@ export class D1SiteRepository implements SiteRepository {
   ): Promise<SiteRecord | null> {
     const existing = await this.findByIdForUser(id, userId);
     if (!existing) return null;
+    const editRevision = options?.expectedEditRevision ?? null;
+    if (editRevision !== null && existing.editRevision !== editRevision) {
+      throw new SiteEditConflictError();
+    }
     if (options && existing.authRevision !== options.expectedAuthRevision) {
       throw new Error("This Site's handle has changed. Reload the page and try again.");
     }
@@ -309,12 +324,13 @@ export class D1SiteRepository implements SiteRepository {
     const assignments = Object.entries(fields).filter(([, value]) => value !== undefined);
     // Renames and URL edits depend on the publishing base and handle read above.
     // A guarded default switch uses the same predicate for both statements.
-    const identityDependent = patch.slug !== undefined || siteUrl !== undefined;
+    const identityDependent =
+      patch.slug !== undefined || siteUrl !== undefined || editRevision !== null;
     const where = identityDependent
-      ? "id = ? AND user_id = ? AND auth_revision = ? AND site_url = ?"
+      ? "id = ? AND user_id = ? AND auth_revision = ? AND site_url = ? AND (? IS NULL OR edit_revision = ?)"
       : "id = ? AND user_id = ?";
     const match = identityDependent
-      ? [id, userId, existing.authRevision, existing.siteUrl]
+      ? [id, userId, existing.authRevision, existing.siteUrl, editRevision, editRevision]
       : [id, userId];
 
     const statements: D1PreparedStatement[] = [];
@@ -344,6 +360,7 @@ export class D1SiteRepository implements SiteRepository {
     }
     const current = await this.findByIdForUser(id, userId);
     if (!results.at(-1)?.meta.changes && current) {
+      if (editRevision !== null) throw new SiteEditConflictError();
       throw new Error("This Site has changed. Reload the page and try again.");
     }
     return current;

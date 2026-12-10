@@ -30,7 +30,7 @@ import { buildMediaUrl } from "../media/media-service";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
 import { handleRuleError } from "../sites/handle";
-import type { SiteRecord } from "../sites/site-repo";
+import { SiteEditConflictError, type SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
   renderAdminOverviewPage,
@@ -89,7 +89,7 @@ async function viewerNotFound(c: Context<AppEnv>, what: string, backHref: string
 async function adminMutationError(
   c: Context<AppEnv>,
   options: {
-    status: 400 | 404;
+    status: 400 | 404 | 409;
     isJsonBody?: boolean;
     error: string;
     message?: string;
@@ -547,6 +547,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       if (handleInput !== undefined && typeof handleInput !== "string") {
         throw new Error("Handle must be a string.");
       }
+      const editRevision = body.site_edit_revision;
+      const requiresEditRevision =
+        handleInput !== undefined &&
+        handleInput.trim() !== target.slug &&
+        (!isJsonBody || editRevision !== undefined);
+      if (requiresEditRevision && editRevision !== String(target.editRevision)) {
+        throw new SiteEditConflictError();
+      }
       const updated = await siteRepo.update(
         siteId,
         user.id,
@@ -571,6 +579,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           serverBaseUrl: config.serverBaseUrl,
           expectedAuthRevision: target.authRevision,
           expectedSiteUrl: target.siteUrl,
+          expectedEditRevision: requiresEditRevision ? target.editRevision : undefined,
         },
       );
 
@@ -589,6 +598,17 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
       return c.redirect("/admin/sites?notice=site_updated", 303);
     } catch (error) {
+      if (error instanceof SiteEditConflictError) {
+        return adminMutationError(c, {
+          status: 409,
+          isJsonBody,
+          error: "conflict",
+          heading: "This Site has changed",
+          message: error.message,
+          backHref: "/admin/sites",
+          backLabel: "Reload Sites",
+        });
+      }
       const message = error instanceof Error ? error.message : "Invalid site data";
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ error: "invalid_request", error_description: message }, 400);

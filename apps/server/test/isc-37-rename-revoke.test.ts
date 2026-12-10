@@ -335,6 +335,57 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     });
   });
 
+  it("server/ISC-37: a stale edit form cannot rename a Site after its Published Site URL changes", async () => {
+    const { app, owner } = await setup();
+    const originalUrl = `${BASE}/sites/garden`;
+    const customUrl = "https://publishing.example.com";
+    const garden = await createSite(app, owner, "garden", originalUrl);
+    const token = await mintToken(app, owner, garden.id, "Current token");
+    const editRevision = async () => {
+      const response = await app.fetch(
+        new Request(`${BASE}/admin/sites`, { headers: { Cookie: owner.cookieHeader } }),
+        testEnv,
+      );
+      expect(response.status).toBe(200);
+      const value = (await response.text()).match(/name="site_edit_revision" value="(\d+)"/)?.[1];
+      expect(value).toBeDefined();
+      return value!;
+    };
+    const submitForm = (revision: string, handle: string, url: string) =>
+      app.fetch(
+        new Request(`${BASE}/admin/sites/garden/`, {
+          method: "POST",
+          headers: { Cookie: owner.cookieHeader },
+          body: new URLSearchParams({
+            csrf_token: owner.csrfToken,
+            site_id: garden.id,
+            site_edit_revision: revision,
+            name: "Garden",
+            handle,
+            site_url: url,
+          }),
+        }),
+        testEnv,
+      );
+
+    const staleRevision = await editRevision();
+    expect((await submitForm(staleRevision, "garden", customUrl)).status).toBe(303);
+    const stale = await submitForm(staleRevision, "orchard", originalUrl);
+    expect(stale.status).toBe(409);
+    expect(await stale.text()).toContain("Reload the Sites page and try again.");
+    const sites = new D1SiteRepository(testEnv.DB);
+    expect(await sites.findById(garden.id)).toMatchObject({ slug: "garden", siteUrl: customUrl });
+    expect(await tokenWorks(app, token)).toBe(200);
+
+    const replacementUrl = "https://orchard.example.com";
+    expect((await submitForm(await editRevision(), "orchard", replacementUrl)).status).toBe(303);
+    expect(await sites.findById(garden.id)).toMatchObject({
+      slug: "orchard",
+      siteUrl: replacementUrl,
+    });
+    expect(await tokenWorks(app, token)).toBe(401);
+  });
+
   it("server/ISC-37: an invalid, reserved, or taken rename keeps the handle and credentials", async () => {
     const { app, owner } = await setup();
     const garden = await createSite(app, owner, "garden", "https://garden.example.com");
