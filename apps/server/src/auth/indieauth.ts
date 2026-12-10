@@ -17,13 +17,14 @@ import {
   normalizeScopes,
   SUPPORTED_TOKEN_SCOPES,
   TOKEN_SCOPE_VALUES,
+  TokenSiteChangedError,
 } from "./token-repo";
 
 interface ConsentCsrfPayload {
   purpose: "indieauth_consent";
   userId: string;
   siteId: string;
-  handle: string;
+  siteAuthRevision: number;
   clientId: string;
   redirectUri: string;
   exp: number;
@@ -104,7 +105,7 @@ async function finalizeConsent(
     csrf.purpose !== "indieauth_consent" ||
     csrf.userId !== user.id ||
     csrf.siteId !== site.id ||
-    csrf.handle !== site.slug ||
+    csrf.siteAuthRevision !== site.authRevision ||
     csrf.clientId !== clientId ||
     csrf.redirectUri !== redirectUri
   ) {
@@ -141,9 +142,10 @@ async function finalizeConsent(
   }
   const scope = parsedScopes.join(" ");
 
-  const { code } = await authCodeRepo.createCode({
+  const grant = await authCodeRepo.createCode({
     userId: user.id,
     siteId: site.id,
+    siteAuthRevision: site.authRevision,
     clientId,
     redirectUri,
     scope: normalizeScopes(scope).join(" "),
@@ -151,8 +153,16 @@ async function finalizeConsent(
     codeChallengeMethod,
     me,
   });
+  if (!grant) {
+    return indieAuthErrorResponse(
+      c,
+      400,
+      "invalid_request",
+      "The Site's Sign-in Address changed. Start authorization again.",
+    );
+  }
 
-  callbackUrl.searchParams.set("code", code);
+  callbackUrl.searchParams.set("code", grant.code);
   callbackUrl.searchParams.set("state", state);
   callbackUrl.searchParams.set("iss", iss);
   return c.redirect(callbackUrl.toString(), 302);
@@ -250,32 +260,37 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       return c.json({ error: "invalid_grant", error_description: "PKCE verification failed" }, 400);
     }
 
-    if (!record.siteId) {
+    if (!record.siteId || record.siteAuthRevision === null) {
       return c.json(
-        { error: "invalid_grant", error_description: "Authorization code has no site" },
+        { error: "invalid_grant", error_description: "Start authorization again for this Site" },
         400,
       );
     }
 
     const clientHost = new URL(clientId).hostname;
     const scopes = normalizeScopes(record.scope);
-    const { plaintext, record: tokenRecord } = await tokenRepo.mintToken({
-      userId: record.userId,
-      siteId: record.siteId,
-      name: `IndieAuth (${clientHost})`,
-      scopes: scopes.length > 0 ? scopes : [DEFAULT_INDIEAUTH_SCOPE],
-      clientId: record.clientId,
-    });
-
-    return c.json(
-      {
+    try {
+      const { plaintext, record: tokenRecord } = await tokenRepo.mintToken({
+        userId: record.userId,
+        siteId: record.siteId,
+        siteAuthRevision: record.siteAuthRevision,
+        name: `IndieAuth (${clientHost})`,
+        scopes: scopes.length > 0 ? scopes : [DEFAULT_INDIEAUTH_SCOPE],
+        clientId: record.clientId,
+      });
+      return c.json({
         access_token: plaintext,
         token_type: "Bearer",
         scope: tokenRecord.scopes.join(" "),
         me: record.me,
-      },
-      200,
-    );
+      });
+    } catch (error) {
+      if (!(error instanceof TokenSiteChangedError)) throw error;
+      return c.json(
+        { error: "invalid_grant", error_description: "Start authorization again for this Site" },
+        400,
+      );
+    }
   });
 
   app.get("/token", requireBearerToken([]), async (c) => {
@@ -399,7 +414,7 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
         purpose: "indieauth_consent",
         userId: user.id,
         siteId: site.id,
-        handle: site.slug,
+        siteAuthRevision: site.authRevision,
         clientId: params.clientId,
         redirectUri: params.redirectUri,
         exp: Date.now() + 10 * 60 * 1000,

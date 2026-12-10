@@ -1,8 +1,11 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { D1AuthCodeRepository } from "../src/auth/auth-code-repo";
+import { D1TokenRepository } from "../src/auth/token-repo";
 import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
+import { D1SiteRepository } from "../src/sites/site-repo";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
@@ -194,15 +197,117 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     expect(await tokenWorks(app, fresh)).toBe(200);
   });
 
+  it("server/ISC-37: grant and token writes require the current Site authorization revision", async () => {
+    const { app, owner } = await setup();
+    const garden = await createSite(app, owner, "garden", "https://garden.example.com");
+    const sites = new D1SiteRepository(testEnv.DB);
+    const codes = new D1AuthCodeRepository(testEnv.DB);
+    const tokens = new D1TokenRepository(testEnv.DB);
+    const previous = (await sites.findById(garden.id))!;
+    const verifier = "current-site-revision-verifier";
+
+    expect((await rename(app, owner, garden.id, "orchard")).status).toBe(200);
+    expect((await rename(app, owner, garden.id, "garden")).status).toBe(200);
+    await expect(
+      codes.createCode({
+        userId: previous.userId,
+        siteId: previous.id,
+        siteAuthRevision: previous.authRevision,
+        clientId: "https://outpost.example.test/",
+        redirectUri: "https://outpost.example.test/callback",
+        codeChallenge: await sha256Base64Url(verifier),
+        codeChallengeMethod: "S256",
+        me: `${BASE}/sites/garden/`,
+        scope: "read",
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      tokens.mintToken({
+        userId: previous.userId,
+        siteId: previous.id,
+        siteAuthRevision: previous.authRevision,
+        name: "Old grant",
+        scopes: ["read"],
+      }),
+    ).rejects.toThrow("The Site changed");
+
+    const freshCode = await obtainCode(app, owner, "garden", verifier);
+    const fresh = await exchange(app, freshCode, verifier);
+    expect(fresh.status).toBe(200);
+    expect(
+      await tokenWorks(app, ((await fresh.json()) as { access_token: string }).access_token),
+    ).toBe(200);
+  });
+
+  it("server/ISC-37: an ordinary edit never restores a concurrently renamed handle or URL", async () => {
+    const { app, owner } = await setup();
+    const garden = await createSite(app, owner, "garden", `${BASE}/sites/garden`);
+    const sites = new D1SiteRepository(testEnv.DB);
+    const snapshot = (await sites.findById(garden.id))!;
+    const find = sites.findByIdForUser.bind(sites);
+    let renamed = false;
+    sites.findByIdForUser = async (id, userId) => {
+      const site = await find(id, userId);
+      if (!renamed) {
+        renamed = true;
+        expect((await rename(app, owner, id, "orchard")).status).toBe(200);
+      }
+      return site;
+    };
+    const edited = await sites.update(garden.id, snapshot.userId, { name: "New title" });
+    expect(edited).toMatchObject({
+      name: "New title",
+      slug: "orchard",
+      siteUrl: `${BASE}/sites/orchard`,
+    });
+  });
+
+  it("server/ISC-37: a stale rename leaves the current handle, tokens, and default untouched", async () => {
+    const { app, owner } = await setup();
+    const pond = await createSite(app, owner, "pond", "https://pond.example.com");
+    const garden = await createSite(app, owner, "garden", `${BASE}/sites/garden`);
+    const sites = new D1SiteRepository(testEnv.DB);
+    const snapshot = (await sites.findById(garden.id))!;
+    const find = sites.findByIdForUser.bind(sites);
+    let currentToken = "";
+    sites.findByIdForUser = async (id, userId) => {
+      const site = await find(id, userId);
+      if (!currentToken) {
+        expect((await rename(app, owner, id, "orchard")).status).toBe(200);
+        currentToken = await mintToken(app, owner, id, "Current revision");
+      }
+      return site;
+    };
+
+    await expect(
+      sites.update(
+        garden.id,
+        snapshot.userId,
+        { slug: "grove", isDefault: true },
+        { serverBaseUrl: BASE, expectedAuthRevision: snapshot.authRevision },
+      ),
+    ).rejects.toThrow("This Site has changed");
+    expect(await sites.findById(garden.id)).toMatchObject({ slug: "orchard", isDefault: false });
+    expect((await sites.findById(pond.id))?.isDefault).toBe(true);
+    expect(await tokenWorks(app, currentToken)).toBe(200);
+  });
+
   it("server/ISC-37: an invalid, reserved, or taken rename keeps the handle and credentials", async () => {
     const { app, owner } = await setup();
     const garden = await createSite(app, owner, "garden", "https://garden.example.com");
     await createSite(app, owner, "pond", "https://pond.example.com");
     const token = await mintToken(app, owner, garden.id, "Keep");
 
-    for (const badHandle of ["admin", "Garden", "pond", "-garden"]) {
-      const res = await rename(app, owner, garden.id, badHandle);
-      expect(res.status, badHandle).toBe(400);
+    for (const bad of ["admin", "Garden", "pond", "-garden", null, false, ["new-handle"]]) {
+      const res = await app.fetch(
+        new Request(`${BASE}/admin/sites/garden/`, {
+          method: "POST",
+          headers: jsonHeaders(owner),
+          body: JSON.stringify({ handle: bad }),
+        }),
+        testEnv,
+      );
+      expect(res.status, String(bad)).toBe(400);
     }
     const stillGarden = await app.fetch(
       new Request(`${BASE}/sites/garden/.well-known/oauth-authorization-server`),

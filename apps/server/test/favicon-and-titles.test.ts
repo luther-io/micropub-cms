@@ -17,6 +17,7 @@ const testEnv = env as unknown as Bindings;
 const now = "2026-12-08T00:00:00.000Z";
 
 const site: SiteRecord = {
+  authRevision: 0,
   id: "site-1",
   userId: "user-1",
   slug: "notes",

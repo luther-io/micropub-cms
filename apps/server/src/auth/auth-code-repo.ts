@@ -4,6 +4,7 @@ export interface AuthCodeRecord {
   codeHash: string;
   userId: string;
   siteId: string | null;
+  siteAuthRevision: number | null;
   clientId: string;
   redirectUri: string;
   scope: string;
@@ -17,7 +18,8 @@ export interface AuthCodeRecord {
 
 export interface CreateAuthCodeInput {
   userId: string;
-  siteId?: string | null;
+  siteId: string;
+  siteAuthRevision: number;
   clientId: string;
   redirectUri: string;
   scope: string;
@@ -28,7 +30,7 @@ export interface CreateAuthCodeInput {
 }
 
 export interface AuthCodeRepository {
-  createCode(input: CreateAuthCodeInput): Promise<{ code: string; expiresAt: string }>;
+  createCode(input: CreateAuthCodeInput): Promise<{ code: string; expiresAt: string } | null>;
   consumeCode(code: string): Promise<AuthCodeRecord | null>;
 }
 
@@ -36,6 +38,7 @@ interface AuthCodeRow {
   code_hash: string;
   user_id: string;
   site_id: string | null;
+  site_auth_revision: number | null;
   client_id: string;
   redirect_uri: string;
   scope: string;
@@ -52,6 +55,7 @@ function mapAuthCodeRow(row: AuthCodeRow): AuthCodeRecord {
     codeHash: row.code_hash,
     userId: row.user_id,
     siteId: row.site_id,
+    siteAuthRevision: row.site_auth_revision,
     clientId: row.client_id,
     redirectUri: row.redirect_uri,
     scope: row.scope,
@@ -67,23 +71,25 @@ function mapAuthCodeRow(row: AuthCodeRow): AuthCodeRecord {
 export class D1AuthCodeRepository implements AuthCodeRepository {
   constructor(private readonly db: D1Database) {}
 
-  async createCode(input: CreateAuthCodeInput): Promise<{ code: string; expiresAt: string }> {
+  async createCode(
+    input: CreateAuthCodeInput,
+  ): Promise<{ code: string; expiresAt: string } | null> {
     const code = randomBase64Url(24);
     const codeHash = await sha256Hex(code);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + (input.ttlSeconds ?? 600) * 1000).toISOString();
 
-    await this.db
+    const result = await this.db
       .prepare(
         `INSERT INTO auth_codes (
-          code_hash, user_id, site_id, client_id, redirect_uri, scope,
+          code_hash, user_id, site_id, site_auth_revision, client_id, redirect_uri, scope,
           code_challenge, code_challenge_method, me, expires_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        SELECT ?, user_id, id, auth_revision, ?, ?, ?, ?, ?, ?, ?, ?
+          FROM sites WHERE id = ? AND user_id = ? AND auth_revision = ?`,
       )
       .bind(
         codeHash,
-        input.userId,
-        input.siteId ?? null,
         input.clientId,
         input.redirectUri,
         input.scope,
@@ -92,10 +98,13 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
         input.me,
         expiresAt,
         now.toISOString(),
+        input.siteId,
+        input.userId,
+        input.siteAuthRevision,
       )
       .run();
 
-    return { code, expiresAt };
+    return result.meta.changes === 1 ? { code, expiresAt } : null;
   }
 
   async consumeCode(code: string): Promise<AuthCodeRecord | null> {
@@ -104,7 +113,7 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
 
     const row = await this.db
       .prepare(
-        `SELECT code_hash, user_id, site_id, client_id, redirect_uri, scope,
+        `SELECT code_hash, user_id, site_id, site_auth_revision, client_id, redirect_uri, scope,
                 code_challenge, code_challenge_method, me, expires_at, used_at, created_at
          FROM auth_codes
          WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,

@@ -12,6 +12,7 @@ export interface SiteRecord {
   id: string;
   userId: string;
   slug: string;
+  authRevision: number;
   name: string;
   siteUrl: string;
   mediaBaseUrl: string | null;
@@ -40,6 +41,11 @@ export interface UpdateSiteInput {
   isDefault?: boolean;
 }
 
+interface SiteUpdateOptions {
+  serverBaseUrl: string;
+  expectedAuthRevision: number;
+}
+
 export interface SiteRepository {
   listByUser(userId: string): Promise<SiteRecord[]>;
   findById(id: string): Promise<SiteRecord | null>;
@@ -47,7 +53,12 @@ export interface SiteRepository {
   findByHandle(handle: string): Promise<SiteRecord | null>;
   findByUserAndUrl(userId: string, siteUrl: string): Promise<SiteRecord | null>;
   create(userId: string, input: CreateSiteInput, serverBaseUrl: string): Promise<SiteRecord>;
-  update(id: string, userId: string, patch: UpdateSiteInput): Promise<SiteRecord | null>;
+  update(
+    id: string,
+    userId: string,
+    patch: UpdateSiteInput,
+    options?: SiteUpdateOptions,
+  ): Promise<SiteRecord | null>;
   setDefault(id: string, userId: string): Promise<SiteRecord | null>;
   delete(id: string, userId: string): Promise<boolean>;
 }
@@ -56,6 +67,7 @@ interface SiteRow {
   id: string;
   user_id: string;
   slug: string;
+  auth_revision: number;
   name: string;
   site_url: string;
   media_base_url: string | null;
@@ -70,6 +82,7 @@ function mapSiteRow(row: SiteRow): SiteRecord {
     id: row.id,
     userId: row.user_id,
     slug: row.slug,
+    authRevision: row.auth_revision,
     name: row.name,
     siteUrl: row.site_url,
     mediaBaseUrl: row.media_base_url,
@@ -89,7 +102,19 @@ export function normalizeSiteUrl(raw: string): string {
   });
 }
 
-const SITE_COLS = `id, user_id, slug, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
+const SITE_COLS = `id, user_id, slug, auth_revision, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
+
+function rethrowSiteWriteError(error: unknown, handle: string): never {
+  if (error instanceof Error) {
+    if (error.message.includes("site_handle_reserved")) {
+      throw new Error(handleReservedError(handle), { cause: error });
+    }
+    if (error.message.includes("sites.slug")) {
+      throw new Error(handleTakenError(handle), { cause: error });
+    }
+  }
+  throw error;
+}
 
 export class D1SiteRepository implements SiteRepository {
   constructor(private readonly db: D1Database) {}
@@ -128,14 +153,6 @@ export class D1SiteRepository implements SiteRepository {
     return row ? mapSiteRow(row) : null;
   }
 
-  private async isReserved(handle: string): Promise<boolean> {
-    const row = await this.db
-      .prepare("SELECT handle FROM reserved_handles WHERE handle = ?")
-      .bind(handle)
-      .first();
-    return row !== null;
-  }
-
   async findByUserAndUrl(userId: string, siteUrl: string): Promise<SiteRecord | null> {
     const normalized = normalizeSiteUrl(siteUrl);
     const row = await this.db
@@ -160,15 +177,7 @@ export class D1SiteRepository implements SiteRepository {
     if (ruleError) {
       throw new Error(ruleError);
     }
-    if (await this.isReserved(slug)) {
-      throw new Error(handleReservedError(slug));
-    }
-    const taken = await this.db.prepare("SELECT id FROM sites WHERE slug = ?").bind(slug).first();
-    if (taken) {
-      throw new Error(handleTakenError(slug));
-    }
-
-    // Without a published URL, posts live under the Site's CMS sign-in address.
+    // Without a published URL, new Post URLs use the Site's Sign-in Address as their base.
     const siteUrl = input.siteUrl?.trim()
       ? normalizeSiteUrl(input.siteUrl)
       : siteIssuer(serverBaseUrl, slug);
@@ -208,18 +217,14 @@ export class D1SiteRepository implements SiteRepository {
     try {
       await this.db.batch(statements);
     } catch (error) {
-      // Two concurrent creates can both pass the pre-check; the global unique index
-      // rejects the loser. Surface the same friendly error instead of a raw constraint.
-      if (error instanceof Error && /sites\.slug/.test(error.message)) {
-        throw new Error(handleTakenError(slug), { cause: error });
-      }
-      throw error;
+      rethrowSiteWriteError(error, slug);
     }
 
     return {
       id,
       userId,
       slug,
+      authRevision: 0,
       name,
       siteUrl,
       mediaBaseUrl,
@@ -230,105 +235,105 @@ export class D1SiteRepository implements SiteRepository {
     };
   }
 
-  async update(id: string, userId: string, patch: UpdateSiteInput): Promise<SiteRecord | null> {
+  async update(
+    id: string,
+    userId: string,
+    patch: UpdateSiteInput,
+    options?: SiteUpdateOptions,
+  ): Promise<SiteRecord | null> {
     const existing = await this.findByIdForUser(id, userId);
     if (!existing) return null;
-
-    const name = patch.name !== undefined ? patch.name.trim() : existing.name;
-    if (!name) {
+    if (options && existing.authRevision !== options.expectedAuthRevision) {
+      throw new Error("This Site's handle has changed. Reload the page and try again.");
+    }
+    const name = patch.name?.trim();
+    if (name === "") {
       throw new Error("Site name is required");
     }
-    const siteUrl =
-      patch.siteUrl !== undefined ? normalizeSiteUrl(patch.siteUrl) : existing.siteUrl;
-    const mediaBaseUrl =
-      patch.mediaBaseUrl !== undefined
-        ? normalizeOptionalHttpUrl(patch.mediaBaseUrl, true)
-        : existing.mediaBaseUrl;
-    // An unchanged value is kept as stored, so a site saved before the HTTPS-only rule can still be edited.
-    const deployWebhookUrl =
-      patch.deployWebhookUrl === undefined ||
-      (patch.deployWebhookUrl?.trim() || null) === existing.deployWebhookUrl
-        ? existing.deployWebhookUrl
-        : normalizeDeployWebhookUrl(patch.deployWebhookUrl);
-
-    const requestedHandle = patch.slug !== undefined ? patch.slug.trim() : existing.slug;
+    const requestedHandle = patch.slug?.trim() ?? existing.slug;
     const renaming = requestedHandle !== existing.slug;
     if (renaming) {
       const ruleError = handleRuleError(requestedHandle);
-      if (ruleError) {
-        throw new Error(ruleError);
-      }
-      if (await this.isReserved(requestedHandle)) {
-        throw new Error(handleReservedError(requestedHandle));
-      }
-      const taken = await this.db
-        .prepare("SELECT id FROM sites WHERE slug = ? AND id != ?")
-        .bind(requestedHandle, id)
-        .first();
-      if (taken) {
-        throw new Error(handleTakenError(requestedHandle));
-      }
+      if (ruleError) throw new Error(ruleError);
     }
 
-    const now = new Date().toISOString();
-    const statements: D1PreparedStatement[] = [];
+    const previousDefault = options && siteIssuer(options.serverBaseUrl, existing.slug);
+    const resetSiteUrl = patch.siteUrl?.trim() === "";
+    const submittedSiteUrl =
+      patch.siteUrl === undefined || (options && resetSiteUrl)
+        ? undefined
+        : normalizeSiteUrl(patch.siteUrl);
+    const useDefault =
+      options &&
+      (resetSiteUrl ||
+        (renaming &&
+          existing.siteUrl === previousDefault &&
+          (submittedSiteUrl === undefined || submittedSiteUrl === previousDefault)));
+    const siteUrl = useDefault
+      ? siteIssuer(options.serverBaseUrl, requestedHandle)
+      : submittedSiteUrl;
 
+    // Keep an unchanged legacy webhook without revalidating it, and avoid writing
+    // snapshots of fields omitted from a partial update.
+    const deployWebhookUrl =
+      patch.deployWebhookUrl === undefined ||
+      (patch.deployWebhookUrl?.trim() || null) === existing.deployWebhookUrl
+        ? undefined
+        : normalizeDeployWebhookUrl(patch.deployWebhookUrl);
+    const now = new Date().toISOString();
+    const fields = {
+      name,
+      site_url: siteUrl,
+      media_base_url:
+        patch.mediaBaseUrl === undefined
+          ? undefined
+          : normalizeOptionalHttpUrl(patch.mediaBaseUrl, true),
+      deploy_webhook_url: deployWebhookUrl,
+      slug: renaming ? requestedHandle : undefined,
+      is_default: patch.isDefault === true ? 1 : undefined,
+      updated_at: now,
+    };
+    const assignments = Object.entries(fields).filter(([, value]) => value !== undefined);
+    // Renames and URL edits depend on the publishing base and handle read above.
+    // A guarded default switch uses the same predicate for both statements.
+    const identityDependent = patch.slug !== undefined || siteUrl !== undefined;
+    const where = identityDependent
+      ? "id = ? AND user_id = ? AND auth_revision = ? AND site_url = ?"
+      : "id = ? AND user_id = ?";
+    const match = identityDependent
+      ? [id, userId, existing.authRevision, existing.siteUrl]
+      : [id, userId];
+
+    const statements: D1PreparedStatement[] = [];
     if (patch.isDefault === true) {
       statements.push(
         this.db
-          .prepare("UPDATE sites SET is_default = 0, updated_at = ? WHERE user_id = ?")
-          .bind(now, userId),
-      );
-      statements.push(
-        this.db
           .prepare(
-            `UPDATE sites
-             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, slug = ?, is_default = 1, updated_at = ?
-             WHERE id = ? AND user_id = ?`,
+            `UPDATE sites SET is_default = 0, updated_at = ?
+             WHERE user_id = ? AND id <> ? AND is_default = 1
+               AND EXISTS (SELECT 1 FROM sites WHERE ${where})`,
           )
-          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, requestedHandle, now, id, userId),
-      );
-    } else {
-      // Leave is_default untouched when patch.isDefault was not requested so an ordinary edit
-      // cannot overwrite a concurrent setDefault() for another site.
-      statements.push(
-        this.db
-          .prepare(
-            `UPDATE sites
-             SET name = ?, site_url = ?, media_base_url = ?, deploy_webhook_url = ?, slug = ?, updated_at = ?
-             WHERE id = ? AND user_id = ?`,
-          )
-          .bind(name, siteUrl, mediaBaseUrl, deployWebhookUrl, requestedHandle, now, id, userId),
+          .bind(now, userId, id, ...match),
       );
     }
+    statements.push(
+      this.db
+        .prepare(`UPDATE sites SET ${assignments.map(([field]) => `${field} = ?`).join(", ")}
+                  WHERE ${where}`)
+        .bind(...assignments.map(([, value]) => value), ...match),
+    );
 
-    if (renaming) {
-      // A released handle can be claimed by another Site, so credentials granted under the
-      // old sign-in address must not survive the rename (see ADR 0003). Revoke every active
-      // token and burn every unused authorization code in the same atomic batch.
-      statements.push(
-        this.db
-          .prepare(
-            "UPDATE access_tokens SET revoked_at = ? WHERE site_id = ? AND revoked_at IS NULL",
-          )
-          .bind(now, id),
-      );
-      statements.push(
-        this.db
-          .prepare("UPDATE auth_codes SET used_at = ? WHERE site_id = ? AND used_at IS NULL")
-          .bind(now, id),
-      );
-    }
-
+    let results;
     try {
-      await this.db.batch(statements);
+      results = await this.db.batch(statements);
     } catch (error) {
-      if (error instanceof Error && /sites\.slug/.test(error.message)) {
-        throw new Error(handleTakenError(requestedHandle), { cause: error });
-      }
-      throw error;
+      rethrowSiteWriteError(error, requestedHandle);
     }
-    return this.findByIdForUser(id, userId);
+    const current = await this.findByIdForUser(id, userId);
+    if (!results.at(-1)?.meta.changes && current) {
+      throw new Error("This Site has changed. Reload the page and try again.");
+    }
+    return current;
   }
 
   async setDefault(id: string, userId: string): Promise<SiteRecord | null> {

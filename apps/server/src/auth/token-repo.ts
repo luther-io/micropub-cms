@@ -17,9 +17,16 @@ export type PinnedAccessTokenRecord = AccessTokenRecord & { siteId: string };
 export interface MintTokenInput {
   userId: string;
   siteId: string;
+  siteAuthRevision?: number;
   name: string;
   scopes: string[];
   clientId?: string | null;
+}
+
+export class TokenSiteChangedError extends Error {
+  constructor() {
+    super("The Site changed before the token could be issued.");
+  }
 }
 
 export interface TokenRepository {
@@ -119,22 +126,27 @@ export class D1TokenRepository implements TokenRepository {
     const tokenHash = await sha256Hex(plaintext);
     const now = new Date().toISOString();
 
-    await this.db
+    const siteAuthRevision = input.siteAuthRevision ?? null;
+    const result = await this.db
       .prepare(
         `INSERT INTO access_tokens (id, user_id, site_id, name, token_hash, scopes, client_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?, user_id, id, ?, ?, ?, ?, ? FROM sites
+         WHERE id = ? AND user_id = ? AND (? IS NULL OR auth_revision = ?)`,
       )
       .bind(
         id,
-        input.userId,
-        siteId,
         name,
         tokenHash,
         scopes.join(" "),
         input.clientId ?? null,
         now,
+        siteId,
+        input.userId,
+        siteAuthRevision,
+        siteAuthRevision,
       )
       .run();
+    if (result.meta.changes !== 1) throw new TokenSiteChangedError();
 
     return {
       plaintext,

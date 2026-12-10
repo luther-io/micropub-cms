@@ -29,7 +29,7 @@ import { randomHex, timingSafeEqual } from "../crypto";
 import { buildMediaUrl } from "../media/media-service";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
-import { handleRuleError, siteIssuer } from "../sites/handle";
+import { handleRuleError } from "../sites/handle";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
@@ -427,12 +427,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       : ((await c.req.parseBody()) as Record<string, unknown>);
 
     const nameInput = String(body.name ?? "");
-    const handleInput =
-      typeof body.handle === "string"
-        ? body.handle
-        : typeof body.slug === "string"
-          ? body.slug
-          : undefined;
+    const handleInput = body.handle === undefined ? body.slug : body.handle;
     const siteUrlInput = String(body.site_url ?? body.siteUrl ?? "");
     const rawMediaBase =
       typeof body.media_base_url === "string"
@@ -450,6 +445,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.is_default === true || body.is_default === "true" || body.isDefault === true;
 
     try {
+      if (handleInput !== undefined && typeof handleInput !== "string") {
+        throw new Error("Handle must be a string.");
+      }
       const site = await siteRepo.create(
         user.id,
         {
@@ -485,7 +483,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           createError: message,
           createValues: {
             name: nameInput,
-            handle: handleInput ?? "",
+            handle: typeof handleInput === "string" ? handleInput : "",
             siteUrl: siteUrlInput,
             mediaBaseUrl: rawMediaBase ?? "",
             deployWebhookUrl: rawDeployHook ?? "",
@@ -536,39 +534,35 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.deploy_webhook_url !== undefined || body.deployWebhookUrl !== undefined;
     const rawDeployWebhookUrl =
       body.deploy_webhook_url !== undefined ? body.deploy_webhook_url : body.deployWebhookUrl;
-    const handleInput = body.handle ?? body.slug;
+    const handleInput = body.handle === undefined ? body.slug : body.handle;
     const rawSiteUrl = body.site_url ?? body.siteUrl;
     const siteUrlInput = rawSiteUrl === undefined ? undefined : String(rawSiteUrl).trim();
-    const nextHandle = handleInput === undefined ? target.slug : String(handleInput).trim();
-    const previousDefault = siteIssuer(config.serverBaseUrl, target.slug);
-    const usesDefault =
-      siteUrlInput === "" ||
-      (target.siteUrl === previousDefault &&
-        (siteUrlInput === undefined || siteUrlInput === previousDefault));
-    const siteUrl = usesDefault ? siteIssuer(config.serverBaseUrl, nextHandle) : siteUrlInput;
-
     try {
-      const updated = await siteRepo.update(siteId, user.id, {
-        ...(body.name !== undefined ? { name: String(body.name) } : {}),
-        slug: handleInput === undefined ? undefined : nextHandle,
-        siteUrl,
-        ...(hasMediaBaseUrl
-          ? {
-              mediaBaseUrl: rawMediaBaseUrl === null ? null : String(rawMediaBaseUrl),
-            }
-          : {}),
-        ...(hasDeployWebhookUrl
-          ? {
-              deployWebhookUrl: rawDeployWebhookUrl === null ? null : String(rawDeployWebhookUrl),
-            }
-          : {}),
-        ...(body.is_default !== undefined || body.isDefault !== undefined
-          ? {
-              isDefault:
-                body.is_default === true || body.is_default === "true" || body.isDefault === true,
-            }
-          : {}),
-      });
+      if (handleInput !== undefined && typeof handleInput !== "string") {
+        throw new Error("Handle must be a string.");
+      }
+      const updated = await siteRepo.update(
+        siteId,
+        user.id,
+        {
+          name: body.name === undefined ? undefined : String(body.name),
+          slug: handleInput,
+          siteUrl: siteUrlInput,
+          mediaBaseUrl: hasMediaBaseUrl
+            ? rawMediaBaseUrl === null
+              ? null
+              : String(rawMediaBaseUrl)
+            : undefined,
+          deployWebhookUrl: hasDeployWebhookUrl
+            ? rawDeployWebhookUrl === null
+              ? null
+              : String(rawDeployWebhookUrl)
+            : undefined,
+          isDefault:
+            body.is_default === true || body.is_default === "true" || body.isDefault === true,
+        },
+        { serverBaseUrl: config.serverBaseUrl, expectedAuthRevision: target.authRevision },
+      );
 
       if (!updated) {
         return adminMutationError(c, {
@@ -883,6 +877,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       const { record, plaintext } = await tokenRepo.mintToken({
         userId: user.id,
         siteId: site.id,
+        siteAuthRevision: site.authRevision,
         name,
         scopes,
       });

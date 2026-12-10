@@ -639,7 +639,10 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       new Request("http://localhost:8787/admin/sites/no-url/", {
         method: "POST",
         headers: jsonHeaders,
-        body: JSON.stringify({ handle: "new-handle" }),
+        body: JSON.stringify({
+          handle: "new-handle",
+          site_url: "http://localhost:8787/sites/no-url/",
+        }),
       }),
       testEnv,
     );
@@ -647,6 +650,9 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(((await renamed.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
       "http://localhost:8787/sites/new-handle",
     );
+    const profile = await app.fetch(new Request("http://localhost:8787/sites/new-handle"), testEnv);
+    expect(profile.status).toBe(301);
+    expect(profile.headers.get("location")).toBe("/sites/new-handle/");
     const reused = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
@@ -682,6 +688,19 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       testEnv,
     );
     expect(jsonUpdate.status).toBe(200);
+
+    const resetUrl = await app.fetch(
+      new Request("http://localhost:8787/admin/sites/cms-site/", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ site_url: "  " }),
+      }),
+      testEnv,
+    );
+    expect(resetUrl.status).toBe(200);
+    expect(((await resetUrl.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
+      "http://localhost:8787/sites/cms-site",
+    );
 
     const page = await app.fetch(
       new Request("http://localhost:8787/admin/sites", { headers: { Cookie: cookieHeader } }),
