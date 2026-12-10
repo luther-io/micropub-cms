@@ -24,9 +24,20 @@ import {
   SUPPORTED_TOKEN_SCOPES,
   type AccessTokenRecord,
 } from "../auth/token-repo";
-import { getAppConfig, getAppRepos, type AppEnv } from "../context";
+import {
+  getAppConfig,
+  getAppRepos,
+  getImageProcessor,
+  getMediaStore,
+  getOriginalsStore,
+  type AppEnv,
+} from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
-import { buildMediaUrl } from "../media/media-service";
+import {
+  backfillSiteMediaAssets,
+  buildMediaUrl,
+  buildPublicMediaVariants,
+} from "../media/media-service";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
 import { handleRuleError } from "../sites/handle";
@@ -839,6 +850,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       contentType: asset.contentType,
       sizeBytes: asset.sizeBytes,
       createdAt: asset.createdAt,
+      width: asset.width,
+      height: asset.height,
+      variants: buildPublicMediaVariants(site, config.mediaBaseUrl, asset.variants),
+      exif: asset.exif,
     }));
     const paging = {
       page,
@@ -859,10 +874,53 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         assets,
         paging,
         csrfToken,
+        notice: resolveNotice(c.req.query("notice")),
         showSettings: user.role === "super_admin",
       }),
     );
   });
+
+  app.post(
+    "/admin/sites/:handle/media/backfill/",
+    requireAdminSession,
+    requireAdminCsrf,
+    async (c) => {
+      const site = await ownedSiteByHandle(c);
+      if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+      const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
+      if (await isStaleSiteForm(c, site)) {
+        return adminMutationError(c, {
+          status: 409,
+          isJsonBody,
+          error: "conflict",
+          message: "Reload the Media page and try again.",
+          heading: "Site changed",
+          backHref: "/admin/sites",
+          backLabel: "Back to sites",
+        });
+      }
+
+      const summary = await backfillSiteMediaAssets({
+        site,
+        mediaRepo: getAppRepos(c).media,
+        mediaStore: getMediaStore(c),
+        originalsStore: getOriginalsStore(c),
+        imageProcessor: getImageProcessor(c),
+      });
+
+      if (wantsJsonResponse(c, isJsonBody)) {
+        return c.json({ ok: true, ...summary });
+      }
+
+      const noticeKey =
+        summary.failed > 0
+          ? "media_backfill_partial"
+          : summary.processed > 0
+            ? "media_backfilled"
+            : "media_backfill_noop";
+      return c.redirect(`${siteViewerPath(site.slug, "media")}?notice=${noticeKey}`, 302);
+    },
+  );
 
   const siteTokensPath = (handle: string) => siteViewerPath(handle, "tokens");
 

@@ -10,6 +10,7 @@ import { D1UserRepository, type UserRecord, type UserRepository } from "./auth/u
 import { parseConfig, type AppConfig, type Bindings } from "./env";
 import { HttpDeployHookNotifier, type DeployHookNotifier } from "./deploy/deploy-hook";
 import { D1MediaRepository, type MediaRepository } from "./media/media-repo";
+import { CloudflareImageProcessor, type ImageProcessor } from "./media/image-processor";
 import { R2MediaStore, type MediaStore } from "./media/media-store";
 import { D1PostRepository, type PostRepository } from "./posts/post-repo";
 import { D1SiteRepository, type SiteRepository } from "./sites/site-repo";
@@ -41,6 +42,8 @@ export interface AppVariables extends SessionVariables, AuthTokenVariables {
   config: AppConfig;
   repos: AppRepositories;
   mediaStore: MediaStore;
+  originalsStore: MediaStore;
+  imageProcessor: ImageProcessor;
   deployHook: DeployHookNotifier;
 }
 
@@ -90,6 +93,28 @@ export function getMediaStore<E extends { Bindings: Bindings }>(c: Context<E>): 
   if (existing) return existing;
   const created = new R2MediaStore(c.env.MEDIA);
   (c as unknown as Context<AppEnv>).set("mediaStore", created);
+  return created;
+}
+
+/** Return the request-scoped private originals store backed by the dedicated `MEDIA_ORIGINALS` bucket. */
+export function getOriginalsStore<E extends { Bindings: Bindings }>(c: Context<E>): MediaStore {
+  const existing = (c as unknown as Context<AppEnv>).get("originalsStore") as
+    | MediaStore
+    | undefined;
+  if (existing) return existing;
+  const created = new R2MediaStore(c.env.MEDIA_ORIGINALS);
+  (c as unknown as Context<AppEnv>).set("originalsStore", created);
+  return created;
+}
+
+/** Return the request-scoped `ImageProcessor`, lazily wrapping the `IMAGES` binding if needed. */
+export function getImageProcessor<E extends { Bindings: Bindings }>(c: Context<E>): ImageProcessor {
+  const existing = (c as unknown as Context<AppEnv>).get("imageProcessor") as
+    | ImageProcessor
+    | undefined;
+  if (existing) return existing;
+  const created = new CloudflareImageProcessor(c.env.IMAGES);
+  (c as unknown as Context<AppEnv>).set("imageProcessor", created);
   return created;
 }
 

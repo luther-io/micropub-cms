@@ -1,7 +1,20 @@
-import { sha256Hex } from "../crypto";
+import { randomHex, sha256Hex } from "../crypto";
 import { slugifyText } from "../posts/slug";
 import type { SiteRecord } from "../sites/site-repo";
-import type { MediaAssetRecord, MediaRepository } from "./media-repo";
+import { extractExifFromBytes } from "./exif";
+import {
+  DEFAULT_DISPLAY_VARIANT_TIER,
+  DISPLAY_VARIANT_TIERS,
+  TIER_MAX_WIDTHS,
+  type DisplayVariantTier,
+  type ImageProcessor,
+} from "./image-processor";
+import type {
+  MediaAssetRecord,
+  MediaRepository,
+  MediaVariantsRecord,
+  StoredMediaVariant,
+} from "./media-repo";
 import type { MediaStore } from "./media-store";
 
 export const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
@@ -18,7 +31,7 @@ export type MediaContentType = keyof typeof MEDIA_TYPE_EXTENSIONS;
 
 export class MediaError extends Error {
   constructor(
-    public readonly status: 400 | 413,
+    public readonly status: 400 | 413 | 502,
     public readonly code: string,
     message: string,
   ) {
@@ -61,6 +74,12 @@ function sanitizeMediaName(filename: string): string {
   return slugifyText(stem).slice(0, 64).replace(/-+$/g, "") || "image";
 }
 
+function yearMonthPrefix(uploadedAt: Date): string {
+  const year = uploadedAt.getUTCFullYear();
+  const month = String(uploadedAt.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}/${month}`;
+}
+
 /** Build `<site-id>/YYYY/MM/<short-hash>-<sanitized-name>.<ext>`. */
 export function buildMediaKey(input: {
   siteId: string;
@@ -69,21 +88,60 @@ export function buildMediaKey(input: {
   contentType: MediaContentType;
   uploadedAt: Date;
 }): string {
-  const year = input.uploadedAt.getUTCFullYear();
-  const month = String(input.uploadedAt.getUTCMonth() + 1).padStart(2, "0");
   const shortHash = input.sha256.slice(0, 12);
   const name = sanitizeMediaName(input.filename);
   const ext = MEDIA_TYPE_EXTENSIONS[input.contentType];
-  return `${input.siteId}/${year}/${month}/${shortHash}-${name}.${ext}`;
+  return `${input.siteId}/${yearMonthPrefix(input.uploadedAt)}/${shortHash}-${name}.${ext}`;
 }
 
-const MEDIA_KEY_PATTERN = new RegExp(
-  `^[A-Za-z0-9_-]+/\\d{4}/\\d{2}/[0-9a-f]{12}-[a-z0-9-]+\\.(?:${Object.values(MEDIA_TYPE_EXTENSIONS).join("|")})$`,
+/** Build private original key stored in the dedicated `MEDIA_ORIGINALS` bucket. */
+export function buildOriginalMediaKey(input: {
+  siteId: string;
+  sha256: string;
+  attemptId: string;
+  filename: string;
+  contentType: MediaContentType;
+  uploadedAt: Date;
+}): string {
+  const shortHash = input.sha256.slice(0, 12);
+  const name = sanitizeMediaName(input.filename);
+  const ext = MEDIA_TYPE_EXTENSIONS[input.contentType];
+  return `originals/${input.siteId}/${yearMonthPrefix(input.uploadedAt)}/${shortHash}-${input.attemptId}-${name}.${ext}`;
+}
+
+/** Build public WebP Display Variant key `<site-id>/YYYY/MM/<short-hash>-<name>-<attempt>-w<tier>.webp`. */
+export function buildVariantMediaKey(input: {
+  siteId: string;
+  sha256: string;
+  attemptId: string;
+  filename: string;
+  tier: DisplayVariantTier;
+  uploadedAt: Date;
+}): string {
+  const shortHash = input.sha256.slice(0, 12);
+  const name = sanitizeMediaName(input.filename);
+  return `${input.siteId}/${yearMonthPrefix(input.uploadedAt)}/${shortHash}-${name}-${input.attemptId}-w${input.tier}.webp`;
+}
+
+function deriveVariantKeyFromExistingKey(
+  existingKey: string,
+  tier: DisplayVariantTier,
+  isGeneratedVariantKey: boolean,
+): string {
+  const stem = isGeneratedVariantKey
+    ? existingKey.replace(/-w(?:480|960|1600)\.webp$/, "")
+    : existingKey.replace(/\.[^./]+$/, "");
+  return `${stem}-w${tier}.webp`;
+}
+
+const PUBLIC_MEDIA_KEY_PATTERN = new RegExp(
+  `^(?!originals\\/)[A-Za-z0-9_-]+\\/\\d{4}\\/\\d{2}\\/[0-9a-f]{12}-[a-z0-9-]+\\.(?:${Object.values(MEDIA_TYPE_EXTENSIONS).join("|")})$`,
 );
 
-/** Whether a storage key has the shape {@link buildMediaKey} produces. */
+/** Whether a storage key is a publicly servable Display Variant or legacy Media Asset key. */
 export function isMediaKey(key: string): boolean {
-  return MEDIA_KEY_PATTERN.test(key);
+  if (key.startsWith("originals/")) return false;
+  return PUBLIC_MEDIA_KEY_PATTERN.test(key);
 }
 
 /** Public URL for a Media Asset on the Site's media origin (or the server default). */
@@ -94,6 +152,47 @@ export function buildMediaUrl(
 ): string {
   const base = (site.mediaBaseUrl ?? defaultMediaBaseUrl).replace(/\/+$/, "");
   return `${base}/${r2Key}`;
+}
+
+export interface PublicMediaVariant {
+  url: string;
+  width: number;
+  height: number;
+}
+
+export type PublicMediaVariants = Partial<Record<DisplayVariantTier, PublicMediaVariant>>;
+
+/** Resolve stored R2 variant keys into public CDN URLs on the Site's media origin. */
+export function buildPublicMediaVariants(
+  site: Pick<SiteRecord, "mediaBaseUrl">,
+  defaultMediaBaseUrl: string,
+  variants: MediaVariantsRecord,
+): PublicMediaVariants {
+  const out: PublicMediaVariants = {};
+  for (const tier of DISPLAY_VARIANT_TIERS) {
+    const entry = variants[tier];
+    if (entry) {
+      out[tier] = {
+        url: buildMediaUrl(site, defaultMediaBaseUrl, entry.r2Key),
+        width: entry.width,
+        height: entry.height,
+      };
+    }
+  }
+  return out;
+}
+
+/** Distinct non-upscaled Display Variant tiers applicable for an upright image width. */
+export function expectedVariantTiers(uprightWidth: number): DisplayVariantTier[] {
+  const tiers: DisplayVariantTier[] = [];
+  if (uprightWidth > TIER_MAX_WIDTHS["480"]) {
+    tiers.push("480");
+  }
+  tiers.push("960");
+  if (uprightWidth > TIER_MAX_WIDTHS["960"]) {
+    tiers.push("1600");
+  }
+  return tiers;
 }
 
 export interface PreparedMediaUpload {
@@ -125,75 +224,249 @@ export async function prepareMediaUpload(file: File): Promise<PreparedMediaUploa
   return { bytes, contentType, filename: file.name };
 }
 
-/** Deduplicate a validated upload per Site by SHA-256 and persist to storage and D1. */
+interface PendingStoredObject {
+  bucket: "media" | "originals";
+  key: string;
+  bytes: Uint8Array;
+  contentType: string;
+}
+
+function ownedObjectIds(asset: MediaAssetRecord): Set<string> {
+  const ids = new Set<string>([`media:${asset.r2Key}`]);
+  if (asset.originalR2Key) ids.add(`originals:${asset.originalR2Key}`);
+  for (const variant of Object.values(asset.variants)) {
+    if (variant) ids.add(`media:${variant.r2Key}`);
+  }
+  return ids;
+}
+
+function computeUprightDimensions(
+  rawWidth: number,
+  rawHeight: number,
+  orientation: number | undefined,
+): { width: number; height: number } {
+  const swap = orientation !== undefined && orientation >= 5 && orientation <= 8;
+  return swap ? { width: rawHeight, height: rawWidth } : { width: rawWidth, height: rawHeight };
+}
+
+/** Deduplicate a validated upload per Site by SHA-256, generate WebP variants, extract EXIF, and persist. */
 export async function storePreparedMediaAsset(deps: {
   mediaRepo: MediaRepository;
   mediaStore: MediaStore;
+  originalsStore: MediaStore;
+  imageProcessor: ImageProcessor;
   site: SiteRecord;
   upload: PreparedMediaUpload;
 }): Promise<MediaAssetRecord> {
-  const { mediaRepo, mediaStore, site, upload } = deps;
+  const { mediaRepo, mediaStore, originalsStore, imageProcessor, site, upload } = deps;
   const { bytes, contentType, filename } = upload;
 
   const sha256 = await sha256Hex(bytes);
   const existing = await mediaRepo.findBySha256(site.id, sha256);
   if (existing) return existing;
 
+  const parsedExif = extractExifFromBytes(bytes);
+
+  let rawDimensions: { width: number; height: number };
+  try {
+    rawDimensions = await imageProcessor.inspect(bytes);
+  } catch {
+    throw new MediaError(400, "invalid_request", "Uploaded image could not be decoded");
+  }
+
+  const { width: uprightWidth, height: uprightHeight } = computeUprightDimensions(
+    rawDimensions.width,
+    rawDimensions.height,
+    parsedExif.orientation,
+  );
+
+  const animated = contentType === "image/gif" || contentType === "image/webp";
+
+  // The default 960 px Display Variant is required; never fall back to exposing the raw original.
+  let defaultGenerated: { bytes: Uint8Array; width: number; height: number };
+  try {
+    defaultGenerated = await imageProcessor.toWebpVariant(bytes, {
+      maxWidth: TIER_MAX_WIDTHS[DEFAULT_DISPLAY_VARIANT_TIER],
+      animated,
+    });
+  } catch {
+    throw new MediaError(
+      502,
+      "media_processing_failed",
+      "Failed to generate optimized WebP display image",
+    );
+  }
+
+  // Per-attempt unique IDs guarantee concurrent identical uploads never share object keys.
+  const attemptId = randomHex(4);
+  const originalAttemptId = randomHex(8);
   const uploadedAt = new Date();
-  const r2Key = buildMediaKey({
+  const originalR2Key = buildOriginalMediaKey({
     siteId: site.id,
     sha256,
+    attemptId: originalAttemptId,
     filename,
     contentType,
     uploadedAt,
   });
-  await mediaStore.put(r2Key, bytes, contentType);
+
+  const defaultVariantKey = buildVariantMediaKey({
+    siteId: site.id,
+    sha256,
+    attemptId,
+    filename,
+    tier: DEFAULT_DISPLAY_VARIANT_TIER,
+    uploadedAt,
+  });
+
+  const generatedByTier = new Map<DisplayVariantTier, { key: string; bytes: Uint8Array }>([
+    [DEFAULT_DISPLAY_VARIANT_TIER, { key: defaultVariantKey, bytes: defaultGenerated.bytes }],
+  ]);
+  const variants: MediaVariantsRecord = {
+    [DEFAULT_DISPLAY_VARIANT_TIER]: {
+      r2Key: defaultVariantKey,
+      width: defaultGenerated.width,
+      height: defaultGenerated.height,
+      sizeBytes: defaultGenerated.bytes.length,
+    },
+  };
+
+  const optionalTiers = expectedVariantTiers(uprightWidth).filter(
+    (tier) => tier !== DEFAULT_DISPLAY_VARIANT_TIER,
+  );
+  if (optionalTiers.length > 0) {
+    const optionalResults = await Promise.allSettled(
+      optionalTiers.map(async (tier) => {
+        const out = await imageProcessor.toWebpVariant(bytes, {
+          maxWidth: TIER_MAX_WIDTHS[tier],
+          animated,
+        });
+        return { tier, out };
+      }),
+    );
+    for (const settled of optionalResults) {
+      if (settled.status === "fulfilled") {
+        const { tier, out } = settled.value;
+        const key = buildVariantMediaKey({
+          siteId: site.id,
+          sha256,
+          attemptId,
+          filename,
+          tier,
+          uploadedAt,
+        });
+        generatedByTier.set(tier, { key, bytes: out.bytes });
+        variants[tier] = {
+          r2Key: key,
+          width: out.width,
+          height: out.height,
+          sizeBytes: out.bytes.length,
+        };
+      } else {
+        console.warn("Optional display variant generation failed", {
+          siteId: site.id,
+          error: settled.reason instanceof Error ? settled.reason.message : "UnknownError",
+        });
+      }
+    }
+  }
+
+  // Originals go exclusively to the dedicated private MEDIA_ORIGINALS bucket; MEDIA holds only public WebP variants.
+  const objectsToWrite: PendingStoredObject[] = [
+    { bucket: "originals", key: originalR2Key, bytes, contentType },
+    ...Array.from(generatedByTier.values()).map((entry) => ({
+      bucket: "media" as const,
+      key: entry.key,
+      bytes: entry.bytes,
+      contentType: "image/webp",
+    })),
+  ];
+
+  const storeFor = (bucket: PendingStoredObject["bucket"]): MediaStore =>
+    bucket === "originals" ? originalsStore : mediaStore;
+
+  const deleteObjects = async (
+    objs: readonly PendingStoredObject[],
+    keep?: ReadonlySet<string>,
+  ) => {
+    await Promise.all(
+      objs
+        .filter((obj) => !keep?.has(`${obj.bucket}:${obj.key}`))
+        .map((obj) =>
+          storeFor(obj.bucket)
+            .delete(obj.key)
+            .catch(() => {}),
+        ),
+    );
+  };
+
+  const written: PendingStoredObject[] = [];
+  try {
+    for (const obj of objectsToWrite) {
+      await storeFor(obj.bucket).put(obj.key, obj.bytes, obj.contentType);
+      written.push(obj);
+    }
+  } catch (writeError) {
+    // Only delete objects from this attempt; even if a mock forced shared keys, never delete a committed row's objects.
+    const winner = await mediaRepo.findBySha256(site.id, sha256).catch(() => undefined);
+    if (winner !== undefined) {
+      await deleteObjects(written, winner ? ownedObjectIds(winner) : undefined);
+    }
+    throw writeError;
+  }
 
   try {
     return await mediaRepo.create({
       siteId: site.id,
       sha256,
-      r2Key,
-      filename: filename || r2Key.slice(r2Key.lastIndexOf("/") + 1),
-      contentType,
-      sizeBytes: bytes.length,
+      r2Key: defaultVariantKey,
+      filename: filename || defaultVariantKey.slice(defaultVariantKey.lastIndexOf("/") + 1),
+      contentType: "image/webp",
+      sizeBytes: defaultGenerated.bytes.length,
       createdAt: uploadedAt.toISOString(),
+      originalR2Key,
+      originalContentType: contentType,
+      originalSizeBytes: bytes.length,
+      width: uprightWidth,
+      height: uprightHeight,
+      variants,
+      exif: parsedExif.exif,
     });
   } catch (error) {
-    // An identical concurrent upload shares our R2 key (same bytes, name, and month). Only remove
-    // the object when no Media Asset row points at it, whatever made our own insert fail.
     const findWinner = () => mediaRepo.findBySha256(site.id, sha256);
     let winner: MediaAssetRecord | null;
     try {
       winner = await findWinner();
     } catch {
-      // Ownership is unknown; an orphaned object is safer than a deleted live image.
+      // Ownership is unknown; orphaned objects are safer than deleting a live image.
       throw error;
     }
     if (winner) {
-      if (winner.r2Key !== r2Key) {
-        await mediaStore.delete(r2Key).catch(() => {});
-      }
+      await deleteObjects(written, ownedObjectIds(winner));
       return winner;
     }
 
-    await mediaStore.delete(r2Key).catch(() => {});
-    // A concurrent upload may have saved its row between the lookup and the delete; restore it.
+    await deleteObjects(written);
     const lateWinner = await findWinner().catch(() => null);
     if (lateWinner) {
-      if (lateWinner.r2Key === r2Key) {
-        await mediaStore.put(r2Key, bytes, contentType);
-      }
+      const keep = ownedObjectIds(lateWinner);
+      await Promise.all(
+        written
+          .filter((obj) => keep.has(`${obj.bucket}:${obj.key}`))
+          .map((obj) => storeFor(obj.bucket).put(obj.key, obj.bytes, obj.contentType)),
+      );
       return lateWinner;
     }
     throw error;
   }
 }
 
-/** Validate, deduplicate per Site by SHA-256, and persist an uploaded image. */
+/** Validate, deduplicate per Site by SHA-256, generate WebP variants, extract EXIF, and persist. */
 export async function storeMediaAsset(deps: {
   mediaRepo: MediaRepository;
   mediaStore: MediaStore;
+  originalsStore: MediaStore;
+  imageProcessor: ImageProcessor;
   site: SiteRecord;
   file: File;
 }): Promise<MediaAssetRecord> {
@@ -201,7 +474,114 @@ export async function storeMediaAsset(deps: {
   return storePreparedMediaAsset({
     mediaRepo: deps.mediaRepo,
     mediaStore: deps.mediaStore,
+    originalsStore: deps.originalsStore,
+    imageProcessor: deps.imageProcessor,
     site: deps.site,
     upload,
   });
+}
+
+export interface MediaBackfillSummary {
+  total: number;
+  processed: number;
+  skipped: number;
+  failed: number;
+}
+
+function isAssetFullyBackfilled(asset: MediaAssetRecord): boolean {
+  if (asset.width === null || asset.height === null || asset.exif === null) return false;
+  return expectedVariantTiers(asset.width).every((tier) => Boolean(asset.variants[tier]));
+}
+
+/**
+ * Generate missing WebP Display Variants and extract camera/capture EXIF for a Site's existing
+ * uploads while keeping existing URLs intact and making zero external network calls.
+ */
+export async function backfillSiteMediaAssets(deps: {
+  site: SiteRecord;
+  mediaRepo: MediaRepository;
+  mediaStore: MediaStore;
+  originalsStore: MediaStore;
+  imageProcessor: ImageProcessor;
+}): Promise<MediaBackfillSummary> {
+  const { site, mediaRepo, mediaStore, originalsStore, imageProcessor } = deps;
+  const assets = await mediaRepo.listAllBySite(site.id);
+
+  let processed = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const asset of assets) {
+    if (isAssetFullyBackfilled(asset)) {
+      skipped++;
+      continue;
+    }
+
+    const hasPrivateOriginal = asset.originalR2Key !== null;
+    const sourceKey = asset.originalR2Key ?? asset.r2Key;
+    const stored = await (hasPrivateOriginal ? originalsStore : mediaStore).get(sourceKey);
+    if (!stored) {
+      failed++;
+      continue;
+    }
+
+    try {
+      const bytes = new Uint8Array(await new Response(stored.body).arrayBuffer());
+      const detectedType = detectMediaContentType(bytes) ?? (asset.contentType as MediaContentType);
+      const parsedExif = extractExifFromBytes(bytes);
+      const rawDimensions = await imageProcessor.inspect(bytes);
+      const { width: uprightWidth, height: uprightHeight } = computeUprightDimensions(
+        rawDimensions.width,
+        rawDimensions.height,
+        parsedExif.orientation,
+      );
+
+      const animated = detectedType === "image/gif" || detectedType === "image/webp";
+      const nextVariants: MediaVariantsRecord = { ...asset.variants };
+      const neededTiers = expectedVariantTiers(uprightWidth).filter((tier) => !nextVariants[tier]);
+
+      for (const tier of neededTiers) {
+        const out = await imageProcessor.toWebpVariant(bytes, {
+          maxWidth: TIER_MAX_WIDTHS[tier],
+          animated,
+        });
+        const variantKey = deriveVariantKeyFromExistingKey(asset.r2Key, tier, hasPrivateOriginal);
+        if (!hasPrivateOriginal && variantKey === sourceKey) {
+          throw new Error("Derived backfill variant key collided with source key");
+        }
+        const variantMeta: StoredMediaVariant = {
+          r2Key: variantKey,
+          width: out.width,
+          height: out.height,
+          sizeBytes: out.bytes.length,
+        };
+        await mediaStore.put(variantKey, out.bytes, "image/webp");
+        nextVariants[tier] = variantMeta;
+      }
+
+      await mediaRepo.updateEnrichment(asset.id, {
+        originalContentType: asset.originalContentType ?? detectedType,
+        originalSizeBytes: asset.originalSizeBytes ?? bytes.length,
+        width: uprightWidth,
+        height: uprightHeight,
+        variants: nextVariants,
+        exif: asset.exif ?? parsedExif.exif,
+      });
+      processed++;
+    } catch (error) {
+      failed++;
+      console.warn("Media backfill failed for asset", {
+        siteId: site.id,
+        assetId: asset.id,
+        error: error instanceof Error ? error.message : "UnknownError",
+      });
+    }
+  }
+
+  return {
+    total: assets.length,
+    processed,
+    skipped,
+    failed,
+  };
 }

@@ -114,7 +114,7 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
     const location = res.headers.get("location") ?? "";
     expect(location).toMatch(
       new RegExp(
-        `^https://cdn-a\\.example\\.com/${siteA.id}/\\d{4}/\\d{2}/[0-9a-f]{12}-sunset-photo\\.png$`,
+        `^https://cdn-a\\.example\\.com/${siteA.id}/\\d{4}/\\d{2}/[0-9a-f]{12}-sunset-photo-[0-9a-f]{8}-w960\\.webp$`,
       ),
     );
     expect(await res.json()).toEqual({ url: location });
@@ -122,9 +122,9 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
     const key = location.slice("https://cdn-a.example.com/".length);
     const stored = await testEnv.MEDIA.get(key);
     expect(stored).not.toBeNull();
-    expect(stored!.httpMetadata?.contentType).toBe("image/png");
+    expect(stored!.httpMetadata?.contentType).toBe("image/webp");
     expect(stored!.httpMetadata?.cacheControl).toBe("public, max-age=31536000, immutable");
-    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(sampleImageBytes("image/png"));
+    expect(new Uint8Array(await stored!.arrayBuffer()).byteLength).toBeGreaterThan(0);
 
     // Identical bytes under another filename reuse the existing asset.
     const dupRes = await upload(sampleImageFile("image/png", "renamed-copy.png"));
@@ -142,7 +142,7 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
     for (const [type, ext] of Object.entries(expectedExt) as Array<[SampleImageType, string]>) {
       const typeRes = await upload(sampleImageFile(type, `sample.${ext}`, `variant-${ext}`));
       expect(typeRes.status).toBe(201);
-      expect(typeRes.headers.get("location")).toMatch(new RegExp(`-sample\\.${ext}$`));
+      expect(typeRes.headers.get("location")).toMatch(/-sample-[0-9a-f]{8}-w960\.webp$/);
     }
     expect(await countAssets()).toBe(6);
   });
@@ -246,16 +246,16 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
     const location = res.headers.get("location") ?? "";
     expect(location).toMatch(
       new RegExp(
-        `^http://localhost:8787/media-files/${siteB.id}/\\d{4}/\\d{2}/[0-9a-f]{12}-harbor\\.jpg$`,
+        `^http://localhost:8787/media-files/${siteB.id}/\\d{4}/\\d{2}/[0-9a-f]{12}-harbor-[0-9a-f]{8}-w960\\.webp$`,
       ),
     );
 
     const fileRes = await app.fetch(new Request(location), testEnv);
     expect(fileRes.status).toBe(200);
-    expect(fileRes.headers.get("content-type")).toBe("image/jpeg");
+    expect(fileRes.headers.get("content-type")).toBe("image/webp");
     expect(fileRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(fileRes.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(new Uint8Array(await fileRes.arrayBuffer())).toEqual(sampleImageBytes("image/jpeg"));
+    expect(new Uint8Array(await fileRes.arrayBuffer()).byteLength).toBeGreaterThan(0);
 
     const missingRes = await app.fetch(
       new Request(`http://localhost:8787/media-files/${siteB.id}/2026/01/000000000000-nope.jpg`),
@@ -296,9 +296,9 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
     expect(list.items.map((i) => i.url)).toEqual([urls[2], urls[1], urls[0]]);
     expect(list.items[0]).toMatchObject({
       name: "third.png",
-      "content-type": "image/png",
-      size: sampleImageBytes("image/png", "third").length,
+      "content-type": "image/webp",
     });
+    expect(list.items[0]!.size).toBeGreaterThan(0);
     expect(Number.isNaN(Date.parse(list.items[0]!.published))).toBe(false);
     expect(list.paging).toEqual({ limit: 20, offset: 0, total: 3, hasMore: false });
 
@@ -396,8 +396,15 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
           media: {
             findBySha256: (sId, sha) => realMedia.findBySha256(sId, sha),
             list: (sId, opts) => realMedia.list(sId, opts),
+            listAllBySite: (sId) => realMedia.listAllBySite(sId),
+            updateEnrichment: (id, patch) => realMedia.updateEnrichment(id, patch),
             create: async (input) => {
-              await realMedia.create({ ...input, r2Key: winnerKey });
+              await realMedia.create({
+                ...input,
+                r2Key: winnerKey,
+                originalR2Key: null,
+                variants: {},
+              });
               throw new Error(
                 "UNIQUE constraint failed: media_assets.site_id, media_assets.sha256",
               );
@@ -421,9 +428,11 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
     expect(res.status).toBe(201);
     const body = (await res.json()) as { url: string };
     expect(body.url).toBe(`https://cdn-a.example.com/${winnerKey}`);
-    expect(deletedKeys).toHaveLength(1);
-    expect(deletedKeys[0]).not.toBe(winnerKey);
-    expect(await testEnv.MEDIA.head(deletedKeys[0]!)).toBeNull();
+    expect(deletedKeys.length).toBeGreaterThanOrEqual(1);
+    expect(deletedKeys).not.toContain(winnerKey);
+    for (const key of deletedKeys) {
+      expect(await testEnv.MEDIA.head(key)).toBeNull();
+    }
   });
 
   it("server/ISC-12: enforces upload size limits on the bytes read when Content-Length is absent", async () => {
@@ -509,6 +518,8 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
           media: {
             findBySha256: (sId, sha) => realMedia.findBySha256(sId, sha),
             list: (sId, opts) => realMedia.list(sId, opts),
+            listAllBySite: (sId) => realMedia.listAllBySite(sId),
+            updateEnrichment: (id, patch) => realMedia.updateEnrichment(id, patch),
             // The other request saved the row under the same key, then ours fails transiently.
             create: async (input) => {
               await realMedia.create(input);
@@ -562,7 +573,9 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
       .first<{ photos_json: string }>();
     const photos = JSON.parse(row!.photos_json) as Array<{ value: string; alt?: string }>;
     expect(photos).toHaveLength(2);
-    expect(photos[0]!.value).toMatch(/^https:\/\/cdn-a\.example\.com\/.+-cat\.jpg$/);
+    expect(photos[0]!.value).toMatch(
+      /^https:\/\/cdn-a\.example\.com\/.+-cat-[0-9a-f]{8}-w960\.webp$/,
+    );
     expect(photos[0]!.alt).toBe("Cat");
     expect(photos[1]).toEqual({ value: "https://images.example.org/dog.jpg", alt: "Dog" });
   });

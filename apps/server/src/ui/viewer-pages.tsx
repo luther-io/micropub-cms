@@ -1,6 +1,9 @@
+import type { MediaExif } from "../media/exif";
+import type { PublicMediaVariants } from "../media/media-service";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
 import { PageShell, renderDocument } from "./components";
+import type { NoticeBanner } from "./notices";
 
 /** Page position for a read-only viewer list. */
 export interface ViewerPaging {
@@ -9,7 +12,7 @@ export interface ViewerPaging {
   total: number;
 }
 
-/** A Media Asset with its resolved public URL, ready to display. */
+/** A Media Asset with its resolved public URL, variants, and EXIF ready to display. */
 export interface MediaAssetView {
   id: string;
   url: string;
@@ -17,6 +20,10 @@ export interface MediaAssetView {
   contentType: string;
   sizeBytes: number;
   createdAt: string;
+  width: number | null;
+  height: number | null;
+  variants: PublicMediaVariants;
+  exif: MediaExif | null;
 }
 
 const POST_TYPE_LABELS: Record<PostRecord["type"], string> = {
@@ -437,7 +444,36 @@ export interface AdminMediaPageProps {
   assets: readonly MediaAssetView[];
   paging: ViewerPaging;
   csrfToken: string;
+  notice?: NoticeBanner | null;
   showSettings?: boolean;
+}
+
+function formatCameraExifSummary(exif: MediaExif | null): string | null {
+  if (!exif) return null;
+  const make = exif.make?.trim();
+  const model = exif.model?.trim();
+  const camera =
+    make && model
+      ? model.toLowerCase().startsWith(make.toLowerCase())
+        ? model
+        : `${make} ${model}`
+      : (model ?? make);
+  const parts = [
+    camera,
+    exif.lens,
+    exif.focalLengthMm !== undefined ? `${exif.focalLengthMm} mm` : undefined,
+    exif.aperture !== undefined ? `ƒ/${exif.aperture}` : undefined,
+    exif.shutterSpeed ? `${exif.shutterSpeed} s` : undefined,
+    exif.iso !== undefined ? `ISO ${exif.iso}` : undefined,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function formatCaptureWallClock(exif: MediaExif | null): string | null {
+  if (!exif?.capturedAt) return null;
+  const display = exif.capturedAt.replace("T", " ").replace(/:00$/, "");
+  const suffix = exif.tzOffset ? ` (${exif.tzOffset})` : " (camera time)";
+  return `Captured: ${display}${suffix}`;
 }
 
 /** Read-only thumbnail grid of a Site's Media Assets, newest first. */
@@ -446,8 +482,10 @@ export function AdminMediaPage({
   assets,
   paging,
   csrfToken,
+  notice = null,
   showSettings = false,
 }: AdminMediaPageProps) {
+  const basePath = siteViewerPath(site.slug, "media");
   return (
     <PageShell
       title={`Media — ${site.name} — Micropub CMS`}
@@ -455,6 +493,7 @@ export function AdminMediaPage({
       activeNav="sites"
       showSettings={showSettings}
       csrfToken={csrfToken}
+      notice={notice}
     >
       <SiteViewerHeader
         site={site}
@@ -465,37 +504,70 @@ export function AdminMediaPage({
       <section class="panel" aria-labelledby="media-heading">
         <div class="panel-header">
           <h2 id="media-heading">Media</h2>
+          {paging.total > 0 && (
+            <form method="post" action={`${basePath}backfill/`}>
+              <input type="hidden" name="csrf_token" value={csrfToken} />
+              <input type="hidden" name="site_id" value={site.id} />
+              <button type="submit" class="btn btn-sm btn-secondary">
+                Backfill WebP &amp; EXIF
+              </button>
+            </form>
+          )}
         </div>
         {assets.length === 0 ? (
           <p class="empty-state">No images on this site yet.</p>
         ) : (
           <div class="media-grid">
-            {assets.map((asset) => (
-              <figure key={asset.id} class="media-card">
-                <a class="media-thumb" href={asset.url} rel="noopener noreferrer">
-                  <img
-                    src={asset.url}
-                    alt={asset.filename}
-                    loading="lazy"
-                    referrerpolicy="no-referrer"
-                  />
-                </a>
-                <figcaption>
-                  <span translate="no">{asset.filename}</span>
-                  <span class="muted">
-                    {asset.contentType} · {formatBytes(asset.sizeBytes)}
-                  </span>
-                  <span class="muted">
-                    <RelativeTime iso={asset.createdAt} />
-                  </span>
-                </figcaption>
-              </figure>
-            ))}
+            {assets.map((asset) => {
+              const variantEntries = (["480", "960", "1600"] as const).flatMap((tier) => {
+                const variant = asset.variants[tier];
+                return variant ? [{ tier, ...variant }] : [];
+              });
+              const cameraSummary = formatCameraExifSummary(asset.exif);
+              const captureSummary = formatCaptureWallClock(asset.exif);
+              return (
+                <figure key={asset.id} class="media-card">
+                  <a class="media-thumb" href={asset.url} rel="noopener noreferrer">
+                    <img
+                      src={asset.url}
+                      alt={asset.filename}
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                    />
+                  </a>
+                  <figcaption>
+                    <span translate="no">{asset.filename}</span>
+                    <span class="muted">
+                      {asset.contentType} · {formatBytes(asset.sizeBytes)}
+                      {asset.width !== null && asset.height !== null
+                        ? ` · ${asset.width}×${asset.height}`
+                        : ""}
+                    </span>
+                    {variantEntries.length > 0 && (
+                      <span class="muted" translate="no">
+                        WebP:{" "}
+                        {variantEntries.map((entry, idx) => (
+                          <span key={entry.tier}>
+                            {idx > 0 ? " · " : ""}
+                            <a href={entry.url} rel="noopener noreferrer">
+                              {entry.tier}w ({entry.width}×{entry.height})
+                            </a>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {cameraSummary && <span class="muted">{cameraSummary}</span>}
+                    {captureSummary && <span class="muted">{captureSummary}</span>}
+                    <span class="muted">
+                      <RelativeTime iso={asset.createdAt} />
+                    </span>
+                  </figcaption>
+                </figure>
+              );
+            })}
           </div>
         )}
-        {paging.total > 0 && (
-          <Pager paging={paging} basePath={siteViewerPath(site.slug, "media")} noun="images" />
-        )}
+        {paging.total > 0 && <Pager paging={paging} basePath={basePath} noun="images" />}
       </section>
     </PageShell>
   );

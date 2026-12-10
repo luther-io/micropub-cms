@@ -181,6 +181,7 @@ jobs:
           D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
+          R2_ORIGINALS_BUCKET_NAME: ${{ vars.R2_ORIGINALS_BUCKET_NAME }}
           SERVER_BASE_URL: ${{ vars.SERVER_BASE_URL }}
           MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL }}
           # GitHub forbids variable names starting with GITHUB_, so the variable is OAUTH_CLIENT_ID.
@@ -252,6 +253,7 @@ jobs:
           D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
+          R2_ORIGINALS_BUCKET_NAME: ${{ vars.R2_ORIGINALS_BUCKET_NAME }}
           SERVER_BASE_URL: ${{ vars.SERVER_BASE_URL }}
           MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL }}
           # GitHub forbids variable names starting with GITHUB_, so the variable is OAUTH_CLIENT_ID.

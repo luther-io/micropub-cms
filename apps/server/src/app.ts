@@ -5,6 +5,7 @@ import { createD1Repositories, type AppEnv, type AppRepositories } from "./conte
 import type { DeployHookNotifier } from "./deploy/deploy-hook";
 import { parseConfig, type Bindings } from "./env";
 import { createAdminRoutes } from "./routes/admin";
+import type { ImageProcessor } from "./media/image-processor";
 import type { MediaStore } from "./media/media-store";
 import { faviconRoute } from "./routes/favicon";
 import { healthRoute } from "./routes/health";
@@ -16,6 +17,8 @@ export interface AppDeps {
   githubClient?: GitHubOAuthClient;
   createRepos?: (db: D1Database) => Partial<AppRepositories>;
   createMediaStore?: (bucket: R2Bucket) => MediaStore;
+  createOriginalsStore?: (bucket: R2Bucket) => MediaStore;
+  createImageProcessor?: (images: ImagesBinding) => ImageProcessor;
   deployHook?: DeployHookNotifier;
 }
 
@@ -27,6 +30,12 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
     c.set("repos", createD1Repositories(c.env.DB, deps.createRepos?.(c.env.DB)));
     if (deps.createMediaStore) {
       c.set("mediaStore", deps.createMediaStore(c.env.MEDIA));
+    }
+    if (deps.createOriginalsStore) {
+      c.set("originalsStore", deps.createOriginalsStore(c.env.MEDIA_ORIGINALS));
+    }
+    if (deps.createImageProcessor) {
+      c.set("imageProcessor", deps.createImageProcessor(c.env.IMAGES));
     }
     if (deps.deployHook) {
       c.set("deployHook", deps.deployHook);

@@ -25,6 +25,18 @@ const NOTICE_MAP = {
     tone: "error",
     text: "That handle is not valid. Use 2–40 lowercase letters, digits, and hyphens, not starting or ending with a hyphen.",
   },
+  media_backfilled: {
+    tone: "success",
+    text: "WebP display variants and camera EXIF backfilled.",
+  },
+  media_backfill_noop: {
+    tone: "info",
+    text: "All media assets on this site already have WebP display variants and EXIF metadata.",
+  },
+  media_backfill_partial: {
+    tone: "error",
+    text: "Some media assets could not be backfilled. Check server logs and try again.",
+  },
 } as const satisfies Record<string, NoticeBanner>;
 
 export type NoticeKey = keyof typeof NOTICE_MAP;

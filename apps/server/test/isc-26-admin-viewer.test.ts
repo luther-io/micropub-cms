@@ -231,7 +231,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
 
     const photoHtml = await (await page(`${postsPath}${await postPathFor(photoUrl)}/`)).text();
     expect(photoHtml).toMatch(
-      /<img src="http:\/\/localhost:8787\/media-files\/[0-9a-f]+\/\d{4}\/\d{2}\/[0-9a-f]{12}-pier\.jpg" alt="Sunrise over the pier"/,
+      /<img src="http:\/\/localhost:8787\/media-files\/[0-9a-f]+\/\d{4}\/\d{2}\/[0-9a-f]{12}-pier-[0-9a-f]{8}-w960\.webp" alt="Sunrise over the pier"/,
     );
     expect(photoHtml).toContain("Alt: Sunrise over the pier");
     expect(photoHtml).toContain('<span class="tag tag-accent">Photo</span>');
@@ -269,7 +269,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(html).toContain(`<img src="${secondUrl}" alt="second.gif"`);
     expect(html).toContain(`<img src="${firstUrl}" alt="first.png"`);
     expect(html.indexOf(secondUrl)).toBeLessThan(html.indexOf(firstUrl));
-    expect(html).toContain("image/gif · 18 B");
+    expect(html).toContain("image/webp ·");
     expect(html).toContain("Page 1 of 1 · 2 images");
     expect(html).not.toContain(otherSiteUrl);
 

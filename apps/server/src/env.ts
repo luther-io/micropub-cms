@@ -4,6 +4,8 @@ import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
 export interface Bindings {
   DB: D1Database;
   MEDIA: R2Bucket;
+  MEDIA_ORIGINALS: R2Bucket;
+  IMAGES: ImagesBinding;
   SERVER_BASE_URL: string;
   MEDIA_BASE_URL: string;
   GITHUB_CLIENT_ID: string;

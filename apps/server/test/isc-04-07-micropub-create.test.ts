@@ -316,7 +316,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
     expect(source.properties.photo[0]!.alt).toBe("Sunrise over the pier");
     const mediaPrefix = "http://localhost:8787/media-files/";
     expect(source.properties.photo[0]!.value).toMatch(
-      /^http:\/\/localhost:8787\/media-files\/[0-9a-f]+\/\d{4}\/\d{2}\/[0-9a-f]{12}-pier-sunrise\.jpg$/,
+      /^http:\/\/localhost:8787\/media-files\/[0-9a-f]+\/\d{4}\/\d{2}\/[0-9a-f]{12}-pier-sunrise-[0-9a-f]{8}-w960\.webp$/,
     );
     expect(
       await testEnv.MEDIA.head(source.properties.photo[0]!.value.slice(mediaPrefix.length)),

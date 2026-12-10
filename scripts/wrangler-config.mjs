@@ -165,6 +165,17 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     errors.push("R2_BUCKET_NAME must be 3-63 lowercase alphanumeric characters or hyphens");
   }
 
+  const r2OriginalsBucketName = readTrimmed(env, "R2_ORIGINALS_BUCKET_NAME");
+  if (!r2OriginalsBucketName) {
+    errors.push("R2_ORIGINALS_BUCKET_NAME is required");
+  } else if (!R2_BUCKET_RE.test(r2OriginalsBucketName)) {
+    errors.push(
+      "R2_ORIGINALS_BUCKET_NAME must be 3-63 lowercase alphanumeric characters or hyphens",
+    );
+  } else if (r2BucketName && r2OriginalsBucketName === r2BucketName) {
+    errors.push("R2_ORIGINALS_BUCKET_NAME must be a separate private bucket from R2_BUCKET_NAME");
+  }
+
   const serverBaseUrl = normalizeHttpUrl(
     readTrimmed(env, "SERVER_BASE_URL"),
     "SERVER_BASE_URL",
@@ -250,7 +261,14 @@ export function buildWranglerConfig(env, baseConfig = {}) {
         binding: "MEDIA",
         bucket_name: r2BucketName,
       },
+      {
+        binding: "MEDIA_ORIGINALS",
+        bucket_name: r2OriginalsBucketName,
+      },
     ],
+    images: {
+      binding: baseConfig?.images?.binding ?? "IMAGES",
+    },
     vars: {
       SERVER_BASE_URL: serverBaseUrl,
       MEDIA_BASE_URL: mediaBaseUrl,

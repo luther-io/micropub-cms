@@ -5,7 +5,9 @@ import {
   getAppConfig,
   getAppRepos,
   getDeployHookNotifier,
+  getImageProcessor,
   getMediaStore,
+  getOriginalsStore,
   type AppEnv,
 } from "../context";
 import type { DeployHookEvent } from "../deploy/deploy-hook";
@@ -351,6 +353,8 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     const photos: PhotoItem[] = [...payload.data.photos];
     if (payload.data.photoFiles.length > 0) {
       const mediaStore = getMediaStore(c);
+      const originalsStore = getOriginalsStore(c);
+      const imageProcessor = getImageProcessor(c);
       const defaultMediaBaseUrl = getAppConfig(c).mediaBaseUrl;
       try {
         // Validate all uploaded images before storing any so partial failures leave R2/D1 untouched.
@@ -374,6 +378,8 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           const asset = await storePreparedMediaAsset({
             mediaRepo,
             mediaStore,
+            originalsStore,
+            imageProcessor,
             site: resolved.site,
             upload,
           });
