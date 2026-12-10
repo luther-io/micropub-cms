@@ -147,6 +147,14 @@ describe("server/ISC-27, ISC-28, ISC-29, ISC-30: per-Site sign-in addresses", ()
       .run();
 
     const challenge = await sha256Base64Url("not-my-site-verifier");
+    const ownerConsent = await app.fetch(
+      new Request(`${BASE}/sites/garden/auth?${authParams(challenge)}`, {
+        headers: { Cookie: owner.cookieHeader },
+      }),
+      testEnv,
+    );
+    expect(ownerConsent.status).toBe(200);
+    const csrf = (await ownerConsent.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
     const getRes = await app.fetch(
       new Request(`${BASE}/sites/other-site/auth?${authParams(challenge)}`, {
         headers: { Cookie: owner.cookieHeader },
@@ -162,11 +170,16 @@ describe("server/ISC-27, ISC-28, ISC-29, ISC-30: per-Site sign-in addresses", ()
           Cookie: owner.cookieHeader,
           "Content-Type": "application/x-www-form-urlencoded",
         },
-        body: new URLSearchParams({ decision: "approve" }).toString(),
+        body: new URLSearchParams({
+          ...Object.fromEntries(new URLSearchParams(authParams(challenge))),
+          decision: "approve",
+          csrf_token: csrf,
+        }).toString(),
       }),
       testEnv,
     );
     expect(postRes.status).toBe(400);
+    expect(await postRes.text()).toContain("Invalid site selection");
   });
 
   it("server/ISC-30: token exchange and lookup return the exact sign-in address as me", async () => {

@@ -424,6 +424,12 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
 
   // Per-Site sign-in addresses: each Site advertises its own IndieAuth metadata and
   // authorization endpoint on the shared CMS host (see ADR 0003).
+  app.get("/sites/:handle", async (c) => {
+    const site = await getAppRepos(c).sites.findByHandle(c.req.param("handle"));
+    if (!site) return c.notFound();
+    return c.redirect(`/sites/${site.slug}/${new URL(c.req.url).search}`, 301);
+  });
+
   app.get("/sites/:handle/", async (c) => {
     const config = getAppConfig(c);
     const site = await getAppRepos(c).sites.findByHandle(c.req.param("handle"));
