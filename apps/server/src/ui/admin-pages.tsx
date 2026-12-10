@@ -19,6 +19,7 @@ export type TokenStatusFilter = "all" | "active" | "revoked";
 /** Submitted site form values preserved across validation re-renders. */
 export interface SiteFormValues {
   name: string;
+  handle?: string;
   siteUrl: string;
   mediaBaseUrl: string;
   deployWebhookUrl: string;
@@ -225,10 +226,12 @@ function SiteFormFields({
   idPrefix,
   values,
   serverHost,
+  includeHandle = false,
 }: {
   idPrefix: string;
   values: SiteFormValues;
   serverHost?: string;
+  includeHandle?: boolean;
 }) {
   const urlInputProps = {
     type: "url",
@@ -249,6 +252,26 @@ function SiteFormFields({
           required
         />
       </div>
+      {includeHandle && (
+        <div class="field">
+          <label htmlFor={`${idPrefix}-handle`}>Handle</label>
+          <input
+            id={`${idPrefix}-handle`}
+            type="text"
+            name="handle"
+            placeholder="my-site"
+            spellcheck={false}
+            autocomplete="off"
+            aria-describedby={`${idPrefix}-handle-hint`}
+            value={values.handle ?? ""}
+            required
+          />
+          <p id={`${idPrefix}-handle-hint`} class="field-hint">
+            Short name for this site, used in its sign-in address. Lowercase letters, digits, and
+            hyphens; 2–40 characters.
+          </p>
+        </div>
+      )}
       <div class="field">
         <label htmlFor={`${idPrefix}-url`}>Site URL</label>
         <input
@@ -458,11 +481,13 @@ export function AdminSitesPage({
                   idPrefix="new-site"
                   values={{
                     name: createValues?.name ?? "",
+                    handle: createValues?.handle ?? "",
                     siteUrl: createValues?.siteUrl ?? "",
                     mediaBaseUrl: createValues?.mediaBaseUrl ?? "",
                     deployWebhookUrl: createValues?.deployWebhookUrl ?? "",
                   }}
                   serverHost={serverHost}
+                  includeHandle
                 />
                 <label class="checkbox-row" for="new-site-default">
                   <input

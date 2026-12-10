@@ -1,6 +1,6 @@
 import { randomHex } from "../crypto";
 import { normalizeDeployWebhookUrl, normalizeHttpUrl, normalizeOptionalHttpUrl } from "../http-url";
-import { slugifyText } from "../posts/slug";
+import { deriveHandle, handleRuleError, handleTakenError } from "./handle";
 
 export interface SiteRecord {
   id: string;
@@ -102,11 +102,6 @@ export function assertSiteUrlIsNotServer(raw: string, serverBaseUrl: string): vo
   }
 }
 
-export function deriveSiteSlug(name: string, siteUrl: string, explicit?: string): string {
-  const candidate = explicit?.trim() || name.trim() || new URL(siteUrl).hostname;
-  return slugifyText(candidate) || `site-${randomHex(4)}`;
-}
-
 const SITE_COLS = `id, user_id, slug, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
 
 export class D1SiteRepository implements SiteRepository {
@@ -158,12 +153,14 @@ export class D1SiteRepository implements SiteRepository {
     const existing = await this.listByUser(userId);
     const shouldBeDefault = existing.length === 0 || Boolean(input.isDefault);
 
-    const existingSlugs = new Set(existing.map((s) => s.slug));
-    const baseSlug = deriveSiteSlug(name, siteUrl, input.slug);
-    let slug = baseSlug;
-    let suffix = 2;
-    while (existingSlugs.has(slug)) {
-      slug = `${baseSlug}-${suffix++}`;
+    const slug = input.slug?.trim() || deriveHandle(name);
+    const ruleError = handleRuleError(slug);
+    if (ruleError) {
+      throw new Error(ruleError);
+    }
+    const taken = await this.db.prepare("SELECT id FROM sites WHERE slug = ?").bind(slug).first();
+    if (taken) {
+      throw new Error(handleTakenError(slug));
     }
 
     const id = randomHex(12);
@@ -198,7 +195,16 @@ export class D1SiteRepository implements SiteRepository {
         ),
     );
 
-    await this.db.batch(statements);
+    try {
+      await this.db.batch(statements);
+    } catch (error) {
+      // Two concurrent creates can both pass the pre-check; the global unique index
+      // rejects the loser. Surface the same friendly error instead of a raw constraint.
+      if (error instanceof Error && /sites\.slug/.test(error.message)) {
+        throw new Error(handleTakenError(slug), { cause: error });
+      }
+      throw error;
+    }
 
     return {
       id,

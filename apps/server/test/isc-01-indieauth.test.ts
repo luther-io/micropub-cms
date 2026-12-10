@@ -31,7 +31,11 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ name: "Real Site", site_url: siteUrl }),
+        body: JSON.stringify({
+          name: "Real Site",
+          handle: (new URL(siteUrl).hostname.split(".")[0] ?? "").slice(0, 40).replace(/-+$/g, ""),
+          site_url: siteUrl,
+        }),
       }),
       testEnv,
     );
