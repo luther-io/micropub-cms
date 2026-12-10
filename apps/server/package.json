@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "hono": "^4.7.0",
+    "hono": "^5.0.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
