@@ -1,20 +1,25 @@
+export interface ReservedHandle {
+  handle: string;
+  revision: string;
+}
+
 export interface ReservedHandleRepository {
-  list(): Promise<string[]>;
+  list(): Promise<ReservedHandle[]>;
   isReserved(handle: string): Promise<boolean>;
   /** Returns false when the handle is already reserved. */
   add(handle: string): Promise<boolean>;
-  rename(from: string, to: string): Promise<boolean>;
-  remove(handle: string): Promise<boolean>;
+  rename(from: string, to: string, revision: string): Promise<boolean>;
+  remove(handle: string, revision: string): Promise<boolean>;
 }
 
 export class D1ReservedHandleRepository implements ReservedHandleRepository {
   constructor(private readonly db: D1Database) {}
 
-  async list(): Promise<string[]> {
+  async list(): Promise<ReservedHandle[]> {
     const { results } = await this.db
-      .prepare("SELECT handle FROM reserved_handles ORDER BY handle ASC")
-      .all<{ handle: string }>();
-    return results.map((row) => row.handle);
+      .prepare("SELECT handle, revision FROM reserved_handles ORDER BY handle ASC")
+      .all<ReservedHandle>();
+    return results;
   }
 
   async isReserved(handle: string): Promise<boolean> {
@@ -33,18 +38,21 @@ export class D1ReservedHandleRepository implements ReservedHandleRepository {
     return (res.meta.changes ?? 0) > 0;
   }
 
-  async rename(from: string, to: string): Promise<boolean> {
+  async rename(from: string, to: string, revision: string): Promise<boolean> {
     const res = await this.db
-      .prepare("UPDATE OR IGNORE reserved_handles SET handle = ? WHERE handle = ?")
-      .bind(to, from)
+      .prepare(
+        `UPDATE OR IGNORE reserved_handles SET handle = ?, revision = lower(hex(randomblob(16)))
+         WHERE handle = ? AND revision = ?`,
+      )
+      .bind(to, from, revision)
       .run();
     return (res.meta.changes ?? 0) > 0;
   }
 
-  async remove(handle: string): Promise<boolean> {
+  async remove(handle: string, revision: string): Promise<boolean> {
     const res = await this.db
-      .prepare("DELETE FROM reserved_handles WHERE handle = ?")
-      .bind(handle)
+      .prepare("DELETE FROM reserved_handles WHERE handle = ? AND revision = ?")
+      .bind(handle, revision)
       .run();
     return (res.meta.changes ?? 0) > 0;
   }

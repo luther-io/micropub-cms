@@ -1,5 +1,6 @@
 import type { AccessTokenRecord } from "../auth/token-repo";
 import type { UserWithStats } from "../auth/user-repo";
+import type { ReservedHandle } from "../sites/reserved-handle-repo";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   ConfirmDialog,
@@ -1093,7 +1094,7 @@ export interface AdminSettingsPageProps {
   csrfToken: string;
   notice?: NoticeBanner | null;
   users: readonly UserWithStats[];
-  reservedHandles: readonly string[];
+  reservedHandles: readonly ReservedHandle[];
 }
 
 function formatJoined(iso: string): string {
@@ -1165,7 +1166,7 @@ export function AdminSettingsPage({
             No new or renamed site may use these handles. Existing sites keep working.
           </p>
           <ul class="token-list">
-            {reservedHandles.map((handle) => (
+            {reservedHandles.map(({ handle, revision }) => (
               <li key={handle} class="token-item">
                 <div class="token-item-main">
                   <code translate="no">{handle}</code>
@@ -1178,6 +1179,7 @@ export function AdminSettingsPage({
                   >
                     <input type="hidden" name="csrf_token" value={csrfToken} />
                     <input type="hidden" name="from" value={handle} />
+                    <input type="hidden" name="revision" value={revision} />
                     <input
                       type="text"
                       name="to"
@@ -1193,6 +1195,7 @@ export function AdminSettingsPage({
                   <form method="post" action="/admin/settings/reserved-handles/delete/">
                     <input type="hidden" name="csrf_token" value={csrfToken} />
                     <input type="hidden" name="handle" value={handle} />
+                    <input type="hidden" name="revision" value={revision} />
                     <button type="submit" class="btn btn-sm danger">
                       Remove
                     </button>

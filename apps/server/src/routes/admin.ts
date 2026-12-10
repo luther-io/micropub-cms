@@ -298,7 +298,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     ]);
     let notice = resolveNotice(c.req.query("notice"));
     const reserved = c.req.query("reserved");
-    if (reserved && reservedHandles.includes(reserved)) {
+    if (reserved && reservedHandles.some(({ handle }) => handle === reserved)) {
       const site = await repos.sites.findByHandle(reserved);
       if (site) {
         notice = {
@@ -351,7 +351,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       if (handleRuleError(to)) {
         return c.redirect("/admin/settings/?notice=reserved_handle_invalid", 303);
       }
-      if (!(await getAppRepos(c).reservedHandles.rename(from, to))) {
+      const revision = String(body.revision ?? "");
+      if (!(await getAppRepos(c).reservedHandles.rename(from, to, revision))) {
         return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
       }
       return c.redirect(
@@ -369,7 +370,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     async (c) => {
       const body = await c.req.parseBody();
       const handle = String(body.handle ?? "").trim();
-      if (!(await getAppRepos(c).reservedHandles.remove(handle))) {
+      const revision = String(body.revision ?? "");
+      if (!(await getAppRepos(c).reservedHandles.remove(handle, revision))) {
         return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
       }
       return c.redirect("/admin/settings/?notice=reserved_handle_removed", 303);

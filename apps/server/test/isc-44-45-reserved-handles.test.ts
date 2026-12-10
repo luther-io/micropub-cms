@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings } from "../src/env";
+import { D1ReservedHandleRepository } from "../src/sites/reserved-handle-repo";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
@@ -61,6 +62,11 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
     return ((await res.json()) as { status: string }).status;
   };
 
+  const revisionOf = async (handle: string) => {
+    const reservations = await new D1ReservedHandleRepository(testEnv.DB).list();
+    return reservations.find((reservation) => reservation.handle === handle)!.revision;
+  };
+
   it("server/ISC-44: the seed reserved handles are present and block new sites", async () => {
     const { app, owner } = await setup();
     const settings = await app.fetch(
@@ -101,6 +107,7 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
     await postForm(app, owner, "/admin/settings/reserved-handles/rename/", {
       from: "blog",
       to: "weblog",
+      revision: await revisionOf("blog"),
     });
     expect(await availability(app, owner, "blog")).toBe("available");
     expect(await availability(app, owner, "weblog")).toBe("reserved");
@@ -108,14 +115,44 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
     const duplicate = await postForm(app, owner, "/admin/settings/reserved-handles/rename/", {
       from: "weblog",
       to: "admin",
+      revision: await revisionOf("weblog"),
     });
     expect(duplicate.status).toBe(303);
     expect(duplicate.headers.get("location")).toContain("reserved_handle_conflict");
     expect(await availability(app, owner, "weblog")).toBe("reserved");
 
-    await postForm(app, owner, "/admin/settings/reserved-handles/delete/", { handle: "weblog" });
+    await postForm(app, owner, "/admin/settings/reserved-handles/delete/", {
+      handle: "weblog",
+      revision: await revisionOf("weblog"),
+    });
     expect(await availability(app, owner, "weblog")).toBe("available");
     expect((await createSite(app, owner, "weblog")).status).toBe(201);
+  });
+
+  it("server/ISC-44: forms for a removed reservation cannot edit its replacement", async () => {
+    const { app, owner } = await setup();
+    const path = "/admin/settings/reserved-handles/";
+    await postForm(app, owner, path, { handle: "blog" });
+    const revision = await revisionOf("blog");
+    const settings = await app.fetch(
+      new Request(`${BASE}/admin/settings/`, { headers: { Cookie: owner.cookieHeader } }),
+      testEnv,
+    );
+    expect(await settings.text()).toContain(`name="revision" value="${revision}"`);
+
+    await postForm(app, owner, `${path}delete/`, { handle: "blog", revision });
+    await postForm(app, owner, path, { handle: "blog" });
+    expect(await revisionOf("blog")).not.toBe(revision);
+    const rename = await postForm(app, owner, `${path}rename/`, {
+      from: "blog",
+      to: "weblog",
+      revision,
+    });
+    const remove = await postForm(app, owner, `${path}delete/`, { handle: "blog", revision });
+    expect(rename.headers.get("location")).toContain("reserved_handle_conflict");
+    expect(remove.headers.get("location")).toContain("reserved_handle_conflict");
+    expect(await availability(app, owner, "blog")).toBe("reserved");
+    expect(await availability(app, owner, "weblog")).toBe("available");
   });
 
   it("server/ISC-44: an invalid reserved handle is rejected", async () => {
