@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.5](https://github.com/luther-io/micropub-cms/compare/v0.0.4...v0.0.5) (2026-12-10)
+
+
+### Features
+
+* **admin:** make Sites the signed-in landing page ([4503ff6](https://github.com/luther-io/micropub-cms/commit/4503ff66000e5a4e3c5512a7c2b7a390d4b8e31a))
+* **admin:** make Sites the signed-in landing page ([cbb63f4](https://github.com/luther-io/micropub-cms/commit/cbb63f49cd352661b7ec34abdff34c20d21e7936))
+* **media:** generate WebP Display Variants from private originals, extract EXIF, and add Admin backfill ([435db3b](https://github.com/luther-io/micropub-cms/commit/435db3be9698a42402e7e388d9f37b855b70678f))
+* **media:** generate WebP variants from private originals, extract EXIF, and add Admin backfill ([#91](https://github.com/luther-io/micropub-cms/issues/91), [#92](https://github.com/luther-io/micropub-cms/issues/92), [#93](https://github.com/luther-io/micropub-cms/issues/93)) ([590b3ed](https://github.com/luther-io/micropub-cms/commit/590b3edcf0e32c59517d99c95d022b54c7550460))
+
 ## [0.0.4](https://github.com/luther-io/micropub-cms/compare/v0.0.3...v0.0.4) (2026-12-10)
 
 
