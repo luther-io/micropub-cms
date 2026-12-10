@@ -17,6 +17,8 @@ const testEnv = env as unknown as Bindings;
 const now = "2026-12-08T00:00:00.000Z";
 
 const site: SiteRecord = {
+  authRevision: 0,
+  editRevision: 0,
   id: "site-1",
   userId: "user-1",
   slug: "notes",
@@ -111,9 +113,8 @@ describe("favicon and page titles", () => {
           state: "s",
           codeChallenge: "c",
           codeChallengeMethod: "S256",
-          requestedScopes: ["create"],
-          sites: [site],
-          defaultSiteId: site.id,
+          site,
+          formAction: "/sites/notes/auth",
           consentCsrfToken: "x",
         }),
       ),

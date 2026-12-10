@@ -52,10 +52,10 @@ Your Static Site (Astro, Hugo, Eleventy, …)
 
 ### 1. Micropub, IndieAuth & Media Server
 
-- [x] **Passwordless GitHub OAuth & IndieAuth 1.1 (PKCE):** Sign into `/admin` with GitHub OAuth (zero passwords stored, fail-closed `ALLOWED_GITHUB_USERS` allowlist, hashed revocable D1 sessions with single and all-session logout, CSRF & `no-store` cache protection, schema ready for Google SSO later), claim your instance on first login (no public signups in v1), and let apps like OutPost sign in directly against your domain (the consent screen asks which site the app's token is for; defaulting omitted scope to least-privilege `create`).
+- [x] **Passwordless GitHub OAuth & IndieAuth 1.1 (PKCE):** Sign into `/admin` with GitHub OAuth (zero passwords stored, fail-closed `ALLOWED_GITHUB_USERS` allowlist, hashed revocable D1 sessions with single and all-session logout, CSRF & `no-store` cache protection, schema ready for Google SSO later), claim your instance on first login (no public signups in v1), and connect apps like OutPost using a Site's Sign-in Address.
 - [x] **Multiple sites per user:** Manage one or more publishing destinations (`sites` in D1) from `/admin`, each with its own `site_url`, optional media CDN override, and optional deploy webhook — Micropub requests go to the token's site, and an `mp-destination` must match it (a different site returns `403`).
-- [x] **Revocable, scoped Access Tokens:** Mint separate named tokens for your Mac, iPhone, scripts, and site builds from each site's Tokens page (`/admin/sites/{id}/tokens`), and revoke or delete any one independently.
-- [x] **Server-rendered `/admin` & IndieAuth UI (`#15`–`#21`):** Zero-build `hono/jsx` Liquid Glass console featuring light mode by default with a footer Dark/Light toggle, `/admin` overview with copyable endpoints and HTML discovery tags, collapsible Site edit drawers, per-site Tokens pages with a Read-only / Read-write picker, `All`/`Active`/`Revoked` filters, native `<dialog>` confirmations, and editable plain-English scopes on `/auth`.
+- [x] **Revocable, scoped Access Tokens:** Mint separate named tokens for your Mac, iPhone, scripts, and site builds from each Site's Tokens page (`/admin/sites/{handle}/tokens/`), and revoke or delete any one independently.
+- [x] **Server-rendered `/admin` & IndieAuth UI:** Zero-build `hono/jsx` console with copyable Site Sign-in Addresses, per-Site Tokens pages, and a consent screen that starts at Read-only. Choose Read-write in the consent screen for writing apps like OutPost.
 - [x] **Five post types with opinionated URLs:**
   - **Articles** (`/articles/{slug}/`) — titled long-form Markdown posts
   - **Notes** (`/notes/{slug}/`) — short untitled text posts
@@ -100,6 +100,9 @@ For a walkthrough with screenshots, see [Manual deployment and first-time stagin
 
 - **Staging:** Every merge into `main` runs `pnpm check`, applies pending remote D1 migrations, deploys Staging, runs the unauthenticated Bruno smoke checks (`pnpm smoke:check`), and updates an open `release-please` Release PR.
 - **Production:** Merging the `release-please` Release PR cuts a semver tag (`vX.Y.Z`) and GitHub Release, applies pending Production D1 migrations, deploys Production atomically, and runs `pnpm smoke:check`.
+
+After creating a Site, set `SMOKE_SITE_HANDLE` in that GitHub Environment to also check its public IndieAuth discovery. Leave it unset before the first Site exists.
+
 - **Bootstrapping a new environment:** Use the checked-in Agent Skill [`.agents/skills/bootstrap-environment/SKILL.md`](./.agents/skills/bootstrap-environment/SKILL.md) (works with coding agents using Cloudflare skills/MCP or `wrangler` + `gh` CLI) to configure `local`, `staging`, or `production` without committing personal IDs or secrets. Public forks stay green automatically until `DEPLOY_ENABLED=true` is set.
 - **Rollback:** Manual for now, using Cloudflare's docs for Worker [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). A scripted rollback feature will follow once the deploy pipeline is verified live.
 

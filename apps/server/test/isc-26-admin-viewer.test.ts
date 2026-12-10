@@ -36,7 +36,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       return (await res.json()) as T;
     }
 
-    type SiteJson = { site: { id: string; siteUrl: string } };
+    type SiteJson = { site: { id: string; slug: string; siteUrl: string } };
     const siteA = (
       await adminPost<SiteJson>("/admin/sites", {
         name: "Site A",
@@ -95,14 +95,14 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       );
     }
 
-    async function postIdFor(url: string): Promise<string> {
-      const row = await testEnv.DB.prepare("SELECT id FROM posts WHERE canonical_url = ?")
+    async function postPathFor(url: string): Promise<string> {
+      const row = await testEnv.DB.prepare("SELECT type, slug FROM posts WHERE canonical_url = ?")
         .bind(url)
-        .first<{ id: string }>();
-      return row!.id;
+        .first<{ type: string; slug: string }>();
+      return `${row!.type}/${row!.slug}`;
     }
 
-    return { app, siteA, siteB, token, tokenB, micropub, createPost, page, postIdFor };
+    return { app, siteA, siteB, token, tokenB, micropub, createPost, page, postPathFor };
   }
 
   it("server/ISC-26: lists a Site's Posts newest first with type, status, and Canonical URL", async () => {
@@ -130,7 +130,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       "mp-destination": [siteB.siteUrl],
     });
 
-    const res = await page(`/admin/sites/${siteA.id}/posts`);
+    const res = await page(`/admin/sites/${siteA.slug}/posts/`);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toContain("no-store");
     const html = await res.text();
@@ -150,12 +150,12 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(html).not.toContain("Only On Site B");
 
     // Each Site has its own Posts list.
-    const siteBHtml = await (await page(`/admin/sites/${siteB.id}/posts`)).text();
+    const siteBHtml = await (await page(`/admin/sites/${siteB.slug}/posts/`)).text();
     expect(siteBHtml).toContain("Only On Site B");
     expect(siteBHtml).not.toContain("Oldest Article");
 
     const json = (await (
-      await page(`/admin/sites/${siteA.id}/posts`, "application/json")
+      await page(`/admin/sites/${siteA.slug}/posts/`, "application/json")
     ).json()) as {
       posts: Array<{ title: string | null }>;
       paging: { page: number; totalPages: number; total: number };
@@ -174,31 +174,31 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       });
     }
 
-    const first = await (await page(`/admin/sites/${siteA.id}/posts`)).text();
+    const first = await (await page(`/admin/sites/${siteA.slug}/posts/`)).text();
     expect(first).toContain("Page 1 of 2 · 26 posts");
     expect(first).toContain("Note number 26");
     expect(first).not.toContain("Note number 01");
     expect(first).toContain('rel="next"');
     expect(first).not.toContain('rel="prev"');
 
-    const second = await (await page(`/admin/sites/${siteA.id}/posts?page=2`)).text();
+    const second = await (await page(`/admin/sites/${siteA.slug}/posts/?page=2`)).text();
     expect(second).toContain("Page 2 of 2 · 26 posts");
     expect(second).toContain("Note number 01");
     expect(second).not.toContain("Note number 26");
     expect(second).toContain('rel="prev"');
 
     // A page past the end, or an absurdly large one, lands on a real page instead of an empty list.
-    const past = await page(`/admin/sites/${siteA.id}/posts?page=5`);
+    const past = await page(`/admin/sites/${siteA.slug}/posts/?page=5`);
     expect(past.status).toBe(302);
-    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.id}/posts?page=2`);
-    const huge = await page(`/admin/sites/${siteA.id}/posts?page=1000000000000000000`);
+    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/posts/?page=2`);
+    const huge = await page(`/admin/sites/${siteA.slug}/posts/?page=1000000000000000000`);
     expect(huge.status).toBe(200);
     expect(await huge.text()).toContain("Page 1 of 2 · 26 posts");
   });
 
   it("server/ISC-26: shows one Post's properties, raw source, and photos, escaping stored content", async () => {
-    const { siteA, micropub, createPost, page, postIdFor } = await seed();
-    const postsPath = `/admin/sites/${siteA.id}/posts`;
+    const { siteA, micropub, createPost, page, postPathFor } = await seed();
+    const postsPath = `/admin/sites/${siteA.slug}/posts/`;
 
     const articleUrl = await createPost({
       name: ["<script>alert('title')</script>"],
@@ -208,7 +208,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       "mp-slug": ["escaping-check"],
     });
 
-    const articleRes = await page(`${postsPath}/${await postIdFor(articleUrl)}`);
+    const articleRes = await page(`${postsPath}${await postPathFor(articleUrl)}/`);
     expect(articleRes.status).toBe(200);
     const articleHtml = await articleRes.text();
     expect(articleHtml).not.toContain("<script>alert('title')</script>");
@@ -229,7 +229,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     photoForm.append("photo", sampleImageFile("image/jpeg", "pier.jpg"));
     const photoUrl = await micropub(photoForm);
 
-    const photoHtml = await (await page(`${postsPath}/${await postIdFor(photoUrl)}`)).text();
+    const photoHtml = await (await page(`${postsPath}${await postPathFor(photoUrl)}/`)).text();
     expect(photoHtml).toMatch(
       /<img src="http:\/\/localhost:8787\/media-files\/[0-9a-f]+\/\d{4}\/\d{2}\/[0-9a-f]{12}-pier\.jpg" alt="Sunrise over the pier"/,
     );
@@ -263,7 +263,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       siteB.siteUrl,
     );
 
-    const res = await page(`/admin/sites/${siteA.id}/media`);
+    const res = await page(`/admin/sites/${siteA.slug}/media/`);
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain(`<img src="${secondUrl}" alt="second.gif"`);
@@ -273,22 +273,26 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(html).toContain("Page 1 of 1 · 2 images");
     expect(html).not.toContain(otherSiteUrl);
 
-    const past = await page(`/admin/sites/${siteA.id}/media?page=100`);
+    const past = await page(`/admin/sites/${siteA.slug}/media/?page=100`);
     expect(past.status).toBe(302);
-    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.id}/media?page=1`);
+    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/media/?page=1`);
 
-    const siteBHtml = await (await page(`/admin/sites/${siteB.id}/media`)).text();
+    const siteBHtml = await (await page(`/admin/sites/${siteB.slug}/media/`)).text();
     expect(siteBHtml).toContain(`<img src="${otherSiteUrl}" alt="other-site.webp"`);
     expect(siteBHtml).not.toContain(firstUrl);
   });
 
   it("server/ISC-26: requires an Admin Session, hides other accounts' content, and offers no write controls", async () => {
-    const { app, siteA, siteB, createPost, page, postIdFor } = await seed();
-    const sitePath = `/admin/sites/${siteA.id}`;
+    const { app, siteA, siteB, createPost, page, postPathFor } = await seed();
+    const sitePath = `/admin/sites/${siteA.slug}`;
     const ownUrl = await createPost({ name: ["Mine"], content: ["Body"] });
 
     // Signed-out browsers are sent to sign in; signed-out JSON callers get 401.
-    for (const path of [`${sitePath}/posts`, `${sitePath}/posts/abc`, `${sitePath}/media`]) {
+    for (const path of [
+      `${sitePath}/posts/`,
+      `${sitePath}/posts/article/abc/`,
+      `${sitePath}/media/`,
+    ]) {
       const anon = await app.fetch(new Request(`http://localhost:8787${path}`), testEnv);
       expect(anon.status).toBe(302);
       expect(anon.headers.get("location")).toContain("/login?return_to=");
@@ -299,7 +303,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       expect(anonJson.status).toBe(401);
     }
 
-    // Another account's Site and Post are never shown, even by direct id.
+    // Another account's Site and Post are never shown, even by direct URL.
     const now = new Date().toISOString();
     await testEnv.DB.batch([
       testEnv.DB.prepare(
@@ -316,13 +320,13 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     ]);
 
     for (const path of [
-      "/admin/sites/other-site/posts",
-      "/admin/sites/other-site/media",
-      "/admin/sites/other-site/posts/other-post",
-      `${sitePath}/posts/other-post`,
-      `${sitePath}/posts/does-not-exist`,
+      "/admin/sites/other/posts/",
+      "/admin/sites/other/media/",
+      "/admin/sites/other/posts/article/secret/",
+      `${sitePath}/posts/article/other-post/`,
+      `${sitePath}/posts/article/does-not-exist/`,
       // A Post is only shown under the Site it belongs to.
-      `/admin/sites/${siteB.id}/posts/${await postIdFor(ownUrl)}`,
+      `/admin/sites/${siteB.slug}/posts/${await postPathFor(ownUrl)}/`,
     ]) {
       const res = await page(path);
       expect(res.status).toBe(404);
@@ -330,11 +334,15 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       expect(body).not.toContain("Secret Post");
       expect(body).not.toContain("Private body");
     }
-    expect(await (await page(`${sitePath}/posts`)).text()).not.toContain("Secret Post");
+    expect(await (await page(`${sitePath}/posts/`)).text()).not.toContain("Secret Post");
 
     // The only form on the viewer pages is Sign Out, and the routes accept no writes.
-    const ownId = await postIdFor(ownUrl);
-    for (const path of [`${sitePath}/posts`, `${sitePath}/posts/${ownId}`, `${sitePath}/media`]) {
+    const ownPath = await postPathFor(ownUrl);
+    for (const path of [
+      `${sitePath}/posts/`,
+      `${sitePath}/posts/${ownPath}/`,
+      `${sitePath}/media/`,
+    ]) {
       const html = await (await page(path)).text();
       expect(html.match(/<form\b[^>]*>/g)).toEqual(['<form method="post" action="/admin/logout">']);
       expect(html).not.toContain("<dialog");
@@ -352,27 +360,27 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
 
     const sitesHtml = await (await page("/admin/sites")).text();
     for (const site of [siteA, siteB]) {
-      expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/posts"`);
-      expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/media"`);
-      expect(sitesHtml).toContain(`href="/admin/sites/${site.id}/tokens"`);
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.slug}/posts/"`);
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.slug}/media/"`);
+      expect(sitesHtml).toContain(`href="/admin/sites/${site.slug}/tokens/"`);
     }
     expect(sitesHtml).toContain("deletes its access tokens.");
 
-    const postsHtml = await (await page(`/admin/sites/${siteA.id}/posts`)).text();
+    const postsHtml = await (await page(`/admin/sites/${siteA.slug}/posts/`)).text();
     expect(postsHtml).toContain("No posts on this site yet.");
     expect(postsHtml).toContain(
-      `<a href="/admin/sites/${siteA.id}/media" class="filter-pill">Media</a>`,
+      `<a href="/admin/sites/${siteA.slug}/media/" class="filter-pill">Media</a>`,
     );
     expect(postsHtml).toContain('<a href="/admin/sites" aria-current="page">Sites</a>');
 
-    const mediaHtml = await (await page(`/admin/sites/${siteA.id}/media`)).text();
+    const mediaHtml = await (await page(`/admin/sites/${siteA.slug}/media/`)).text();
     expect(mediaHtml).toContain("No images on this site yet.");
 
     expect(postsHtml).toContain(
-      `<a href="/admin/sites/${siteA.id}/tokens" class="filter-pill">Tokens</a>`,
+      `<a href="/admin/sites/${siteA.slug}/tokens/" class="filter-pill">Tokens</a>`,
     );
     expect(mediaHtml).toContain(
-      `<a href="/admin/sites/${siteA.id}/tokens" class="filter-pill">Tokens</a>`,
+      `<a href="/admin/sites/${siteA.slug}/tokens/" class="filter-pill">Tokens</a>`,
     );
 
     // The old top-level viewer routes are gone.
@@ -394,7 +402,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       /<a href="\/admin\/sites" class="btn btn-primary">\s*Manage sites\s*<\/a>/,
     );
     for (const site of [siteA, siteB]) {
-      expect(overviewHtml).toContain(`href="/admin/sites/${site.id}/tokens"`);
+      expect(overviewHtml).toContain(`href="/admin/sites/${site.slug}/tokens/"`);
     }
     expect(overviewHtml).toMatch(/Site A<\/a>: 1 active/);
     expect(overviewHtml).toMatch(/Site B<\/a>: 1 active/);

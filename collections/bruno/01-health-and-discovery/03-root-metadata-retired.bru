@@ -1,0 +1,18 @@
+meta {
+  name: Root Metadata Retired
+  type: http
+  seq: 3
+  tags: [
+    smoke
+  ]
+}
+
+get {
+  url: {{baseUrl}}/.well-known/oauth-authorization-server
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 404
+}

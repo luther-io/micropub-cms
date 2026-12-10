@@ -13,6 +13,10 @@ import { D1MediaRepository, type MediaRepository } from "./media/media-repo";
 import { R2MediaStore, type MediaStore } from "./media/media-store";
 import { D1PostRepository, type PostRepository } from "./posts/post-repo";
 import { D1SiteRepository, type SiteRepository } from "./sites/site-repo";
+import {
+  D1ReservedHandleRepository,
+  type ReservedHandleRepository,
+} from "./sites/reserved-handle-repo";
 
 export interface SessionVariables {
   sessionUser: UserRecord;
@@ -30,6 +34,7 @@ export interface AppRepositories {
   authCodes: AuthCodeRepository;
   posts: PostRepository;
   media: MediaRepository;
+  reservedHandles: ReservedHandleRepository;
 }
 
 export interface AppVariables extends SessionVariables, AuthTokenVariables {
@@ -57,6 +62,7 @@ export function createD1Repositories(
     authCodes: overrides.authCodes ?? new D1AuthCodeRepository(db),
     posts: overrides.posts ?? new D1PostRepository(db),
     media: overrides.media ?? new D1MediaRepository(db),
+    reservedHandles: overrides.reservedHandles ?? new D1ReservedHandleRepository(db),
   };
 }
 

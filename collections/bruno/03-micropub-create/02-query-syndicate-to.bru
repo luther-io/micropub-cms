@@ -16,5 +16,10 @@ params:query {
 
 assert {
   res.status: eq 200
-  res.body.syndicate-to: isArray
+}
+
+tests {
+  test("Syndication targets are empty", function () {
+    expect(res.getBody()["syndicate-to"]).to.deep.equal([]);
+  });
 }

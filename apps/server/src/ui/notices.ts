@@ -14,6 +14,17 @@ const NOTICE_MAP = {
   token_deleted: { tone: "success", text: "Access token deleted." },
   logged_out: { tone: "info", text: "Signed out of this session." },
   sessions_revoked: { tone: "info", text: "Signed out of all active sessions." },
+  reserved_handle_added: { tone: "success", text: "Handle reserved." },
+  reserved_handle_renamed: { tone: "success", text: "Reserved handle updated." },
+  reserved_handle_removed: { tone: "success", text: "Reserved handle removed." },
+  reserved_handle_conflict: {
+    tone: "error",
+    text: "The reservation changed or that handle is already reserved. Check the list and try again.",
+  },
+  reserved_handle_invalid: {
+    tone: "error",
+    text: "That handle is not valid. Use 2–40 lowercase letters, digits, and hyphens, not starting or ending with a hyphen.",
+  },
 } as const satisfies Record<string, NoticeBanner>;
 
 export type NoticeKey = keyof typeof NOTICE_MAP;

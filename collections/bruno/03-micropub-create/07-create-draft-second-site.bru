@@ -1,7 +1,7 @@
 meta {
   name: Create Draft (Second Site)
   type: http
-  seq: 6
+  seq: 7
 }
 
 post {
@@ -29,6 +29,10 @@ body:json {
   }
 }
 
+script:pre-request {
+  if (!(bru.getEnvVar("mpcmsNotesToken") || "").trim()) bru.runner.skipRequest();
+}
+
 assert {
   res.status: eq 201
   res.headers.location: isString
@@ -39,8 +43,9 @@ tests {
   test("Location points under secondSiteUrl /notes/ and matches json.url", function () {
     const body = res.getBody();
     const location = res.getHeader("location") || "";
-    const prefix = bru.getEnvVar("secondSiteUrl") + "/notes/";
-    expect(location).to.include(prefix);
+    const prefix = bru.interpolate("{{secondSiteUrl}}") + "/notes/";
+    expect(location.startsWith(prefix)).to.equal(true);
     expect(body.url).to.equal(location);
+    bru.setVar("secondDraftUrl", body.url);
   });
 }

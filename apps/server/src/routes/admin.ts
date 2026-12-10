@@ -11,6 +11,7 @@ import {
   readAndClearOAuthStateCookie,
   requireAdminCsrf,
   requireAdminSession,
+  requireSuperAdmin,
   revokeCurrentSession,
   sanitizeReturnTo,
   setOAuthStateCookie,
@@ -26,12 +27,16 @@ import {
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
 import { buildMediaUrl } from "../media/media-service";
-import { assertSiteUrlIsNotServer, type SiteRecord } from "../sites/site-repo";
+import { TYPE_PATH_PREFIXES } from "../posts/slug";
+import type { PostType } from "../posts/types";
+import { handleRuleError } from "../sites/handle";
+import { SiteEditConflictError, type SiteRecord } from "../sites/site-repo";
 import {
   renderAdminMediaPage,
   renderAdminOverviewPage,
   renderAdminPostDetailPage,
   renderAdminPostsPage,
+  renderAdminSettingsPage,
   renderAdminSitesPage,
   renderAdminTokensPage,
   renderErrorPage,
@@ -40,6 +45,7 @@ import {
   resolveNotice,
   type TokenStatusFilter,
 } from "../ui";
+import { renderAdminSitePage, siteViewerPath } from "../ui/viewer-pages";
 
 export interface AdminRouteDeps {
   githubClient: GitHubOAuthClient;
@@ -83,7 +89,7 @@ async function viewerNotFound(c: Context<AppEnv>, what: string, backHref: string
 async function adminMutationError(
   c: Context<AppEnv>,
   options: {
-    status: 400 | 404;
+    status: 400 | 404 | 409;
     isJsonBody?: boolean;
     error: string;
     message?: string;
@@ -231,6 +237,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
     }
 
+    // A user created by an older Worker during a migration rollout may lack a
+    // Super Admin, so restore one before opening the session.
+    if (user.role !== "super_admin") {
+      await userRepo.ensureSuperAdmin();
+    }
+
     await setSessionCookie(c, user.id, config);
     return c.redirect(sanitizeReturnTo(storedState.returnTo), 302);
   });
@@ -276,9 +288,101 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         tokens,
         csrfToken,
         notice: resolveNotice(c.req.query("notice")),
+        showSettings: user.role === "super_admin",
       }),
     );
   });
+
+  app.get("/admin/settings/", requireAdminSession, requireSuperAdmin, async (c) => {
+    const config = getAppConfig(c);
+    const user = c.get("sessionUser");
+    const repos = getAppRepos(c);
+    const [csrfToken, users, reservedHandles] = await Promise.all([
+      createAdminCsrfToken(user.id, config),
+      repos.users.listUsersWithStats(),
+      repos.reservedHandles.list(),
+    ]);
+    let notice = resolveNotice(c.req.query("notice"));
+    const reserved = c.req.query("reserved");
+    if (reserved && reservedHandles.some(({ handle }) => handle === reserved)) {
+      const site = await repos.sites.findByHandle(reserved);
+      if (site) {
+        notice = {
+          tone: "info",
+          text: `Handle reserved. The site ${site.name} already uses this handle and keeps working.`,
+        };
+      }
+    }
+    return c.html(
+      renderAdminSettingsPage({
+        username: user.username,
+        csrfToken,
+        notice,
+        users,
+        reservedHandles,
+      }),
+    );
+  });
+
+  app.post(
+    "/admin/settings/reserved-handles/",
+    requireAdminSession,
+    requireSuperAdmin,
+    requireAdminCsrf,
+    async (c) => {
+      const body = await c.req.parseBody();
+      const handle = String(body.handle ?? "").trim();
+      if (handleRuleError(handle)) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_invalid", 303);
+      }
+      if (!(await getAppRepos(c).reservedHandles.add(handle))) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+      }
+      return c.redirect(
+        `/admin/settings/?notice=reserved_handle_added&reserved=${encodeURIComponent(handle)}`,
+        303,
+      );
+    },
+  );
+
+  app.post(
+    "/admin/settings/reserved-handles/rename/",
+    requireAdminSession,
+    requireSuperAdmin,
+    requireAdminCsrf,
+    async (c) => {
+      const body = await c.req.parseBody();
+      const from = String(body.from ?? "").trim();
+      const to = String(body.to ?? "").trim();
+      if (handleRuleError(to)) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_invalid", 303);
+      }
+      const revision = String(body.revision ?? "");
+      if (!(await getAppRepos(c).reservedHandles.rename(from, to, revision))) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+      }
+      return c.redirect(
+        `/admin/settings/?notice=reserved_handle_renamed&reserved=${encodeURIComponent(to)}`,
+        303,
+      );
+    },
+  );
+
+  app.post(
+    "/admin/settings/reserved-handles/delete/",
+    requireAdminSession,
+    requireSuperAdmin,
+    requireAdminCsrf,
+    async (c) => {
+      const body = await c.req.parseBody();
+      const handle = String(body.handle ?? "").trim();
+      const revision = String(body.revision ?? "");
+      if (!(await getAppRepos(c).reservedHandles.remove(handle, revision))) {
+        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+      }
+      return c.redirect("/admin/settings/?notice=reserved_handle_removed", 303);
+    },
+  );
 
   app.get("/admin/sites", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
@@ -296,9 +400,27 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         sites,
         csrfToken,
         serverHost: new URL(config.serverBaseUrl).host,
+        serverBaseUrl: config.serverBaseUrl,
         notice: resolveNotice(c.req.query("notice")),
+        showSettings: user.role === "super_admin",
       }),
     );
+  });
+
+  app.get("/admin/sites/handle-availability", requireAdminSession, async (c) => {
+    const handle = (c.req.query("handle") ?? "").trim();
+    const excludeId = c.req.query("exclude") ?? "";
+    const repos = getAppRepos(c);
+    let status: "available" | "taken" | "reserved" | "invalid";
+    if (handleRuleError(handle)) {
+      status = "invalid";
+    } else if (await repos.reservedHandles.isReserved(handle)) {
+      status = "reserved";
+    } else {
+      const existing = await repos.sites.findByHandle(handle);
+      status = existing && existing.id !== excludeId ? "taken" : "available";
+    }
+    return c.json({ handle, status });
   });
 
   app.post("/admin/sites", requireAdminSession, requireAdminCsrf, async (c) => {
@@ -311,12 +433,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       : ((await c.req.parseBody()) as Record<string, unknown>);
 
     const nameInput = String(body.name ?? "");
-    const handleInput =
-      typeof body.handle === "string"
-        ? body.handle
-        : typeof body.slug === "string"
-          ? body.slug
-          : undefined;
+    const handleInput = body.handle === undefined ? body.slug : body.handle;
     const siteUrlInput = String(body.site_url ?? body.siteUrl ?? "");
     const rawMediaBase =
       typeof body.media_base_url === "string"
@@ -334,15 +451,21 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.is_default === true || body.is_default === "true" || body.isDefault === true;
 
     try {
-      assertSiteUrlIsNotServer(siteUrlInput, config.serverBaseUrl);
-      const site = await siteRepo.create(user.id, {
-        name: nameInput,
-        siteUrl: siteUrlInput,
-        slug: handleInput,
-        mediaBaseUrl: rawMediaBase,
-        deployWebhookUrl: rawDeployHook,
-        isDefault,
-      });
+      if (handleInput !== undefined && typeof handleInput !== "string") {
+        throw new Error("Handle must be a string.");
+      }
+      const site = await siteRepo.create(
+        user.id,
+        {
+          name: nameInput,
+          siteUrl: siteUrlInput || undefined,
+          slug: handleInput,
+          mediaBaseUrl: rawMediaBase,
+          deployWebhookUrl: rawDeployHook,
+          isDefault,
+        },
+        config.serverBaseUrl,
+      );
 
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site }, 201);
@@ -362,30 +485,53 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           sites,
           csrfToken,
           serverHost: new URL(config.serverBaseUrl).host,
+          serverBaseUrl: config.serverBaseUrl,
           createError: message,
           createValues: {
             name: nameInput,
-            handle: handleInput ?? "",
+            handle: typeof handleInput === "string" ? handleInput : "",
             siteUrl: siteUrlInput,
             mediaBaseUrl: rawMediaBase ?? "",
             deployWebhookUrl: rawDeployHook ?? "",
             isDefault,
           },
+          showSettings: user.role === "super_admin",
         }),
         400,
       );
     }
   });
 
-  app.post("/admin/sites/:id", requireAdminSession, requireAdminCsrf, async (c) => {
+  app.post("/admin/sites/:handle/", requireAdminSession, requireAdminCsrf, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
     const siteRepo = getAppRepos(c).sites;
-    const siteId = c.req.param("id");
+    const target = await siteRepo.findByHandle(c.req.param("handle"));
+    if (!target || target.userId !== user.id) {
+      return adminMutationError(c, {
+        status: 404,
+        isJsonBody: (c.req.header("Content-Type") ?? "").includes("application/json"),
+        error: "not_found",
+        heading: "Site not found",
+        backHref: "/admin/sites",
+        backLabel: "Back to sites",
+      });
+    }
+    const siteId = target.id;
     const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
     const body = isJsonBody
       ? ((await c.req.json()) as Record<string, unknown>)
       : ((await c.req.parseBody()) as Record<string, unknown>);
+    if (await isStaleSiteForm(c, target, body)) {
+      return adminMutationError(c, {
+        status: 404,
+        isJsonBody,
+        error: "not_found",
+        heading: "Site not found",
+        backHref: "/admin/sites",
+        backLabel: "Back to sites",
+      });
+    }
 
     const hasMediaBaseUrl = body.media_base_url !== undefined || body.mediaBaseUrl !== undefined;
     const rawMediaBaseUrl =
@@ -394,33 +540,48 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       body.deploy_webhook_url !== undefined || body.deployWebhookUrl !== undefined;
     const rawDeployWebhookUrl =
       body.deploy_webhook_url !== undefined ? body.deploy_webhook_url : body.deployWebhookUrl;
-
+    const handleInput = body.handle === undefined ? body.slug : body.handle;
+    const rawSiteUrl = body.site_url ?? body.siteUrl;
+    const siteUrlInput = rawSiteUrl === undefined ? undefined : String(rawSiteUrl).trim();
     try {
-      if (body.site_url !== undefined || body.siteUrl !== undefined) {
-        assertSiteUrlIsNotServer(String(body.site_url ?? body.siteUrl), config.serverBaseUrl);
+      if (handleInput !== undefined && typeof handleInput !== "string") {
+        throw new Error("Handle must be a string.");
       }
-      const updated = await siteRepo.update(siteId, user.id, {
-        ...(body.name !== undefined ? { name: String(body.name) } : {}),
-        ...(body.site_url !== undefined || body.siteUrl !== undefined
-          ? { siteUrl: String(body.site_url ?? body.siteUrl) }
-          : {}),
-        ...(hasMediaBaseUrl
-          ? {
-              mediaBaseUrl: rawMediaBaseUrl === null ? null : String(rawMediaBaseUrl),
-            }
-          : {}),
-        ...(hasDeployWebhookUrl
-          ? {
-              deployWebhookUrl: rawDeployWebhookUrl === null ? null : String(rawDeployWebhookUrl),
-            }
-          : {}),
-        ...(body.is_default !== undefined || body.isDefault !== undefined
-          ? {
-              isDefault:
-                body.is_default === true || body.is_default === "true" || body.isDefault === true,
-            }
-          : {}),
-      });
+      const editRevision = body.site_edit_revision;
+      const requiresEditRevision =
+        handleInput !== undefined &&
+        handleInput.trim() !== target.slug &&
+        (!isJsonBody || editRevision !== undefined);
+      if (requiresEditRevision && editRevision !== String(target.editRevision)) {
+        throw new SiteEditConflictError();
+      }
+      const updated = await siteRepo.update(
+        siteId,
+        user.id,
+        {
+          name: body.name === undefined ? undefined : String(body.name),
+          slug: handleInput,
+          siteUrl: siteUrlInput,
+          mediaBaseUrl: hasMediaBaseUrl
+            ? rawMediaBaseUrl === null
+              ? null
+              : String(rawMediaBaseUrl)
+            : undefined,
+          deployWebhookUrl: hasDeployWebhookUrl
+            ? rawDeployWebhookUrl === null
+              ? null
+              : String(rawDeployWebhookUrl)
+            : undefined,
+          isDefault:
+            body.is_default === true || body.is_default === "true" || body.isDefault === true,
+        },
+        {
+          serverBaseUrl: config.serverBaseUrl,
+          expectedAuthRevision: target.authRevision,
+          expectedSiteUrl: target.siteUrl,
+          expectedEditRevision: requiresEditRevision ? target.editRevision : undefined,
+        },
+      );
 
       if (!updated) {
         return adminMutationError(c, {
@@ -437,6 +598,17 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
       return c.redirect("/admin/sites?notice=site_updated", 303);
     } catch (error) {
+      if (error instanceof SiteEditConflictError) {
+        return adminMutationError(c, {
+          status: 409,
+          isJsonBody,
+          error: "conflict",
+          heading: "This Site has changed",
+          message: error.message,
+          backHref: "/admin/sites",
+          backLabel: "Reload Sites",
+        });
+      }
       const message = error instanceof Error ? error.message : "Invalid site data";
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ error: "invalid_request", error_description: message }, 400);
@@ -450,10 +622,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           sites,
           csrfToken,
           serverHost: new URL(config.serverBaseUrl).host,
+          serverBaseUrl: config.serverBaseUrl,
           editingSiteId: siteId,
           editError: message,
           editValues: {
             name: String(body.name ?? ""),
+            handle: String(
+              body.handle ?? body.slug ?? sites.find((s) => s.id === siteId)?.slug ?? "",
+            ),
             siteUrl: String(body.site_url ?? body.siteUrl ?? ""),
             mediaBaseUrl:
               hasMediaBaseUrl && rawMediaBaseUrl !== null ? String(rawMediaBaseUrl) : "",
@@ -462,16 +638,21 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
                 ? String(rawDeployWebhookUrl)
                 : "",
           },
+          showSettings: user.role === "super_admin",
         }),
         400,
       );
     }
   });
 
-  app.post("/admin/sites/:id/default", requireAdminSession, requireAdminCsrf, async (c) => {
+  app.post("/admin/sites/:handle/default/", requireAdminSession, requireAdminCsrf, async (c) => {
     const user = c.get("sessionUser");
     const siteRepo = getAppRepos(c).sites;
-    const updated = await siteRepo.setDefault(c.req.param("id"), user.id);
+    const target = await siteRepo.findByHandle(c.req.param("handle"));
+    const updated =
+      target && target.userId === user.id && !(await isStaleSiteForm(c, target))
+        ? await siteRepo.setDefault(target.id, user.id)
+        : null;
     if (!updated) {
       return adminMutationError(c, {
         status: 404,
@@ -490,7 +671,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   const handleDeleteSite = async (c: Context<AppEnv>) => {
     const user = c.get("sessionUser");
     const siteRepo = getAppRepos(c).sites;
-    const deleted = await siteRepo.delete(c.req.param("id") ?? "", user.id);
+    const target = await siteRepo.findByHandle(c.req.param("handle") ?? "");
+    const deleted =
+      target &&
+      target.userId === user.id &&
+      !(await isStaleSiteForm(c, target)) &&
+      (await siteRepo.delete(target.id, user.id));
     if (!deleted) {
       return adminMutationError(c, {
         status: 404,
@@ -506,14 +692,69 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     return c.redirect("/admin/sites?notice=site_deleted", 303);
   };
 
-  app.post("/admin/sites/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteSite);
-  app.delete("/admin/sites/:id", requireAdminSession, requireAdminCsrf, handleDeleteSite);
+  app.post("/admin/sites/:handle/delete/", requireAdminSession, requireAdminCsrf, handleDeleteSite);
+  app.delete("/admin/sites/:handle/", requireAdminSession, requireAdminCsrf, handleDeleteSite);
 
-  app.get("/admin/sites/:id/posts", requireAdminSession, async (c) => {
+  /** Resolve the Site named by the URL handle, only when the signed-in user owns it. */
+  const ownedSiteByHandle = async (c: Context<AppEnv>): Promise<SiteRecord | null> => {
+    const user = c.get("sessionUser");
+    const site = await getAppRepos(c).sites.findByHandle(c.req.param("handle") ?? "");
+    return site && site.userId === user.id ? site : null;
+  };
+
+  /**
+   * A form rendered for one Site must not act on a different Site that later
+   * reused its handle. Requests without a Site ID (plain API calls) are unaffected.
+   */
+  const isStaleSiteForm = async (
+    c: Context<AppEnv>,
+    target: SiteRecord,
+    parsedBody?: Record<string, unknown>,
+  ): Promise<boolean> => {
+    let body = parsedBody;
+    if (!body) {
+      const contentType = (c.req.header("Content-Type") ?? "").toLowerCase();
+      if (contentType.includes("application/json")) {
+        body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      } else if (
+        contentType.includes("application/x-www-form-urlencoded") ||
+        contentType.includes("multipart/form-data")
+      ) {
+        body = (await c.req.parseBody()) as Record<string, unknown>;
+      } else {
+        body = {};
+      }
+    }
+    const submitted = body?.site_id === undefined ? body?.siteId : body.site_id;
+    return submitted !== undefined && String(submitted) !== target.id;
+  };
+
+  /** Redirect a bare admin path to its canonical trailing-slash form, keeping the query. */
+  const slashRedirect = async (c: Context<AppEnv>) => {
+    if (!(await ownedSiteByHandle(c))) return viewerNotFound(c, "Site", "/admin/sites");
+    const url = new URL(c.req.url);
+    return c.redirect(`${url.pathname}/${url.search}`, 301);
+  };
+  for (const path of ["", "/posts", "/media", "/tokens", "/posts/:type/:slug"]) {
+    app.get(`/admin/sites/:handle${path}`, requireAdminSession, slashRedirect);
+  }
+
+  app.get("/admin/sites/:handle/", requireAdminSession, async (c) => {
+    const site = await ownedSiteByHandle(c);
+    if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+    if (prefersJson(c)) return c.json({ site });
+    const user = c.get("sessionUser");
+    const csrfToken = await createAdminCsrfToken(user.id, getAppConfig(c));
+    return c.html(
+      renderAdminSitePage({ site, csrfToken, showSettings: user.role === "super_admin" }),
+    );
+  });
+
+  app.get("/admin/sites/:handle/posts/", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
-    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    const { posts: postRepo } = getAppRepos(c);
+    const site = await ownedSiteByHandle(c);
     if (!site) return viewerNotFound(c, "Site", "/admin/sites");
 
     const page = parsePageNumber(c.req.query("page"));
@@ -529,43 +770,61 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       total,
     };
     if (page > paging.totalPages && !prefersJson(c)) {
-      return c.redirect(
-        `/admin/sites/${encodeURIComponent(site.id)}/posts?page=${paging.totalPages}`,
-        302,
-      );
+      return c.redirect(`${siteViewerPath(site.slug, "posts")}?page=${paging.totalPages}`, 302);
     }
 
     if (prefersJson(c)) {
       return c.json({ site, posts: items, paging });
     }
     const csrfToken = await createAdminCsrfToken(user.id, config);
-    return c.html(renderAdminPostsPage({ site, posts: items, paging, csrfToken }));
+    return c.html(
+      renderAdminPostsPage({
+        site,
+        posts: items,
+        paging,
+        csrfToken,
+        showSettings: user.role === "super_admin",
+      }),
+    );
   });
 
-  app.get("/admin/sites/:id/posts/:postId", requireAdminSession, async (c) => {
+  app.get("/admin/sites/:handle/posts/:type/:slug/", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
-    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    const { posts: postRepo } = getAppRepos(c);
+    const site = await ownedSiteByHandle(c);
     if (!site) return viewerNotFound(c, "Site", "/admin/sites");
 
-    const post = await postRepo.findById(c.req.param("postId"));
-    if (!post || post.siteId !== site.id) {
-      return viewerNotFound(c, "Post", `/admin/sites/${site.id}/posts`);
+    const type = c.req.param("type") as PostType;
+    const slug = c.req.param("slug");
+    const postsPath = siteViewerPath(site.slug, "posts");
+    if (!Object.hasOwn(TYPE_PATH_PREFIXES, type)) {
+      return viewerNotFound(c, "Post", postsPath);
+    }
+    const post = await postRepo.findBySlug(site.id, type, slug);
+    if (!post) {
+      return viewerNotFound(c, "Post", postsPath);
     }
 
     if (prefersJson(c)) {
       return c.json({ site, post });
     }
     const csrfToken = await createAdminCsrfToken(user.id, config);
-    return c.html(renderAdminPostDetailPage({ site, post, csrfToken }));
+    return c.html(
+      renderAdminPostDetailPage({
+        site,
+        post,
+        csrfToken,
+        showSettings: user.role === "super_admin",
+      }),
+    );
   });
 
-  app.get("/admin/sites/:id/media", requireAdminSession, async (c) => {
+  app.get("/admin/sites/:handle/media/", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const { sites: siteRepo, media: mediaRepo } = getAppRepos(c);
-    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    const { media: mediaRepo } = getAppRepos(c);
+    const site = await ownedSiteByHandle(c);
     if (!site) return viewerNotFound(c, "Site", "/admin/sites");
 
     const page = parsePageNumber(c.req.query("page"));
@@ -587,20 +846,25 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       total,
     };
     if (page > paging.totalPages && !prefersJson(c)) {
-      return c.redirect(
-        `/admin/sites/${encodeURIComponent(site.id)}/media?page=${paging.totalPages}`,
-        302,
-      );
+      return c.redirect(`${siteViewerPath(site.slug, "media")}?page=${paging.totalPages}`, 302);
     }
 
     if (prefersJson(c)) {
       return c.json({ site, assets, paging });
     }
     const csrfToken = await createAdminCsrfToken(user.id, config);
-    return c.html(renderAdminMediaPage({ site, assets, paging, csrfToken }));
+    return c.html(
+      renderAdminMediaPage({
+        site,
+        assets,
+        paging,
+        csrfToken,
+        showSettings: user.role === "super_admin",
+      }),
+    );
   });
 
-  const siteTokensPath = (siteId: string) => `/admin/sites/${encodeURIComponent(siteId)}/tokens`;
+  const siteTokensPath = (handle: string) => siteViewerPath(handle, "tokens");
 
   /** Validates and mints a token for a Site, answering JSON or the site Tokens page. */
   const mintForSite = async (
@@ -628,6 +892,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           csrfToken,
           mintError: message,
           mintValues: { name, scopes },
+          showSettings: user.role === "super_admin",
         }),
         400,
       );
@@ -642,6 +907,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       const { record, plaintext } = await tokenRepo.mintToken({
         userId: user.id,
         siteId: site.id,
+        siteAuthRevision: site.authRevision,
         name,
         scopes,
       });
@@ -656,8 +922,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           plaintext,
           record,
           siteLabel: site.name,
-          backHref: siteTokensPath(site.id),
+          backHref: siteTokensPath(site.slug),
           csrfToken,
+          showSettings: user.role === "super_admin",
         }),
         201,
       );
@@ -684,14 +951,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       name,
       scopes: normalizeScopes(rawScopes),
       rawSiteId: typeof rawSiteValue === "string" ? rawSiteValue.trim() : "",
+      body,
     };
   };
 
-  app.get("/admin/sites/:id/tokens", requireAdminSession, async (c) => {
+  app.get("/admin/sites/:handle/tokens/", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
-    const { sites: siteRepo, tokens: tokenRepo } = getAppRepos(c);
-    const site = await siteRepo.findByIdForUser(c.req.param("id"), user.id);
+    const { tokens: tokenRepo } = getAppRepos(c);
+    const site = await ownedSiteByHandle(c);
     if (!site) return viewerNotFound(c, "Site", "/admin/sites");
 
     const tokens = (await tokenRepo.listByUser(user.id)).filter((t) => t.siteId === site.id);
@@ -707,16 +975,16 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         csrfToken,
         statusFilter: parseTokenStatusFilter(c.req.query("status")),
         notice: resolveNotice(c.req.query("notice")),
+        showSettings: user.role === "super_admin",
       }),
     );
   });
 
-  app.post("/admin/sites/:id/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
-    const user = c.get("sessionUser");
-    const site = await getAppRepos(c).sites.findByIdForUser(c.req.param("id"), user.id);
+  app.post("/admin/sites/:handle/tokens/", requireAdminSession, requireAdminCsrf, async (c) => {
+    const site = await ownedSiteByHandle(c);
     if (!site) return viewerNotFound(c, "Site", "/admin/sites");
-    // The Site comes from the path; any `site_id` in the body is ignored.
-    const { isJsonBody, name, scopes } = await readMintBody(c);
+    const { isJsonBody, name, scopes, body } = await readMintBody(c);
+    if (await isStaleSiteForm(c, site, body)) return viewerNotFound(c, "Site", "/admin/sites");
     return mintForSite(c, site, { name, scopes, isJsonBody });
   });
 
@@ -738,7 +1006,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       if (value) query.set(key, value);
     }
     const search = query.toString();
-    return c.redirect(`${siteTokensPath(target.id)}${search ? `?${search}` : ""}`, 302);
+    return c.redirect(`${siteTokensPath(target.slug)}${search ? `?${search}` : ""}`, 302);
   });
 
   app.post("/admin/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
@@ -767,10 +1035,17 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   });
 
   /** Where to send the browser after revoking or deleting a token. */
-  const tokenReturnPath = (token: AccessTokenRecord | null, notice: string) =>
-    token?.siteId
-      ? `${siteTokensPath(token.siteId)}?notice=${notice}`
-      : `/admin/sites?notice=${notice}`;
+  const tokenReturnPath = async (
+    c: Context<AppEnv>,
+    token: AccessTokenRecord | null,
+    notice: string,
+  ) => {
+    if (!token?.siteId) return `/admin/sites?notice=${notice}`;
+    const site = await getAppRepos(c)
+      .sites.findByIdForUser(token.siteId, token.userId)
+      .catch(() => null);
+    return site ? `${siteTokensPath(site.slug)}?notice=${notice}` : `/admin/sites?notice=${notice}`;
+  };
 
   const tokenNotFound = (c: Context<AppEnv>) =>
     adminMutationError(c, {
@@ -791,7 +1066,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (prefersJson(c)) {
       return c.json({ revoked: true }, 200);
     }
-    return c.redirect(tokenReturnPath(token, "token_revoked"), 303);
+    return c.redirect(await tokenReturnPath(c, token, "token_revoked"), 303);
   });
 
   const handleDeleteToken = async (c: Context<AppEnv>) => {
@@ -804,7 +1079,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (prefersJson(c) || c.req.method === "DELETE") {
       return c.json({ deleted: true }, 200);
     }
-    return c.redirect(tokenReturnPath(token, "token_deleted"), 303);
+    return c.redirect(await tokenReturnPath(c, token, "token_deleted"), 303);
   };
 
   app.post("/admin/tokens/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteToken);

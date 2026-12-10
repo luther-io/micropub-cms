@@ -1,4 +1,6 @@
 import type { AccessTokenRecord } from "../auth/token-repo";
+import type { UserWithStats } from "../auth/user-repo";
+import type { ReservedHandle } from "../sites/reserved-handle-repo";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   ConfirmDialog,
@@ -6,6 +8,7 @@ import {
   CopyButton,
   PageShell,
   AccessPicker,
+  READ_ONLY_SCOPES,
   READ_WRITE_SCOPES,
   StatusBanner,
   renderDocument,
@@ -40,6 +43,7 @@ export interface AdminOverviewPageProps {
   tokens: readonly AccessTokenRecord[];
   csrfToken: string;
   notice?: NoticeBanner | null;
+  showSettings?: boolean;
 }
 
 /** `/admin` overview dashboard showing summary counts, copyable endpoints, and discovery HTML tags. */
@@ -50,6 +54,7 @@ export function AdminOverviewPage({
   tokens,
   csrfToken,
   notice,
+  showSettings = false,
 }: AdminOverviewPageProps) {
   const defaultSite = sites.find((s) => s.isDefault) ?? null;
   const activeTokens = tokens.filter((t) => !t.revokedAt);
@@ -58,17 +63,13 @@ export function AdminOverviewPage({
     if (t.siteId) activeCountBySite.set(t.siteId, (activeCountBySite.get(t.siteId) ?? 0) + 1);
   }
   const micropubUrl = `${serverBaseUrl}/micropub`;
-  const indieAuthUrl = `${serverBaseUrl}/.well-known/oauth-authorization-server`;
-  const discoveryTags = [
-    `<link rel="micropub" href="${micropubUrl}" />`,
-    `<link rel="indieauth-metadata" href="${indieAuthUrl}" />`,
-  ].join("\n");
 
   return (
     <PageShell
       title="Overview — Micropub CMS"
       showNav
       activeNav="overview"
+      showSettings={showSettings}
       csrfToken={csrfToken}
       notice={notice}
     >
@@ -121,7 +122,7 @@ export function AdminOverviewPage({
                 {sites.map((site) => (
                   <li key={site.id}>
                     <span>
-                      <a href={siteViewerPath(site.id, "tokens")}>{site.name}</a>:{" "}
+                      <a href={siteViewerPath(site.slug, "tokens")}>{site.name}</a>:{" "}
                       {activeCountBySite.get(site.id) ?? 0} active
                     </span>
                   </li>
@@ -151,33 +152,23 @@ export function AdminOverviewPage({
               <CopyButton targetId="overview-micropub-url" label="Copy" />
             </div>
           </div>
-
-          <div class="kv-row">
-            <div class="kv-label">
-              <span class="method-badge">GET</span>
-              <span>IndieAuth</span>
-            </div>
-            <div class="kv-value">
-              <code id="overview-indieauth-url" class="code-uri" translate="no">
-                {indieAuthUrl}
-              </code>
-              <CopyButton targetId="overview-indieauth-url" label="Copy" />
-            </div>
-          </div>
         </div>
 
-        <div class="code-block-row">
-          <div class="page-header-row">
-            <span class="muted">
-              Paste into your static site <code>&lt;head&gt;</code> for IndieAuth &amp; Micropub
-              discovery:
-            </span>
-            <CopyButton targetId="overview-discovery-tags" label="Copy tags" />
+        {sites.length > 0 && (
+          <div class="kv-list kv-list-bordered">
+            {sites.map((site) => (
+              <div class="kv-row" key={site.id}>
+                <div class="kv-label">{site.name} sign-in</div>
+                <div class="kv-value">
+                  <code id={`overview-signin-${site.id}`} class="code-uri" translate="no">
+                    {`${serverBaseUrl}/sites/${site.slug}/`}
+                  </code>
+                  <CopyButton targetId={`overview-signin-${site.id}`} label="Copy" />
+                </div>
+              </div>
+            ))}
           </div>
-          <pre id="overview-discovery-tags" translate="no">
-            {discoveryTags}
-          </pre>
-        </div>
+        )}
       </section>
 
       <section class="panel" aria-labelledby="session-security-heading">
@@ -219,6 +210,8 @@ export interface AdminSitesPageProps {
   editValues?: SiteFormValues;
   /** CMS host shown in the Site URL hint so it isn't mistaken for the public site. */
   serverHost?: string;
+  serverBaseUrl?: string;
+  showSettings?: boolean;
 }
 
 /** Name, Site URL, media and deploy hook inputs shared by the add and edit Site forms. */
@@ -226,12 +219,16 @@ function SiteFormFields({
   idPrefix,
   values,
   serverHost,
+  serverBaseUrl = "",
   includeHandle = false,
+  warnHandleChange = false,
 }: {
   idPrefix: string;
   values: SiteFormValues;
   serverHost?: string;
+  serverBaseUrl?: string;
   includeHandle?: boolean;
+  warnHandleChange?: boolean;
 }) {
   const urlInputProps = {
     type: "url",
@@ -249,6 +246,7 @@ function SiteFormFields({
           name="name"
           placeholder="Personal site"
           value={values.name}
+          data-name-input=""
           required
         />
       </div>
@@ -264,16 +262,28 @@ function SiteFormFields({
             autocomplete="off"
             aria-describedby={`${idPrefix}-handle-hint`}
             value={values.handle ?? ""}
+            data-handle-input=""
             required
           />
           <p id={`${idPrefix}-handle-hint`} class="field-hint">
             Short name for this site, used in its sign-in address. Lowercase letters, digits, and
             hyphens; 2–40 characters.
+            {warnHandleChange &&
+              " Changing it changes the sign-in address: apps must sign in again and scripts need new tokens."}
           </p>
+          {serverBaseUrl && (
+            <p class="field-hint">
+              Sign-in address:{" "}
+              <span data-signin-preview="" translate="no">
+                {`${serverBaseUrl}/sites/${values.handle ?? ""}/`}
+              </span>
+            </p>
+          )}
+          <output class="field-hint" data-handle-status="" aria-live="polite"></output>
         </div>
       )}
       <div class="field">
-        <label htmlFor={`${idPrefix}-url`}>Site URL</label>
+        <label htmlFor={`${idPrefix}-url`}>Published site URL (optional)</label>
         <input
           id={`${idPrefix}-url`}
           {...urlInputProps}
@@ -281,17 +291,10 @@ function SiteFormFields({
           placeholder="https://example.com"
           aria-describedby={`${idPrefix}-url-hint`}
           value={values.siteUrl}
-          required
         />
         <p id={`${idPrefix}-url-hint`} class="field-hint">
-          Your public website, where posts appear. Post links are built from it, like{" "}
-          <span translate="no">https://example.com/articles/my-post/</span>.
-          {serverHost ? (
-            <>
-              {" "}
-              Not this CMS (<span translate="no">{serverHost}</span>).
-            </>
-          ) : null}
+          The base URL for new posts. Leave blank to use this site's sign-in address on
+          {serverHost ? <span translate="no"> {serverHost}</span> : " this CMS"}.
         </p>
       </div>
       <div class="field">
@@ -337,12 +340,15 @@ export function AdminSitesPage({
   editError,
   editValues,
   serverHost,
+  serverBaseUrl = "",
+  showSettings = false,
 }: AdminSitesPageProps) {
   return (
     <PageShell
       title="Sites — Micropub CMS"
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
       notice={notice}
     >
@@ -371,6 +377,7 @@ export function AdminSitesPage({
                   ? editValues
                   : {
                       name: site.name,
+                      handle: site.slug,
                       siteUrl: site.siteUrl,
                       mediaBaseUrl: site.mediaBaseUrl ?? "",
                       deployWebhookUrl: site.deployWebhookUrl ?? "",
@@ -381,7 +388,9 @@ export function AdminSitesPage({
                   <div class="site-item-header">
                     <div class="site-item-main">
                       <div class="site-title-row">
-                        <h3>{site.name}</h3>
+                        <h3>
+                          <a href={siteViewerPath(site.slug)}>{site.name}</a>
+                        </h3>
                         {site.isDefault && <span class="tag tag-accent">Default</span>}
                       </div>
                       <div class="site-meta-row">
@@ -395,21 +404,34 @@ export function AdminSitesPage({
                         )}
                         {site.deployWebhookUrl && <span class="tag">Deploy hook on</span>}
                       </div>
+                      {serverBaseUrl && (
+                        <div class="site-meta-row">
+                          <span class="muted">Sign-in address</span>
+                          <code id={`site-signin-${site.id}`} class="code-uri" translate="no">
+                            {`${serverBaseUrl}/sites/${site.slug}/`}
+                          </code>
+                          <CopyButton targetId={`site-signin-${site.id}`} label="Copy" />
+                        </div>
+                      )}
                     </div>
 
                     <div class="actions">
-                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/posts`}>
+                      <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
                         Posts
                       </a>
-                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/media`}>
+                      <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "media")}>
                         Media
                       </a>
-                      <a class="btn btn-sm btn-secondary" href={`/admin/sites/${site.id}/tokens`}>
+                      <a
+                        class="btn btn-sm btn-secondary"
+                        href={siteViewerPath(site.slug, "tokens")}
+                      >
                         Tokens
                       </a>
                       {!site.isDefault && (
-                        <form method="post" action={`/admin/sites/${site.id}/default`}>
+                        <form method="post" action={`/admin/sites/${site.slug}/default/`}>
                           <input type="hidden" name="csrf_token" value={csrfToken} />
+                          <input type="hidden" name="site_id" value={site.id} />
                           <button type="submit" class="btn btn-sm btn-secondary">
                             Set as default
                           </button>
@@ -431,15 +453,23 @@ export function AdminSitesPage({
                       )}
                       <form
                         method="post"
-                        action={`/admin/sites/${site.id}`}
+                        action={`/admin/sites/${site.slug}/`}
                         data-warn-unsaved="true"
                         class="stack-sm"
+                        data-handle-form=""
+                        data-server-base={serverBaseUrl}
+                        data-exclude={site.id}
                       >
                         <input type="hidden" name="csrf_token" value={csrfToken} />
+                        <input type="hidden" name="site_id" value={site.id} />
+                        <input type="hidden" name="site_edit_revision" value={site.editRevision} />
                         <SiteFormFields
                           idPrefix={`site-${site.id}`}
                           values={formVals}
                           serverHost={serverHost}
+                          serverBaseUrl={serverBaseUrl}
+                          includeHandle
+                          warnHandleChange
                         />
                         <div class="actions">
                           <button type="submit" class="btn btn-primary">
@@ -455,8 +485,9 @@ export function AdminSitesPage({
                     titleId={`delete-site-title-${site.id}`}
                     title={`Delete ${site.name}?`}
                     description={`This permanently deletes ${site.name} (${site.siteUrl}) and all posts belonging to it, and deletes its access tokens.`}
-                    action={`/admin/sites/${site.id}/delete`}
+                    action={`/admin/sites/${site.slug}/delete/`}
                     csrfToken={csrfToken}
+                    hiddenFields={{ site_id: site.id }}
                     confirmLabel="Delete site"
                   />
                 </article>
@@ -475,7 +506,13 @@ export function AdminSitesPage({
             <summary>Site details</summary>
             <div class="stack-sm">
               {createError && <StatusBanner notice={{ tone: "error", text: createError }} />}
-              <form method="post" action="/admin/sites" class="stack-sm">
+              <form
+                method="post"
+                action="/admin/sites"
+                class="stack-sm"
+                data-handle-form=""
+                data-server-base={serverBaseUrl}
+              >
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 <SiteFormFields
                   idPrefix="new-site"
@@ -487,6 +524,7 @@ export function AdminSitesPage({
                     deployWebhookUrl: createValues?.deployWebhookUrl ?? "",
                   }}
                   serverHost={serverHost}
+                  serverBaseUrl={serverBaseUrl}
                   includeHandle
                 />
                 <label class="checkbox-row" for="new-site-default">
@@ -528,6 +566,7 @@ export interface AdminTokensPageProps {
   notice?: NoticeBanner | null;
   mintError?: string;
   mintValues?: MintTokenFormValues;
+  showSettings?: boolean;
 }
 
 function TokenRow({ token, csrfToken }: { token: AccessTokenRecord; csrfToken: string }) {
@@ -627,8 +666,9 @@ export function AdminTokensPage({
   notice,
   mintError,
   mintValues,
+  showSettings = false,
 }: AdminTokensPageProps) {
-  const tokensPath = siteViewerPath(site.id, "tokens");
+  const tokensPath = siteViewerPath(site.slug, "tokens");
   const activeTokens = tokens.filter((t) => !t.revokedAt);
   const revokedTokens = tokens.filter((t) => Boolean(t.revokedAt));
   const selectedScopes = mintValues?.scopes ?? READ_WRITE_SCOPES;
@@ -641,6 +681,7 @@ export function AdminTokensPage({
       title={`Access tokens — ${site.name} — Micropub CMS`}
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
       notice={notice}
     >
@@ -665,6 +706,7 @@ export function AdminTokensPage({
             class="stack-sm"
           >
             <input type="hidden" name="csrf_token" value={csrfToken} />
+            <input type="hidden" name="site_id" value={site.id} />
             <div class="form-grid">
               <div class="field">
                 <label htmlFor="token-name">Name</label>
@@ -774,6 +816,7 @@ export interface MintedTokenPageProps {
   /** The token's Site Tokens page. */
   backHref: string;
   csrfToken: string;
+  showSettings?: boolean;
 }
 
 /** Displays a newly minted plaintext Bearer token once with summary metadata and copy affordance. */
@@ -783,12 +826,14 @@ export function MintedTokenPage({
   siteLabel,
   backHref,
   csrfToken,
+  showSettings = false,
 }: MintedTokenPageProps) {
   return (
     <PageShell
       title={`Access token created: ${record.name} — Micropub CMS`}
       showNav
       activeNav="sites"
+      showSettings={showSettings}
       csrfToken={csrfToken}
     >
       <div class="page-header">
@@ -858,10 +903,9 @@ export interface IndieAuthConsentPageProps {
   state: string;
   codeChallenge: string;
   codeChallengeMethod: string;
-  requestedScopes: readonly string[];
-  sites: readonly SiteRecord[];
-  defaultSiteId: string | null;
+  site: SiteRecord;
   consentCsrfToken: string;
+  formAction: string;
 }
 
 /** IndieAuth 1.1 consent screen with editable plain-English scopes and clear primary/secondary action hierarchy. */
@@ -872,10 +916,9 @@ export function IndieAuthConsentPage({
   state,
   codeChallenge,
   codeChallengeMethod,
-  requestedScopes,
-  sites,
-  defaultSiteId,
+  site,
   consentCsrfToken,
+  formAction,
 }: IndieAuthConsentPageProps) {
   let clientHost = clientId;
   try {
@@ -922,18 +965,16 @@ export function IndieAuthConsentPage({
             </div>
           </div>
 
-          {sites.length === 0 && (
-            <div class="notice notice-info">
-              <span>
-                <a href="/admin/sites">Add a site before authorizing apps.</a>
-              </span>
-            </div>
-          )}
+          <div class="notice notice-info">
+            <span>
+              Authorizing access to <strong>{site.name}</strong> only.
+            </span>
+          </div>
 
           <form
             id="indieauth-consent-form"
             method="post"
-            action="/auth"
+            action={formAction}
             data-require-scopes="true"
             class="stack-sm"
           >
@@ -945,23 +986,10 @@ export function IndieAuthConsentPage({
             <input type="hidden" name="code_challenge" value={codeChallenge} />
             <input type="hidden" name="code_challenge_method" value={codeChallengeMethod} />
 
-            {sites.length > 0 && (
-              <div class="field">
-                <label htmlFor="consent-site-id">Site</label>
-                <select id="consent-site-id" name="site_id" required>
-                  {sites.map((s) => (
-                    <option key={s.id} value={s.id} selected={s.id === defaultSiteId}>
-                      {s.name} ({s.siteUrl})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <AccessPicker
               idPrefix="consent"
               name="scope"
-              selectedScopes={requestedScopes}
+              selectedScopes={READ_ONLY_SCOPES}
               errorId="consent-scopes-error"
             />
           </form>
@@ -978,17 +1006,15 @@ export function IndieAuthConsentPage({
           >
             Deny
           </button>
-          {sites.length > 0 && (
-            <button
-              type="submit"
-              form="indieauth-consent-form"
-              name="decision"
-              value="approve"
-              class="btn btn-primary"
-            >
-              Authorize application
-            </button>
-          )}
+          <button
+            type="submit"
+            form="indieauth-consent-form"
+            name="decision"
+            value="approve"
+            class="btn btn-primary"
+          >
+            Authorize application
+          </button>
         </div>
       </section>
     </PageShell>
@@ -998,4 +1024,145 @@ export function IndieAuthConsentPage({
 /** Renders the `/auth` IndieAuth consent HTML document. */
 export function renderIndieAuthConsentPage(props: IndieAuthConsentPageProps): string {
   return renderDocument(<IndieAuthConsentPage {...props} />);
+}
+
+/** Props for the Super Admin instance Settings page (`/admin/settings/`). */
+export interface AdminSettingsPageProps {
+  username: string;
+  csrfToken: string;
+  notice?: NoticeBanner | null;
+  users: readonly UserWithStats[];
+  reservedHandles: readonly ReservedHandle[];
+}
+
+function formatJoined(iso: string): string {
+  return iso.slice(0, 10);
+}
+
+/** Instance Settings, visible only to the Super Admin. */
+export function AdminSettingsPage({
+  username,
+  csrfToken,
+  notice,
+  users,
+  reservedHandles,
+}: AdminSettingsPageProps) {
+  return (
+    <PageShell
+      title="Settings — Micropub CMS"
+      showNav
+      activeNav="settings"
+      showSettings
+      csrfToken={csrfToken}
+      notice={notice}
+    >
+      <div class="page-header">
+        <h1>Settings</h1>
+        <p class="subtitle">
+          Instance-wide settings for this CMS, signed in as {username}. Only the Super Admin can
+          manage them.
+        </p>
+      </div>
+
+      <section class="panel" aria-labelledby="settings-users-heading">
+        <div class="panel-header">
+          <h2 id="settings-users-heading">Users ({users.length})</h2>
+          <span class="muted">Read-only</span>
+        </div>
+        <div class="panel-body" id="settings-users-table">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">GitHub username</th>
+                <th scope="col">Role</th>
+                <th scope="col">Sites</th>
+                <th scope="col">Joined</th>
+                <th scope="col">Last sign-in</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td translate="no">{u.username}</td>
+                  <td>{u.role === "super_admin" ? "Super Admin" : "User"}</td>
+                  <td>{u.siteCount}</td>
+                  <td>{formatJoined(u.createdAt)}</td>
+                  <td>{u.lastSignInAt ? formatJoined(u.lastSignInAt) : "Not recorded"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="settings-reserved-heading">
+        <div class="panel-header">
+          <h2 id="settings-reserved-heading">Reserved handles ({reservedHandles.length})</h2>
+        </div>
+        <div class="panel-body stack-sm">
+          <p class="subtitle">
+            No new or renamed site may use these handles. Existing sites keep working.
+          </p>
+          <ul class="token-list">
+            {reservedHandles.map(({ handle, revision }) => (
+              <li key={handle} class="token-item">
+                <div class="token-item-main">
+                  <code translate="no">{handle}</code>
+                </div>
+                <div class="actions">
+                  <form
+                    method="post"
+                    action="/admin/settings/reserved-handles/rename/"
+                    class="inline-form"
+                  >
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <input type="hidden" name="from" value={handle} />
+                    <input type="hidden" name="revision" value={revision} />
+                    <input
+                      type="text"
+                      name="to"
+                      value={handle}
+                      aria-label={`Rename reserved handle ${handle}`}
+                      spellcheck={false}
+                      autocomplete="off"
+                    />
+                    <button type="submit" class="btn btn-sm btn-secondary">
+                      Rename
+                    </button>
+                  </form>
+                  <form method="post" action="/admin/settings/reserved-handles/delete/">
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <input type="hidden" name="handle" value={handle} />
+                    <input type="hidden" name="revision" value={revision} />
+                    <button type="submit" class="btn btn-sm danger">
+                      Remove
+                    </button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <form method="post" action="/admin/settings/reserved-handles/" class="inline-form">
+            <input type="hidden" name="csrf_token" value={csrfToken} />
+            <input
+              type="text"
+              name="handle"
+              placeholder="new-handle"
+              aria-label="New reserved handle"
+              spellcheck={false}
+              autocomplete="off"
+            />
+            <button type="submit" class="btn btn-primary">
+              Reserve handle
+            </button>
+          </form>
+        </div>
+      </section>
+    </PageShell>
+  );
+}
+
+/** Renders the `/admin/settings/` HTML document. */
+export function renderAdminSettingsPage(props: AdminSettingsPageProps): string {
+  return renderDocument(<AdminSettingsPage {...props} />);
 }

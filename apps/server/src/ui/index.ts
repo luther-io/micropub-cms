@@ -1,15 +1,18 @@
 export {
   AdminOverviewPage,
+  AdminSettingsPage,
   AdminSitesPage,
   AdminTokensPage,
   IndieAuthConsentPage,
   MintedTokenPage,
   renderAdminOverviewPage,
+  renderAdminSettingsPage,
   renderAdminSitesPage,
   renderAdminTokensPage,
   renderIndieAuthConsentPage,
   renderMintedTokenPage,
   type AdminOverviewPageProps,
+  type AdminSettingsPageProps,
   type AdminSitesPageProps,
   type AdminTokensPageProps,
   type IndieAuthConsentPageProps,
@@ -58,12 +61,14 @@ export { resolveNotice, type NoticeBanner, type NoticeKey, type NoticeTone } fro
 export {
   HomePage,
   LoginPage,
+  SiteProfilePage,
   renderErrorPage,
   renderHomePage,
   renderHtmlPage,
   renderLoginPage,
-  type HomePageProps,
+  renderSiteProfilePage,
   type LoginPageProps,
+  type SiteProfilePageProps,
 } from "./pages";
 
 /** Escape untrusted text before interpolating into legacy HTML strings. */

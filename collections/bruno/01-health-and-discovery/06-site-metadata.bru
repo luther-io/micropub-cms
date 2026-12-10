@@ -1,0 +1,34 @@
+meta {
+  name: Site Metadata
+  type: http
+  seq: 6
+  tags: [
+    site-smoke
+  ]
+}
+
+get {
+  url: {{baseUrl}}/sites/{{siteHandle}}/.well-known/oauth-authorization-server
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  if (!bru.getEnvVar("siteHandle")) bru.runner.skipRequest();
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Metadata names the Site issuer, authorization endpoint, shared token endpoint and S256", function () {
+    const base = bru.interpolate("{{baseUrl}}");
+    const issuer = `${base}/sites/${bru.interpolate("{{siteHandle}}")}`;
+    const metadata = res.getBody();
+    expect(metadata.issuer).to.equal(issuer);
+    expect(metadata.authorization_endpoint).to.equal(`${issuer}/auth`);
+    expect(metadata.token_endpoint).to.equal(`${base}/token`);
+    expect(metadata.code_challenge_methods_supported).to.include("S256");
+  });
+}

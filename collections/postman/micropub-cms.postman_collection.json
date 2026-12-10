@@ -95,7 +95,7 @@
           }
         },
         {
-          "name": "Root IndieAuth Link Headers",
+          "name": "Root Sign-in Guidance",
           "event": [
             {
               "listen": "test",
@@ -105,10 +105,11 @@
                   "pm.test('Status is 200', function () {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Link header advertises indieauth-metadata and micropub', function () {",
+                  "pm.test('Root explains Site sign-in without advertising discovery', function () {",
                   "  const link = pm.response.headers.get('Link') || '';",
-                  "  pm.expect(link).to.include('rel=\"indieauth-metadata\"');",
-                  "  pm.expect(link).to.include('rel=\"micropub\"');",
+                  "  pm.expect(link).not.to.include('rel=\"indieauth-metadata\"');",
+                  "  pm.expect(link).not.to.include('rel=\"micropub\"');",
+                  "  pm.expect(pm.response.text()).to.include('Sign in to the CMS');",
                   "});"
                 ]
               }
@@ -124,21 +125,15 @@
           }
         },
         {
-          "name": "IndieAuth Server Metadata",
+          "name": "Root Metadata Retired",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status is 200', function () {",
-                  "  pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Metadata exposes IndieAuth 1.1 endpoints and S256 PKCE', function () {",
-                  "  const json = pm.response.json();",
-                  "  pm.expect(json.authorization_endpoint).to.be.a('string').and.not.empty;",
-                  "  pm.expect(json.token_endpoint).to.be.a('string').and.not.empty;",
-                  "  pm.expect(json.code_challenge_methods_supported).to.include('S256');",
+                  "pm.test('Root metadata returns 404', function () {",
+                  "  pm.response.to.have.status(404);",
                   "});"
                 ]
               }

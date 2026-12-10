@@ -24,7 +24,7 @@ tests {
   test("Re-uploading identical bytes returns 201 with existing mediaUrl", function () {
     const body = res.getBody();
     const location = res.getHeader("location") || "";
-    const previousUrl = bru.getEnvVar("mediaUrl");
+    const previousUrl = bru.interpolate("{{mediaUrl}}");
     expect(body.url).to.equal(location);
     expect(body.url).to.equal(previousUrl);
   });

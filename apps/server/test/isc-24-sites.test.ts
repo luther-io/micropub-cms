@@ -4,7 +4,7 @@ import { createApp } from "../src/app";
 import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
 import { resolveTargetSite } from "../src/sites/resolve-site";
-import { D1SiteRepository, SITE_URL_IS_SERVER_ERROR } from "../src/sites/site-repo";
+import { D1SiteRepository } from "../src/sites/site-repo";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
@@ -59,6 +59,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     const mainJson = (await createMainRes.json()) as {
       site: {
         id: string;
+        slug: string;
         siteUrl: string;
         mediaBaseUrl: string;
         deployWebhookUrl: string;
@@ -96,7 +97,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Update Main Blog fields and flip default back
     const updateRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${mainJson.site.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${mainJson.site.slug}/`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -119,7 +120,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(updatedJson.site.deployWebhookUrl).toBeNull();
 
     const defaultRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${mainJson.site.id}/default`, {
+      new Request(`http://localhost:8787/admin/sites/${mainJson.site.slug}/default/`, {
         method: "POST",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
@@ -160,7 +161,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         }),
         testEnv,
       )
-    ).json()) as { site: { id: string; userId: string } };
+    ).json()) as { site: { id: string; slug: string; userId: string } };
 
     const s2 = (await (
       await app.fetch(
@@ -176,7 +177,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         }),
         testEnv,
       )
-    ).json()) as { site: { id: string; userId: string } };
+    ).json()) as { site: { id: string; slug: string; userId: string } };
 
     const siteRepo = new D1SiteRepository(testEnv.DB);
 
@@ -232,8 +233,11 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         testEnv,
       );
       expect(res.status).toBe(201);
-      return ((await res.json()) as { site: { id: string; siteUrl: string; isDefault: boolean } })
-        .site;
+      return (
+        (await res.json()) as {
+          site: { id: string; slug: string; siteUrl: string; isDefault: boolean };
+        }
+      ).site;
     };
 
     const site1 = await createSite("Site One", "https://one.example.com");
@@ -256,7 +260,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       `<dialog id="delete-site-${site2.id}" aria-labelledby="delete-site-title-${site2.id}">`,
     );
     expect(sitesHtml).toMatch(/autofocus(?:="")?>Cancel<\/button>/);
-    expect(sitesHtml).toContain(`/admin/sites/${site2.id}/delete`);
+    expect(sitesHtml).toContain(`/admin/sites/${site2.slug}/delete/`);
     expect(sitesHtml).not.toContain('role="dialog"');
     expect(sitesHtml).not.toContain("aria-modal");
 
@@ -328,7 +332,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Delete site2 via POST /admin/sites/:id/delete
     const delSite2Res = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site2.id}/delete`, {
+      new Request(`http://localhost:8787/admin/sites/${site2.slug}/delete/`, {
         method: "POST",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
@@ -373,7 +377,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(site3.isDefault).toBe(false);
 
     const badDelSite1Res = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site1.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${site1.slug}/`, {
         method: "DELETE",
         headers: { Cookie: cookieHeader },
       }),
@@ -382,7 +386,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(badDelSite1Res.status).toBe(403);
 
     const delSite1Res = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site1.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${site1.slug}/`, {
         method: "DELETE",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken },
       }),
@@ -434,7 +438,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         }),
         testEnv,
       );
-      return ((await res.json()) as { site: { id: string } }).site;
+      return ((await res.json()) as { site: { id: string; slug: string } }).site;
     };
 
     await createSite("Site One", "https://one.example.com");
@@ -444,7 +448,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     const challenge = await sha256Base64Url(verifier);
     const consentRes = await app.fetch(
       new Request(
-        `http://localhost:8787/auth?${new URLSearchParams({
+        `http://localhost:8787/sites/${site2.slug}/auth?${new URLSearchParams({
           response_type: "code",
           client_id: "https://outpost.example.test/",
           redirect_uri: "https://outpost.example.test/callback",
@@ -459,7 +463,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     const consentCsrf = (await consentRes.text()).match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
 
     const approveRes = await app.fetch(
-      new Request("http://localhost:8787/auth", {
+      new Request(`http://localhost:8787/sites/${site2.slug}/auth`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -483,7 +487,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Delete site2 before the code is exchanged
     const delRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site2.id}/delete`, {
+      new Request(`http://localhost:8787/admin/sites/${site2.slug}/delete/`, {
         method: "POST",
         headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
       }),
@@ -535,6 +539,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
         (await res.json()) as {
           site: {
             id: string;
+            slug: string;
             userId: string;
             isDefault: boolean;
             mediaBaseUrl: string | null;
@@ -558,7 +563,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     // Clearing optional URLs via snake_case null succeeds (#32)
     const clearRes = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${siteA.id}`, {
+      new Request(`http://localhost:8787/admin/sites/${siteA.slug}/`, {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -603,7 +608,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
     expect(defaults[0]!.id).toBe(siteB.id);
   });
 
-  it("rejects a Site URL that points at the CMS itself and explains the field", async () => {
+  it("server/ISC-24: the published URL is optional and defaults to the sign-in address", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -616,68 +621,133 @@ describe("server/ISC-24: multi-site management in /admin", () => {
       Accept: "application/json",
     };
 
-    const jsonCreate = await app.fetch(
+    // No site_url: it defaults to the Site's CMS sign-in address base.
+    const noUrl = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: jsonHeaders,
-        body: JSON.stringify({ name: "Oops", site_url: "http://localhost:8787/" }),
+        body: JSON.stringify({ name: "No URL", handle: "no-url" }),
       }),
       testEnv,
     );
-    expect(jsonCreate.status).toBe(400);
-    expect(((await jsonCreate.json()) as { error_description: string }).error_description).toBe(
-      SITE_URL_IS_SERVER_ERROR,
+    expect(noUrl.status).toBe(201);
+    expect(((await noUrl.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
+      "http://localhost:8787/sites/no-url",
     );
+    const signIn = await app.fetch(new Request("http://localhost:8787/sites/no-url/"), testEnv);
+    expect(signIn.status).toBe(200);
+    const signInHtml = await signIn.text();
+    expect(signInHtml).toContain("Micropub CMS does not display Posts here.");
+    expect(signInHtml).not.toContain('href="http://localhost:8787/sites/no-url"');
 
-    const formCreate = await app.fetch(
-      new Request("http://localhost:8787/admin/sites", {
+    const renamed = await app.fetch(
+      new Request("http://localhost:8787/admin/sites/no-url/", {
         method: "POST",
-        headers: {
-          Cookie: cookieHeader,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({
-          csrf_token: csrfToken,
-          name: "Kept Name",
-          site_url: "http://localhost:8787/admin",
-        }).toString(),
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          handle: "new-handle",
+          site_url: "http://localhost:8787/sites/no-url/",
+        }),
       }),
       testEnv,
     );
-    expect(formCreate.status).toBe(400);
-    const formHtml = await formCreate.text();
-    expect(formHtml).toContain("this CMS&#39;s address");
-    expect(formHtml).toContain("Kept Name");
-
-    const created = await app.fetch(
+    expect(renamed.status).toBe(200);
+    expect(((await renamed.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
+      "http://localhost:8787/sites/new-handle",
+    );
+    const profile = await app.fetch(new Request("http://localhost:8787/sites/new-handle"), testEnv);
+    expect(profile.status).toBe(301);
+    expect(profile.headers.get("location")).toBe("/sites/new-handle/");
+    const reused = await app.fetch(
       new Request("http://localhost:8787/admin/sites", {
         method: "POST",
         headers: jsonHeaders,
-        body: JSON.stringify({ name: "Blog", site_url: "https://blog.example.com" }),
+        body: JSON.stringify({ name: "Reused", handle: "no-url", site_url: "" }),
       }),
       testEnv,
     );
-    expect(created.status).toBe(201);
-    const { site } = (await created.json()) as { site: { id: string } };
+    expect(reused.status).toBe(201);
 
+    // An explicit CMS URL is accepted now.
+    const cmsUrl = await app.fetch(
+      new Request("http://localhost:8787/admin/sites", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          name: "CMS",
+          handle: "cms-site",
+          site_url: "http://localhost:8787/",
+        }),
+      }),
+      testEnv,
+    );
+    expect(cmsUrl.status).toBe(201);
+
+    // Updating to a CMS URL is accepted too.
     const jsonUpdate = await app.fetch(
-      new Request(`http://localhost:8787/admin/sites/${site.id}`, {
+      new Request("http://localhost:8787/admin/sites/cms-site/", {
         method: "POST",
         headers: jsonHeaders,
         body: JSON.stringify({ site_url: "http://localhost:8787" }),
       }),
       testEnv,
     );
-    expect(jsonUpdate.status).toBe(400);
+    expect(jsonUpdate.status).toBe(200);
+
+    const resetUrl = await app.fetch(
+      new Request("http://localhost:8787/admin/sites/cms-site/", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ site_url: "  " }),
+      }),
+      testEnv,
+    );
+    expect(resetUrl.status).toBe(200);
+    expect(((await resetUrl.json()) as { site: { siteUrl: string } }).site.siteUrl).toBe(
+      "http://localhost:8787/sites/cms-site",
+    );
 
     const page = await app.fetch(
       new Request("http://localhost:8787/admin/sites", { headers: { Cookie: cookieHeader } }),
       testEnv,
     );
     const pageHtml = await page.text();
-    expect(pageHtml).toContain('aria-describedby="new-site-url-hint"');
-    expect(pageHtml).toMatch(
-      /id="new-site-url-hint"[^>]*>[^]*Not this CMS \(<span translate="no">localhost:8787/,
-    );
+    expect(pageHtml).toContain("Published site URL (optional)");
+    expect(pageHtml).toContain("Leave blank to use this site");
+  });
+
+  it("server/ISC-24: Published Site URL writes reject embedded credentials", async () => {
+    const app = createApp({
+      githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
+    });
+    const owner = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const post = (path: string, body: Record<string, string>) =>
+      app.fetch(
+        new Request(`http://localhost:8787${path}`, {
+          method: "POST",
+          headers: {
+            Cookie: owner.cookieHeader,
+            "X-CSRF-Token": owner.csrfToken,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+        testEnv,
+      );
+    const credentialUrl = "https://fixture-user:fixture-password@garden.example.com";
+    const invalidCreate = await post("/admin/sites", { name: "Garden", site_url: credentialUrl });
+    expect(invalidCreate.status).toBe(400);
+    expect(await invalidCreate.text()).not.toContain("fixture-password");
+
+    const created = await post("/admin/sites", {
+      name: "Garden",
+      site_url: "https://garden.example.com",
+    });
+    expect(created.status).toBe(201);
+    const invalidUpdate = await post("/admin/sites/garden/", { site_url: credentialUrl });
+    expect(invalidUpdate.status).toBe(400);
+    expect(await invalidUpdate.text()).not.toContain("fixture-password");
+    const garden = await new D1SiteRepository(testEnv.DB).findByHandle("garden");
+    expect(garden?.siteUrl).toBe("https://garden.example.com");
   });
 });

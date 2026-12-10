@@ -1,0 +1,37 @@
+meta {
+  name: Site Discovery
+  type: http
+  seq: 5
+  tags: [
+    site-smoke
+  ]
+}
+
+get {
+  url: {{baseUrl}}/sites/{{siteHandle}}/
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  if (!bru.getEnvVar("siteHandle")) bru.runner.skipRequest();
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Site advertises both discovery endpoints in HTML and HTTP headers", function () {
+    const base = bru.interpolate("{{baseUrl}}");
+    const site = bru.interpolate("{{siteHandle}}");
+    const links = {
+      "indieauth-metadata": `${base}/sites/${site}/.well-known/oauth-authorization-server`,
+      micropub: `${base}/micropub`
+    };
+    for (const [rel, url] of Object.entries(links)) {
+      expect(res.getHeader("link") || "").to.include(`<${url}>; rel="${rel}"`);
+      expect(res.getBody()).to.include(`rel="${rel}" href="${url}"`);
+    }
+  });
+}

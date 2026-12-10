@@ -22,7 +22,7 @@ assert {
 tests {
   test("Returns full h-entry matching articleUrl", function () {
     const body = res.getBody();
-    const articleUrl = bru.getEnvVar("articleUrl");
+    const articleUrl = bru.interpolate("{{articleUrl}}");
     expect(body.type).to.include("h-entry");
     expect(body.properties.url).to.include(articleUrl);
     expect(body.properties.name).to.include("My First Local Article");

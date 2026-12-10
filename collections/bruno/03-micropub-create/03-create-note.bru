@@ -34,8 +34,8 @@ tests {
   test("Location points under siteUrl /notes/ and matches json.url", function () {
     const body = res.getBody();
     const location = res.getHeader("location") || "";
-    const prefix = bru.getEnvVar("siteUrl") + "/notes/";
-    expect(location).to.include(prefix);
+    const prefix = bru.interpolate("{{siteUrl}}") + "/notes/";
+    expect(location.startsWith(prefix)).to.equal(true);
     expect(body.url).to.equal(location);
   });
 }

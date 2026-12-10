@@ -6,7 +6,7 @@ import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
 
 /** Navigation tab identifier in the authenticated admin shell. */
-export type AdminNavSection = "overview" | "sites";
+export type AdminNavSection = "overview" | "sites" | "settings";
 
 /** Page layout width mode: focused centered card or wide workspace. */
 export type PageLayout = "centered" | "wide";
@@ -26,6 +26,8 @@ export interface PageShellProps {
   csrfToken?: string;
   notice?: NoticeBanner | null;
   headLinks?: readonly HeadLink[];
+  noindex?: boolean;
+  showSettings?: boolean;
   layout?: PageLayout;
   children?: Child;
 }
@@ -202,6 +204,44 @@ const UI_RUNTIME_SCRIPT = [
   '    if(event.key==="color-scheme"&&(event.newValue==="dark"||event.newValue==="light")){',
   "      applyColorScheme(event.newValue);",
   "    }",
+  "  });",
+  '  document.querySelectorAll("form[data-handle-form]").forEach(function(form){',
+  '    var base=form.getAttribute("data-server-base")||"";',
+  '    var exclude=form.getAttribute("data-exclude")||"";',
+  '    var nameInput=form.querySelector("[data-name-input]");',
+  '    var handleInput=form.querySelector("[data-handle-input]");',
+  '    var preview=form.querySelector("[data-signin-preview]");',
+  '    var statusEl=form.querySelector("[data-handle-status]");',
+  "    if(!handleInput){return;}",
+  '    var touched=handleInput.value!=="";',
+  "    var timer=null;",
+  "    var latestCheck=0;",
+  '    function slugify(s){return s.normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/-+/g,"-").replace(/^-+|-+$/g,"").slice(0,40).replace(/-+$/g,"");}',
+  "    function renderPreview(){",
+  '      if(preview){preview.textContent=base+"/sites/"+handleInput.value.trim()+"/";}',
+  "    }",
+  "    function check(){",
+  "      renderPreview();",
+  "      if(!statusEl){return;}",
+  "      var checkId=++latestCheck;",
+  "      clearTimeout(timer);",
+  '      statusEl.textContent="";',
+  "      var h=handleInput.value.trim();",
+  "      if(!h){return;}",
+  "      timer=setTimeout(function(){",
+  '        fetch("/admin/sites/handle-availability?handle="+encodeURIComponent(h)+"&exclude="+encodeURIComponent(exclude),{headers:{Accept:"application/json"}})',
+  "          .then(function(r){return r.json();})",
+  "          .then(function(d){",
+  "            if(checkId!==latestCheck){return;}",
+  '            var msgs={available:"Handle is available.",taken:"Handle is already in use.",reserved:"Handle is reserved.",invalid:"Handle is invalid."};',
+  '            statusEl.textContent=msgs[d.status]||"";',
+  "          })",
+  "          .catch(function(){/* Status remains clear if the current request fails. */});",
+  "      },250);",
+  "    }",
+  '    handleInput.addEventListener("input",function(){touched=true;check();});',
+  '    if(nameInput){nameInput.addEventListener("input",function(){if(!touched){handleInput.value=slugify(nameInput.value);check();}});}',
+  "    renderPreview();",
   "  });",
   "})();",
 ].join("\n");
@@ -511,12 +551,17 @@ export function PageShell({
   csrfToken,
   notice,
   headLinks,
+  noindex = false,
+  showSettings = false,
   layout,
   children,
 }: PageShellProps) {
   const navItems: ReadonlyArray<{ key: AdminNavSection; href: string; label: string }> = [
     { key: "overview", href: "/admin", label: "Overview" },
     { key: "sites", href: "/admin/sites", label: "Sites" },
+    ...(showSettings
+      ? [{ key: "settings" as const, href: "/admin/settings/", label: "Settings" }]
+      : []),
   ];
   const hasNav = Boolean(showNav ?? authenticated);
   const resolvedLayout: PageLayout = layout ?? (hasNav ? "wide" : "centered");
@@ -527,6 +572,7 @@ export function PageShell({
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light" />
+        {noindex && <meta name="robots" content="noindex" />}
         <script>{raw(FOUC_THEME_SCRIPT)}</script>
         <meta name="theme-color" content="#f4f6fb" />
         <link rel="icon" href={FAVICON_PATH} type="image/svg+xml" />

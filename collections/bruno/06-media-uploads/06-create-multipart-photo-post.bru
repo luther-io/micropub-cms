@@ -27,9 +27,9 @@ tests {
   test("Creates multipart Photo post under siteUrl /photos/ and saves photoPostUrl", function () {
     const body = res.getBody();
     const location = res.getHeader("location") || "";
-    const prefix = bru.getEnvVar("siteUrl") + "/photos/";
-    expect(location).to.include(prefix);
+    const prefix = bru.interpolate("{{siteUrl}}") + "/photos/";
+    expect(location.startsWith(prefix)).to.equal(true);
     expect(body.url).to.equal(location);
-    bru.setEnvVar("photoPostUrl", body.url);
+    bru.setVar("photoPostUrl", body.url);
   });
 }

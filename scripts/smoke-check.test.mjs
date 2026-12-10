@@ -26,29 +26,40 @@ async function withMockServer(overrides, fn) {
     }
 
     if (pathname === "/") {
-      const links = overrides.rootLinks ?? [
-        `<${baseUrl}/.well-known/oauth-authorization-server>; rel="indieauth-metadata"`,
-        `<${baseUrl}/auth>; rel="authorization_endpoint"`,
-        `<${baseUrl}/token>; rel="token_endpoint"`,
-        `<${baseUrl}/micropub>; rel="micropub"`,
-      ];
+      const links = overrides.rootLinks ?? [];
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         Link: links.join(", "),
       });
-      res.end("<!doctype html><html><body>ok</body></html>");
+      res.end(
+        "<!doctype html><html><body>Sign in to the CMS. Open Sites and copy the address. Enter that address in your app.</body></html>",
+      );
       return;
     }
 
-    if (pathname === "/.well-known/oauth-authorization-server") {
+    if (overrides.site && pathname === `/sites/${overrides.site}/`) {
+      const metadata = `${baseUrl}/sites/${overrides.site}/.well-known/oauth-authorization-server`;
+      const micropub = `${baseUrl}/micropub`;
+      res.writeHead(200, {
+        "Content-Type": "text/html",
+        Link: `<${metadata}>; rel="indieauth-metadata", <${micropub}>; rel="micropub"`,
+      });
+      res.end(
+        `<link rel="indieauth-metadata" href="${metadata}"><link rel="micropub" href="${micropub}">`,
+      );
+      return;
+    }
+
+    if (
+      overrides.site &&
+      pathname === `/sites/${overrides.site}/.well-known/oauth-authorization-server`
+    ) {
+      const issuer = `${baseUrl}/sites/${overrides.site}`;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
-          issuer:
-            typeof overrides.issuer === "function"
-              ? overrides.issuer(baseUrl)
-              : (overrides.issuer ?? baseUrl),
-          authorization_endpoint: `${baseUrl}/auth`,
+          issuer: overrides.trailingSlash ? `${issuer}/` : issuer,
+          authorization_endpoint: `${issuer}/auth`,
           token_endpoint: `${baseUrl}/token`,
           code_challenge_methods_supported: ["S256"],
         }),
@@ -93,6 +104,7 @@ function runSmokeCheck(args, timeoutMs = 20_000) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [smokeScript, ...args], {
       cwd: repoRoot,
+      env: { ...process.env, SMOKE_SITE_HANDLE: "" },
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -137,18 +149,19 @@ describe("cicd/ISC-28: Bruno smoke check CLI", () => {
       );
       for (const expectedRequest of [
         "01-health-and-discovery/01-health-check",
-        "01-health-and-discovery/02-root-indieauth-links",
-        "01-health-and-discovery/03-indieauth-metadata",
+        "01-health-and-discovery/02-root-sign-in-guidance",
+        "01-health-and-discovery/03-root-metadata-retired",
         "01-health-and-discovery/04-openapi-spec",
         "02-auth-checks/01-unauthenticated-401",
       ]) {
         assert.match(result.stdout, new RegExp(expectedRequest));
       }
       assert.doesNotMatch(result.stdout, /FAIL/);
+      assert.doesNotMatch(result.stdout, /05-site-discovery|06-site-metadata/);
     });
   });
 
-  it("fails non-zero when a required IndieAuth Link header is missing", async () => {
+  it("fails non-zero when root still advertises discovery", async () => {
     await withMockServer(
       {
         rootLinks: [
@@ -164,17 +177,26 @@ describe("cicd/ISC-28: Bruno smoke check CLI", () => {
     );
   });
 
-  it("fails non-zero when metadata issuer does not match baseUrl", async () => {
-    await withMockServer({ issuer: "https://wrong.example.com" }, async (baseUrl) => {
-      const result = await runSmokeCheck(["--url", baseUrl]);
+  it("fails non-zero when the configured Site is missing", async () => {
+    await withMockServer({ site: "garden" }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl, "--site-handle", "missing"]);
       assert.notEqual(result.status, 0);
     });
   });
 
-  it("accepts a metadata issuer that differs from baseUrl only by a trailing slash", async () => {
-    await withMockServer({ issuer: (baseUrl) => `${baseUrl}/` }, async (baseUrl) => {
-      const result = await runSmokeCheck(["--url", baseUrl]);
+  it("verifies discovery and metadata for the configured Site", async () => {
+    await withMockServer({ site: "garden" }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl, "--site-handle", "garden"]);
       assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+      assert.match(result.stdout, /05-site-discovery/);
+      assert.match(result.stdout, /06-site-metadata/);
+    });
+  });
+
+  it("rejects metadata with a trailing slash on its issuer", async () => {
+    await withMockServer({ site: "garden", trailingSlash: true }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl, "--site-handle", "garden"]);
+      assert.notEqual(result.status, 0);
     });
   });
 

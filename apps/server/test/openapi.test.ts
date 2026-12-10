@@ -33,7 +33,7 @@ describe("GET /openapi.json", () => {
     expect(Object.keys(spec.paths)).toEqual(
       expect.arrayContaining([
         "/health",
-        "/.well-known/oauth-authorization-server",
+        "/sites/{handle}/.well-known/oauth-authorization-server",
         "/micropub",
         "/token",
         "/media",

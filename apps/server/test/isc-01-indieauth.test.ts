@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
-import { createMockGitHubClient, formatCookieHeader, parseCookieJar, resetDb } from "./helpers";
+import {
+  createMockGitHubClient,
+  formatCookieHeader,
+  loginViaMockGitHub,
+  parseCookieJar,
+  resetDb,
+} from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 
@@ -56,9 +62,14 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       scope: "create update delete media read",
     });
 
-    // Unauthenticated /auth redirects to /login?return_to=...
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv);
+    const handle = `site-${crypto.randomUUID().slice(0, 12)}`;
+    await createSite(app, cookieHeader, `https://${handle}.example.com`);
+    const authPath = `/sites/${handle}/auth`;
+
+    // Unauthenticated Site authorization redirects to /login?return_to=...
     const unauthAuthRes = await app.fetch(
-      new Request(`http://localhost:8787/auth?${authParams.toString()}`),
+      new Request(`http://localhost:8787${authPath}?${authParams}`),
       testEnv,
     );
     expect(unauthAuthRes.status).toBe(302);
@@ -87,12 +98,6 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     expect(cbRes.status).toBe(302);
     expect(cbRes.headers.get("location")).toBe(returnTo);
 
-    const siteId = await createSite(
-      app,
-      formatCookieHeader(jar),
-      `https://site-${crypto.randomUUID()}.example.com`,
-    );
-
     // Fetch consent page to read hidden CSRF token
     const consentPageRes = await app.fetch(
       new Request(`http://localhost:8787${returnTo}`, {
@@ -107,7 +112,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
 
     // Approve consent
     const approveRes = await app.fetch(
-      new Request("http://localhost:8787/auth", {
+      new Request(`http://localhost:8787${authPath}`, {
         method: "POST",
         headers: {
           Cookie: formatCookieHeader(jar),
@@ -120,8 +125,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
           state: "client-state-123",
           code_challenge: codeChallenge,
           code_challenge_method: "S256",
-          scope: "create update delete media read",
-          site_id: siteId,
+          scope: "create update delete media read draft",
           decision: "approve",
         }).toString(),
       }),
@@ -132,39 +136,17 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     const redirectUrl = new URL(approveRes.headers.get("location")!);
     expect(redirectUrl.origin + redirectUrl.pathname).toBe("https://outpost.example.test/callback");
     expect(redirectUrl.searchParams.get("state")).toBe("client-state-123");
-    expect(redirectUrl.searchParams.get("iss")).toBe("http://localhost:8787");
+    expect(redirectUrl.searchParams.get("iss")).toBe(`http://localhost:8787/sites/${handle}`);
     const code = redirectUrl.searchParams.get("code");
     expect(code).toBeTruthy();
     return { code: code!, state: "client-state-123" };
   }
 
-  it("discovers IndieAuth endpoints and completes full PKCE S256 token exchange", async () => {
+  it("completes PKCE S256 token exchange, rejects replay, and supports revocation", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
     const app = createApp({ githubClient });
-
-    // Discovery via well-known metadata and root Link/<link> tags
-    const metaRes = await app.fetch(
-      new Request("http://localhost:8787/.well-known/oauth-authorization-server"),
-      testEnv,
-    );
-    expect(metaRes.status).toBe(200);
-    const meta = (await metaRes.json()) as {
-      authorization_endpoint: string;
-      token_endpoint: string;
-      code_challenge_methods_supported: string[];
-    };
-    expect(meta.authorization_endpoint).toBe("http://localhost:8787/auth");
-    expect(meta.token_endpoint).toBe("http://localhost:8787/token");
-    expect(meta.code_challenge_methods_supported).toContain("S256");
-
-    const rootRes = await app.fetch(new Request("http://localhost:8787/"), testEnv);
-    expect(rootRes.status).toBe(200);
-    expect(rootRes.headers.get("link")).toContain('rel="indieauth-metadata"');
-    const rootHtml = await rootRes.text();
-    expect(rootHtml).toContain('rel="micropub"');
-    expect(rootHtml).toContain('rel="indieauth-metadata"');
 
     // Wrong code_verifier fails cleanly
     const verifier = "super-secret-pkce-verifier-string-for-s256-test";
@@ -214,6 +196,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     expect(tokenJson.access_token).toMatch(/^mp_/);
     expect(tokenJson.token_type).toBe("Bearer");
     expect(tokenJson.scope).toContain("create");
+    expect(tokenJson.scope.split(" ")).toContain("draft");
 
     // Replaying the same authorization code must fail
     const replayRes = await app.fetch(
@@ -260,11 +243,13 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     });
     const app = createApp({ githubClient });
     const challenge = await sha256Base64Url("another-pkce-verifier-for-indieauth-tests");
+    const { cookieHeader: ownerCookie } = await loginViaMockGitHub(app, testEnv);
+    await createSite(app, ownerCookie, "https://real-owner.example.com");
 
     // Cross-origin redirect_uri is rejected with 400 before showing consent
     const crossOriginRes = await app.fetch(
       new Request(
-        `http://localhost:8787/auth?${new URLSearchParams({
+        `http://localhost:8787/sites/real-owner/auth?${new URLSearchParams({
           response_type: "code",
           client_id: "https://trusted.example.test/",
           redirect_uri: "https://attacker.example.test/callback",
@@ -293,11 +278,10 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     );
     parseCookieJar(cbRes, jar);
     const cookieHeader = formatCookieHeader(jar);
-    const siteId = await createSite(app, cookieHeader, "https://real-owner.example.com");
 
     const consentRes = await app.fetch(
       new Request(
-        `http://localhost:8787/auth?${new URLSearchParams({
+        `http://localhost:8787/sites/real-owner/auth?${new URLSearchParams({
           response_type: "code",
           client_id: "https://outpost.example.test/",
           redirect_uri: "https://outpost.example.test/callback",
@@ -315,7 +299,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     const csrfToken = consentHtml.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
 
     const approveRes = await app.fetch(
-      new Request("http://localhost:8787/auth", {
+      new Request("http://localhost:8787/sites/real-owner/auth", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -329,7 +313,6 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
           code_challenge: challenge,
           code_challenge_method: "S256",
           scope: "create read",
-          site_id: siteId,
           me: "https://victim.example.com",
           decision: "approve",
         }).toString(),
@@ -355,10 +338,10 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     );
     expect(tokenRes.status).toBe(200);
     const tokenJson = (await tokenRes.json()) as { me: string };
-    expect(tokenJson.me).toBe("https://real-owner.example.com");
+    expect(tokenJson.me).toBe("http://localhost:8787/sites/real-owner/");
   });
 
-  it("defaults omitted IndieAuth scope to least-privilege create and sets no-store headers", async () => {
+  it("defaults omitted IndieAuth scope to read and sets no-store headers", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -381,12 +364,12 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     parseCookieJar(cbRes, jar);
     const cookieHeader = formatCookieHeader(jar);
 
-    const siteId = await createSite(app, cookieHeader, "https://default-scope.example.com");
+    await createSite(app, cookieHeader, "https://default-scope.example.com");
     const verifier = "pkce-verifier-for-default-scope-test-12345";
     const challenge = await sha256Base64Url(verifier);
     const consentRes = await app.fetch(
       new Request(
-        `http://localhost:8787/auth?${new URLSearchParams({
+        `http://localhost:8787/sites/default-scope/auth?${new URLSearchParams({
           response_type: "code",
           client_id: "https://outpost.example.test/",
           redirect_uri: "https://outpost.example.test/callback",
@@ -403,12 +386,11 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     expect(consentRes.headers.get("pragma")).toBe("no-cache");
 
     const consentHtml = await consentRes.text();
-    expect(consentHtml).toContain("<code>create</code>");
-    expect(consentHtml).not.toContain("create update delete media read");
+    expect(consentHtml).toMatch(/name="scope" value="read"[^>]*checked/);
     const csrfToken = consentHtml.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
 
     const approveRes = await app.fetch(
-      new Request("http://localhost:8787/auth", {
+      new Request("http://localhost:8787/sites/default-scope/auth", {
         method: "POST",
         headers: {
           Cookie: cookieHeader,
@@ -421,7 +403,6 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
           state: "default-scope",
           code_challenge: challenge,
           code_challenge_method: "S256",
-          site_id: siteId,
           decision: "approve",
         }).toString(),
       }),
@@ -448,9 +429,9 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     expect(tokenRes.headers.get("cache-control")).toBe("no-store");
     expect(tokenRes.headers.get("pragma")).toBe("no-cache");
     const tokenJson = (await tokenRes.json()) as { scope: string };
-    expect(tokenJson.scope).toBe("create");
+    expect(tokenJson.scope).toBe("read");
   });
-  describe("consent site selection", () => {
+  describe("Site consent", () => {
     const verifier = "pkce-verifier-for-consent-site-tests-12345";
 
     async function signIn(app: ReturnType<typeof createApp>): Promise<string> {
@@ -478,10 +459,10 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       const cookie = await signIn(app);
       const challenge = await sha256Base64Url(verifier);
 
-      async function getConsent(): Promise<Response> {
+      async function getConsent(handle: string): Promise<Response> {
         return app.fetch(
           new Request(
-            `http://localhost:8787/auth?${new URLSearchParams({
+            `http://localhost:8787/sites/${handle}/auth?${new URLSearchParams({
               response_type: "code",
               client_id: "https://outpost.example.test/",
               redirect_uri: "https://outpost.example.test/callback",
@@ -496,11 +477,14 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
         );
       }
 
-      async function postConsent(fields: Record<string, string>): Promise<Response> {
-        const html = await (await getConsent()).text();
+      async function postConsent(
+        handle: string,
+        fields: Record<string, string>,
+      ): Promise<Response> {
+        const html = await (await getConsent(handle)).text();
         const csrf = html.match(/name="csrf_token"\s+value="([^"]+)"/)![1]!;
         return app.fetch(
-          new Request("http://localhost:8787/auth", {
+          new Request(`http://localhost:8787/sites/${handle}/auth`, {
             method: "POST",
             headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({
@@ -521,54 +505,10 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       return { app, cookie, getConsent, postConsent };
     }
 
-    it("server/ISC-1: consent requires a site and has no All sites option", async () => {
-      const { app, cookie, getConsent } = await setup();
-      const siteId = await createSite(app, cookie, "https://default-site.example.com");
-      const html = await (await getConsent()).text();
-      expect(html).not.toContain("All sites");
-      expect(html).toMatch(/<select[^>]*name="site_id"[^>]*required/);
-      expect(html).toContain(`value="${siteId}" selected`);
-    });
-
-    it("server/ISC-1: approving without a site is rejected", async () => {
+    it("server/ISC-1: denial returns access_denied without issuing a code", async () => {
       const { app, cookie, postConsent } = await setup();
       await createSite(app, cookie, "https://default-site.example.com");
-      const res = await postConsent({ decision: "approve", site_id: "" });
-      expect(res.status).toBe(400);
-      expect(await res.text()).toContain("Choose a site to authorize");
-    });
-
-    it("server/ISC-1: rejects a site the user does not own", async () => {
-      const { app, cookie, postConsent } = await setup();
-      await createSite(app, cookie, "https://default-site.example.com");
-      const now = new Date().toISOString();
-      await testEnv.DB.prepare(
-        "INSERT INTO users (id, username, created_at, updated_at) VALUES ('other-user', 'other', ?, ?)",
-      )
-        .bind(now, now)
-        .run();
-      await testEnv.DB.prepare(
-        `INSERT INTO sites (id, user_id, slug, name, site_url, is_default, created_at, updated_at)
-         VALUES ('other-site', 'other-user', 'other', 'Other', 'https://other.example.com', 1, ?, ?)`,
-      )
-        .bind(now, now)
-        .run();
-      const res = await postConsent({ decision: "approve", site_id: "other-site" });
-      expect(res.status).toBe(400);
-      expect(await res.text()).toContain("Invalid site selection");
-    });
-
-    it("server/ISC-1: with no sites, consent blocks approval but Deny still works", async () => {
-      const { getConsent, postConsent } = await setup();
-      const html = await (await getConsent()).text();
-      expect(html).toContain('href="/admin/sites"');
-      expect(html).toContain("Add a site before authorizing apps.");
-      expect(html).not.toMatch(/value="approve"/);
-      expect(html).toMatch(/value="deny"/);
-
-      const approve = await postConsent({ decision: "approve", site_id: "" });
-      expect(approve.status).toBe(400);
-      const deny = await postConsent({ decision: "deny" });
+      const deny = await postConsent("default-site", { decision: "deny" });
       expect(deny.status).toBe(302);
       expect(new URL(deny.headers.get("location")!).searchParams.get("error")).toBe(
         "access_denied",
@@ -577,9 +517,9 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
 
     it("server/ISC-1: the issued token is pinned to the chosen site", async () => {
       const { app, cookie, postConsent } = await setup();
-      await createSite(app, cookie, "https://site-a.example.com");
+      const siteA = await createSite(app, cookie, "https://site-a.example.com");
       const siteB = await createSite(app, cookie, "https://site-b.example.com");
-      const res = await postConsent({ decision: "approve", site_id: siteB });
+      const res = await postConsent("site-b", { decision: "approve", site_id: siteA });
       expect(res.status).toBe(302);
       const code = new URL(res.headers.get("location")!).searchParams.get("code")!;
       const tokenRes = await app.fetch(
@@ -598,7 +538,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       );
       expect(tokenRes.status).toBe(200);
       const tokenBody = (await tokenRes.json()) as { me: string };
-      expect(tokenBody.me).toBe("https://site-b.example.com");
+      expect(tokenBody.me).toBe("http://localhost:8787/sites/site-b/");
       const row = await testEnv.DB.prepare("SELECT site_id FROM access_tokens").first<{
         site_id: string;
       }>();

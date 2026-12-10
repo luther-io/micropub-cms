@@ -1,11 +1,14 @@
 import { randomHex } from "../crypto";
 
+export type UserRole = "super_admin" | "user";
+
 export interface UserRecord {
   id: string;
   username: string;
   displayName: string | null;
   email: string | null;
   meUrl: string | null;
+  role: UserRole;
   createdAt: string;
   updatedAt: string;
 }
@@ -20,12 +23,25 @@ export interface CreateUserWithIdentityInput {
   providerUsername?: string | null;
 }
 
+/** Read-only row for the Super Admin's instance user list. */
+export interface UserWithStats {
+  id: string;
+  username: string;
+  role: UserRole;
+  siteCount: number;
+  createdAt: string;
+  lastSignInAt: string | null;
+}
+
 export interface UserRepository {
   countUsers(): Promise<number>;
   findById(id: string): Promise<UserRecord | null>;
   findByIdentity(provider: string, providerUserId: string): Promise<UserRecord | null>;
   createUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord>;
   createInitialUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord | null>;
+  /** Promotes the earliest user when the instance somehow has no Super Admin. */
+  ensureSuperAdmin(): Promise<void>;
+  listUsersWithStats(): Promise<UserWithStats[]>;
 }
 
 interface UserRow {
@@ -34,6 +50,7 @@ interface UserRow {
   display_name: string | null;
   email: string | null;
   me_url: string | null;
+  role: UserRole;
   created_at: string;
   updated_at: string;
 }
@@ -45,10 +62,13 @@ function mapUserRow(row: UserRow): UserRecord {
     displayName: row.display_name,
     email: row.email,
     meUrl: row.me_url,
+    role: row.role,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
+
+const USER_COLS = `id, username, display_name, email, me_url, role, created_at, updated_at`;
 
 export class D1UserRepository implements UserRepository {
   constructor(private readonly db: D1Database) {}
@@ -62,9 +82,7 @@ export class D1UserRepository implements UserRepository {
 
   async findById(id: string): Promise<UserRecord | null> {
     const row = await this.db
-      .prepare(
-        "SELECT id, username, display_name, email, me_url, created_at, updated_at FROM users WHERE id = ?",
-      )
+      .prepare(`SELECT ${USER_COLS} FROM users WHERE id = ?`)
       .bind(id)
       .first<UserRow>();
     return row ? mapUserRow(row) : null;
@@ -73,7 +91,7 @@ export class D1UserRepository implements UserRepository {
   async findByIdentity(provider: string, providerUserId: string): Promise<UserRecord | null> {
     const row = await this.db
       .prepare(
-        `SELECT u.id, u.username, u.display_name, u.email, u.me_url, u.created_at, u.updated_at
+        `SELECT u.id, u.username, u.display_name, u.email, u.me_url, u.role, u.created_at, u.updated_at
          FROM users u
          INNER JOIN user_identities ui ON ui.user_id = u.id
          WHERE ui.provider = ? AND ui.provider_user_id = ?`,
@@ -91,8 +109,8 @@ export class D1UserRepository implements UserRepository {
     await this.db.batch([
       this.db
         .prepare(
-          `INSERT INTO users (id, username, display_name, email, me_url, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO users (id, username, display_name, email, me_url, role, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'user', ?, ?)`,
         )
         .bind(
           userId,
@@ -124,6 +142,7 @@ export class D1UserRepository implements UserRepository {
       displayName: input.displayName ?? null,
       email: input.email ?? null,
       meUrl: input.meUrl ?? null,
+      role: "user",
       createdAt: now,
       updatedAt: now,
     };
@@ -139,8 +158,8 @@ export class D1UserRepository implements UserRepository {
     const [userInsert] = await this.db.batch([
       this.db
         .prepare(
-          `INSERT INTO users (id, username, display_name, email, me_url, created_at, updated_at)
-           SELECT ?, ?, ?, ?, ?, ?, ?
+          `INSERT INTO users (id, username, display_name, email, me_url, role, created_at, updated_at)
+           SELECT ?, ?, ?, ?, ?, 'super_admin', ?, ?
            WHERE NOT EXISTS (SELECT 1 FROM users)`,
         )
         .bind(
@@ -179,8 +198,52 @@ export class D1UserRepository implements UserRepository {
       displayName: input.displayName ?? null,
       email: input.email ?? null,
       meUrl: input.meUrl ?? null,
+      role: "super_admin",
       createdAt: now,
       updatedAt: now,
     };
+  }
+
+  /**
+   * Self-heals instances where a user was created without a Super Admin, for
+   * example by an older Worker during a migration rollout. A no-op otherwise.
+   */
+  async ensureSuperAdmin(): Promise<void> {
+    const now = new Date().toISOString();
+    await this.db
+      .prepare(
+        `UPDATE users SET role = 'super_admin', updated_at = ?
+         WHERE id = (SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'super_admin')`,
+      )
+      .bind(now)
+      .run();
+  }
+
+  async listUsersWithStats(): Promise<UserWithStats[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT u.id, u.username, u.role, u.created_at,
+                (SELECT COUNT(*) FROM sites s WHERE s.user_id = u.id) AS site_count,
+                (SELECT MAX(se.created_at) FROM sessions se WHERE se.user_id = u.id) AS last_sign_in
+         FROM users u
+         ORDER BY u.created_at ASC, u.rowid ASC`,
+      )
+      .all<{
+        id: string;
+        username: string;
+        role: UserRole;
+        created_at: string;
+        site_count: number;
+        last_sign_in: string | null;
+      }>();
+    return results.map((row) => ({
+      id: row.id,
+      username: row.username,
+      role: row.role,
+      siteCount: Number(row.site_count),
+      createdAt: row.created_at,
+      lastSignInAt: row.last_sign_in,
+    }));
   }
 }
