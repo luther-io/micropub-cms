@@ -891,7 +891,12 @@ button.danger {
 
 .copy-button {
   min-height: 44px;
-  padding: 0.45rem 0.95rem;
+  padding: 0.45rem 0.7rem;
+}
+
+.copy-button svg {
+  width: 1.05rem;
+  height: 1.05rem;
 }
 
 .copy-button[data-copied] {
@@ -971,6 +976,65 @@ button.danger {
   flex-wrap: wrap;
   font-size: 0.8125rem;
   color: var(--text-secondary);
+}
+
+.site-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.connection-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.connection-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  flex: 0 0 12rem;
+}
+
+.connection-label > span:first-child {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.connection-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.connection-row .code-uri {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.code-uri-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  padding: 0.14rem 0.4rem;
+  border-radius: var(--radius-sm);
+  background: var(--glass-bg-elevated);
+  border: 1px solid var(--glass-border);
+}
+
+.code-uri-link svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
 }
 
 details.edit-drawer {

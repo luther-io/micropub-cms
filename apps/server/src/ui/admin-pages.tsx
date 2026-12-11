@@ -5,6 +5,7 @@ import type { SiteRecord } from "../sites/site-repo";
 import {
   ConfirmDialog,
   ConfirmTriggerButton,
+  ConnectionDetails,
   CopyButton,
   PageShell,
   AccessPicker,
@@ -101,14 +102,14 @@ function SiteFormFields({
             required
           />
           <p id={`${idPrefix}-handle-hint`} class="field-hint">
-            Short name for this site, used in its sign-in address. Lowercase letters, digits, and
+            Short name for this site, used in its IndieAuth endpoint. Lowercase letters, digits, and
             hyphens; 2–40 characters.
             {warnHandleChange &&
-              " Changing it changes the sign-in address: apps must sign in again and scripts need new tokens."}
+              " Changing it changes the IndieAuth endpoint: apps must sign in again and scripts need new tokens."}
           </p>
           {serverBaseUrl && (
             <p class="field-hint">
-              Sign-in address:{" "}
+              IndieAuth endpoint:{" "}
               <span data-signin-preview="" translate="no">
                 {`${serverBaseUrl}/sites/${values.handle ?? ""}/`}
               </span>
@@ -128,7 +129,7 @@ function SiteFormFields({
           value={values.siteUrl}
         />
         <p id={`${idPrefix}-url-hint`} class="field-hint">
-          The base URL for new posts. Leave blank to use this site's sign-in address on
+          The base URL for new posts. Leave blank to use this site's IndieAuth endpoint on
           {serverHost ? <span translate="no"> {serverHost}</span> : " this CMS"}.
         </p>
       </div>
@@ -199,15 +200,8 @@ export function AdminSitesPage({
                 <div class="site-item-header">
                   <div class="site-item-main">
                     <div class="site-title-row">
-                      <h2>
-                        <a href={siteViewerPath(site.slug)}>{site.name}</a>
-                      </h2>
+                      <h2>{site.name}</h2>
                       {site.isDefault && <span class="tag tag-accent">Default</span>}
-                    </div>
-                    <div class="site-meta-row">
-                      <a href={site.siteUrl} translate="no">
-                        {site.siteUrl}
-                      </a>
                     </div>
                   </div>
                   <nav class="actions" aria-label={`Actions for ${site.name}`}>
@@ -225,6 +219,13 @@ export function AdminSitesPage({
                     </a>
                   </nav>
                 </div>
+                <ConnectionDetails
+                  serverBaseUrl={serverBaseUrl}
+                  handle={site.slug}
+                  siteUrl={site.siteUrl}
+                  idPrefix={`site-${site.id}`}
+                  kinds={["signin", "site", "base"]}
+                />
               </li>
             ))}
           </ul>
@@ -379,26 +380,15 @@ export function renderAdminSiteEditPage({
         </div>
       </form>
 
-      <details class="edit-drawer">
+      <details class="edit-drawer" open>
         <summary>IndieWeb connection details</summary>
-        <div class="stack-sm">
-          <div class="site-meta-row">
-            <span>Sign-in address</span>
-            <code id={`site-signin-${site.id}`} class="code-uri" translate="no">
-              {`${serverBaseUrl}/sites/${site.slug}/`}
-            </code>
-            <CopyButton targetId={`site-signin-${site.id}`} />
-          </div>
-          <div class="site-meta-row">
-            <span>Micropub endpoint</span>
-            <code
-              id="site-micropub-url"
-              class="code-uri"
-              translate="no"
-            >{`${serverBaseUrl}/micropub`}</code>
-            <CopyButton targetId="site-micropub-url" />
-          </div>
-        </div>
+        <ConnectionDetails
+          serverBaseUrl={serverBaseUrl}
+          handle={site.slug}
+          siteUrl={site.siteUrl}
+          idPrefix={`site-${site.id}`}
+          kinds={["signin", "site", "base"]}
+        />
       </details>
 
       <section class="panel" aria-labelledby="site-delete-heading">
@@ -433,6 +423,7 @@ export interface AdminTokensPageProps {
   /** The Site's access tokens only. */
   tokens: readonly AccessTokenRecord[];
   csrfToken: string;
+  serverBaseUrl: string;
   statusFilter?: TokenStatusFilter;
   notice?: NoticeBanner | null;
   mintError?: string;
@@ -533,6 +524,7 @@ export function AdminTokensPage({
   site,
   tokens,
   csrfToken,
+  serverBaseUrl,
   statusFilter = "all",
   notice,
   mintError,
@@ -626,6 +618,16 @@ export function AdminTokensPage({
           )}
         </section>
       )}
+      <details class="edit-drawer" open>
+        <summary>IndieWeb connection details</summary>
+        <ConnectionDetails
+          serverBaseUrl={serverBaseUrl}
+          handle={site.slug}
+          siteUrl={site.siteUrl}
+          idPrefix={`site-${site.id}`}
+          kinds={["signin", "site", "base"]}
+        />
+      </details>
       <AdminDialog id="mint-token" title="New access token" open={Boolean(mintError)}>
         <div class="stack-sm">
           {mintError && <StatusBanner notice={{ tone: "error", text: mintError }} />}
@@ -686,6 +688,9 @@ export interface MintedTokenPageProps {
   siteLabel: string;
   /** The token's Site Tokens page. */
   backHref: string;
+  serverBaseUrl: string;
+  /** The Site's published URL; the loader's MPCMS_SITE value. */
+  siteUrl: string;
   csrfToken: string;
   showSettings?: boolean;
 }
@@ -696,6 +701,8 @@ export function MintedTokenPage({
   record,
   siteLabel,
   backHref,
+  serverBaseUrl,
+  siteUrl,
   csrfToken,
   showSettings = false,
 }: MintedTokenPageProps) {
@@ -749,6 +756,16 @@ export function MintedTokenPage({
             <div class="kv-label">Site</div>
             <div class="kv-value">{siteLabel}</div>
           </div>
+        </div>
+
+        <div class="code-block-row">
+          <h2 id="minted-endpoints-heading">Endpoints for this token</h2>
+          <ConnectionDetails
+            serverBaseUrl={serverBaseUrl}
+            siteUrl={siteUrl}
+            idPrefix="minted"
+            kinds={["media", "site", "base"]}
+          />
         </div>
 
         <div class="panel-footer">

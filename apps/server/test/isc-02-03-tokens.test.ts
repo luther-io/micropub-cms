@@ -245,10 +245,17 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
     const html = await res.text();
     expect(html).toMatch(/<code id="minted-token">mp_[a-f0-9]+<\/code>/);
     expect(html).toContain(
-      '<button type="button" class="copy-button" command="--copy" commandfor="minted-token">Copy token</button>',
+      '<button type="button" class="copy-button" command="--copy" commandfor="minted-token" aria-label="Copy token" title="Copy token">',
     );
     expect(html).toContain('<span class="tip" role="status"></span>');
     expect(html).toContain("navigator.clipboard.writeText");
+    expect(html).toContain("Endpoints for this token");
+    expect(html).toContain('commandfor="minted-media"');
+    expect(html).toContain("http://localhost:8787/media?q=source");
+    expect(html).toContain('commandfor="minted-base"');
+    expect(html).toContain("MPCMS_URL for the Astro loader");
+    expect(html).toContain('commandfor="minted-site"');
+    expect(html).toContain("MPCMS_SITE for the Astro loader");
   });
 
   it("renders the access picker with scope checkboxes on the site Tokens page and handles multi-checkbox form submission and invalid scopes", async () => {
@@ -264,6 +271,13 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
     const pageHtml = await pageRes.text();
     expect(pageHtml).toContain('<fieldset class="access-picker"');
     expect(pageHtml).toContain("<legend>Access</legend>");
+    expect(pageHtml).toContain("IndieWeb connection details");
+    expect(pageHtml).toContain(`commandfor="site-${siteId}-signin"`);
+    expect(pageHtml).toContain(`http://localhost:8787/sites/${siteSlug}/`);
+    expect(pageHtml).not.toContain("/sites//");
+    expect(pageHtml).toContain(`commandfor="site-${siteId}-base"`);
+    expect(pageHtml).toContain(`commandfor="site-${siteId}-site"`);
+    expect(pageHtml).toContain("MPCMS_SITE for the Astro loader");
     for (const scope of ["create", "update", "delete", "media", "read", "draft"]) {
       const checkbox = pageHtml.match(
         new RegExp(`<input[^>]*id="token-scope-${scope}"[^>]*>`),

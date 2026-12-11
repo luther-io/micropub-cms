@@ -23,6 +23,7 @@ export {
 export {
   ConfirmDialog,
   ConfirmTriggerButton,
+  ConnectionDetails,
   CopyButton,
   ErrorPage,
   PageShell,
@@ -35,6 +36,7 @@ export {
   type AdminNavSection,
   type ConfirmDialogProps,
   type ConfirmTriggerButtonProps,
+  type ConnectionKind,
   type CopyButtonProps,
   type ErrorPageProps,
   type HeadLink,
