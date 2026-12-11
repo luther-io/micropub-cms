@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.8](https://github.com/luther-io/micropub-cms/compare/v0.0.7...v0.0.8) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ci:** align production deploys with the release tag policy ([68e3eb6](https://github.com/luther-io/micropub-cms/commit/68e3eb6fe3341be8503ff5e13a07a7aa31a781c7))
+* **ci:** harden production release deployments ([31fd25c](https://github.com/luther-io/micropub-cms/commit/31fd25c65830756b4c6d192868e1d6648c0a072a))
+
 ## [0.0.7](https://github.com/luther-io/micropub-cms/compare/v0.0.6...v0.0.7) (2026-12-11)
 
 
