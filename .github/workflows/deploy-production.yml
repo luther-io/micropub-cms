@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Git ref to deploy (main, release tag like v0.1.0, or 40-char commit SHA on main)
+        description: Git ref to deploy (main, tag matching v* with no slash, or 40-char commit SHA on main)
         required: false
         default: main
         type: string
@@ -23,7 +23,12 @@ jobs:
         !cancelled() &&
         vars.DEPLOY_ENABLED == 'true' && (
           github.event_name == 'workflow_dispatch' ||
-          (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease)
+          (
+            github.event_name == 'release' &&
+            !github.event.release.draft && !github.event.release.prerelease &&
+            startsWith(github.event.release.tag_name, 'v') &&
+            !contains(github.event.release.tag_name, '/')
+          )
         )
       }}
     runs-on: ubuntu-latest
@@ -45,25 +50,28 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
+
+          # Actions expressions are case-insensitive, but the environment's v* pattern is not.
+          if [[ "$EVENT_NAME" == "release" && ( "$RELEASE_TAG" != v* || "$RELEASE_TAG" == */* ) ]]; then
+            echo "Skipping release outside the production v* tag policy."
+            exit 0
+          fi
+
           git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             if [ "$INPUT_REF" = "main" ]; then
               TARGET_SHA="$(git rev-parse 'origin/main^{commit}')"
-            elif [[ "$INPUT_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            elif [[ "$INPUT_REF" == v* && "$INPUT_REF" != */* ]]; then
               git fetch --no-tags origin "refs/tags/${INPUT_REF}:refs/tags/${INPUT_REF}"
               TARGET_SHA="$(git rev-parse --verify "refs/tags/${INPUT_REF}^{commit}")"
             elif [[ "$INPUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
               TARGET_SHA="$(git rev-parse --verify "${INPUT_REF}^{commit}")"
             else
-              echo "Invalid ref: manual deploys only allow main, a vX.Y.Z release tag, or a 40-char commit SHA on main." >&2
+              echo "Invalid ref: manual deploys only allow main, a v* tag with no slash, or a 40-char commit SHA on main." >&2
               exit 1
             fi
           elif [ "$EVENT_NAME" = "release" ]; then
-            if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
-              echo "Invalid release tag '${RELEASE_TAG}': production deploys require a vX.Y.Z tag." >&2
-              exit 1
-            fi
             TARGET_SHA="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
           else
             echo "Unsupported event: ${EVENT_NAME}" >&2
@@ -92,15 +100,19 @@ jobs:
           echo "resolved_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
 
       - run: pnpm check
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
 
   deploy-production:
     name: Deploy Production
@@ -109,6 +121,7 @@ jobs:
       ${{
         !cancelled() &&
         needs.verify.result == 'success' &&
+        needs.verify.outputs.resolved_sha != '' &&
         vars.DEPLOY_ENABLED == 'true'
       }}
     runs-on: ubuntu-latest

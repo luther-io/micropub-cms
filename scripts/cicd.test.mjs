@@ -312,8 +312,15 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     assert.match(productionYml, /^on:\n  release:\n    types: \[released\]/m);
     assert.match(
       productionYml,
-      /!github\.event\.release\.draft && !github\.event\.release\.prerelease/,
+      /!github\.event\.release\.draft && !github\.event\.release\.prerelease &&\s+startsWith\(github\.event\.release\.tag_name, 'v'\) &&\s+!contains\(github\.event\.release\.tag_name, '\/'\)/,
     );
+    // Keep the case-sensitive environment policy in Bash and require a resolved commit to deploy.
+    assert.match(
+      productionYml,
+      /\[\[ "\$EVENT_NAME" == "release" && \( "\$RELEASE_TAG" != v\* \|\| "\$RELEASE_TAG" == \*\/\* \) \]\]; then[\s\S]*?exit 0/,
+    );
+    assert.match(productionYml, /\[\[ "\$INPUT_REF" == v\* && "\$INPUT_REF" != \*\/\* \]\]/);
+    assert.match(productionYml, /needs\.verify\.outputs\.resolved_sha != ''/);
     assert.match(
       productionYml,
       /TARGET_SHA="\$\(git rev-parse --verify "\$\{GITHUB_SHA\}\^\{commit\}"\)"/,

@@ -17,7 +17,7 @@ Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like 
 Deployments run via [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) and [`.github/workflows/deploy-production.yml`](./.github/workflows/deploy-production.yml) using `scripts/render-wrangler-config.mjs` (set `DEPLOY_ENABLED=true` and the per-environment variables in GitHub Environments; keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets via `wrangler secret put`).
 
 - **Staging:** Merging to `main` runs `pnpm check`, applies remote D1 migrations, deploys Staging, runs `pnpm smoke:check`, and updates the `release-please` Release PR.
-- **Production:** Publishing a stable GitHub Release (`v*`), including when Release Please cuts a release or an existing prerelease is promoted to stable, triggers Production deployment after reviewer approval. The workflow deploys the event's commit SHA.
+- **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers Production deployment if the tagged commit contains `deploy-production.yml`. After reviewer approval, the workflow deploys the event's commit SHA. Older tags require a manual run from `main`.
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
 
 ### Production release setup
@@ -27,6 +27,8 @@ GitHub runs release workflows from the tagged commit. Before allowing `v*` tags 
 1. Create a `release` environment that allows only the `main` branch and store `RELEASE_APP_PRIVATE_KEY` as an environment secret there. If migrating an existing installation, remove the repository or organization copy once Release Please uses the environment secret.
 2. Verify existing `v*` tags point into `main` history. Create two active [tag rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository) targeting `v*`: one that restricts creation with only the Release Please GitHub App on its bypass list, and one that restricts updates and deletions with an empty bypass list.
 3. In the `production` environment, require reviewer approval and allow the `main` branch and `v*` tags. For manual deploys, run the workflow from `main` and set its `ref` input to the version or commit you want to deploy.
+
+If a release was tagged before `deploy-production.yml` existed, publishing it or promoting it to stable won’t start a deploy. In **Actions → Deploy Production → Run workflow**, select `main` and enter the old tag or full commit SHA in `ref`. The tagged commit must contain the Wrangler render and smoke-check scripts.
 
 ## License
 
