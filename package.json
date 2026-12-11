@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@usebruno/cli": "^4.4.0",
-    "oxfmt": "^0.80.0",
+    "oxfmt": "^0.82.0",
     "oxlint": "^1.95.0"
   },
   "engines": {
