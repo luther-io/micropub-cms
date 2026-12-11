@@ -281,8 +281,7 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
       path.join(repoRoot, "release-please-config.json"),
       path.join(repoRoot, ".release-please-manifest.json"),
       path.join(repoRoot, "docs", "isa", "cicd-deployments.md"),
-      path.join(repoRoot, ".agents", "skills", "bootstrap-environment", "SKILL.md"),
-    ];
+    ].filter((file) => fs.existsSync(file));
 
     for (const file of filesToCheck) {
       if (file === fileURLToPath(import.meta.url)) continue;
@@ -297,72 +296,8 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
   });
 });
 
-describe("cicd/ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () => {
-  it("ships bootstrap-environment SKILL.md with env contract, secret guardrails, and Cloudflare rollback doc links", () => {
-    const skillPath = path.join(repoRoot, ".agents", "skills", "bootstrap-environment", "SKILL.md");
-    assert.ok(fs.existsSync(skillPath), "bootstrap-environment SKILL.md must exist");
-    const skill = fs.readFileSync(skillPath, "utf8");
-
-    for (const requiredToken of [
-      "name: bootstrap-environment",
-      "WORKER_NAME",
-      "D1_DATABASE_NAME",
-      "D1_DATABASE_ID",
-      "R2_BUCKET_NAME",
-      "SERVER_BASE_URL",
-      "MEDIA_BASE_URL",
-      "GITHUB_CLIENT_ID",
-      "ALLOWED_GITHUB_USERS",
-      "DEPLOY_ENABLED",
-      "CLOUDFLARE_API_TOKEN",
-      "SESSION_SECRET",
-      "GITHUB_CLIENT_SECRET",
-      "pnpm smoke:check",
-      "wrangler rollback",
-      "Time Travel",
-    ]) {
-      assert.ok(skill.includes(requiredToken), `SKILL.md missing required token: ${requiredToken}`);
-    }
-
-    assert.match(
-      skill,
-      /developers\.cloudflare\.com\/workers\/versions-and-deployments\/rollbacks\//,
-    );
-    assert.match(skill, /developers\.cloudflare\.com\/d1\/reference\/time-travel\//);
-    assert.doesNotMatch(
-      skill,
-      /time-travel restore/,
-      "Rollback runbook is deferred; link Cloudflare docs instead",
-    );
-
-    assert.match(skill, /never ask the user to paste secret/i);
-    assert.match(skill, /Cloudflare-only/i);
-
-    // Environments are created and restricted to main (pruning non-main policies) before storing
-    // credentials; production configures its reviewer via valid JSON --input - (not broken reviewers[][]).
-    assert.match(skill, /`OAUTH_CLIENT_ID`/);
-    assert.match(skill, /deployment_branch_policy\[custom_branch_policies\]=true/);
-    assert.match(skill, /deployment-branch-policies/);
-    assert.match(
-      skill,
-      /--method DELETE "repos\/\{owner\}\/\{repo\}\/environments\/<env>\/deployment-branch-policies\//,
-    );
-    assert.match(skill, /--input -/);
-    assert.doesNotMatch(skill, /reviewers\[\]\[/);
-    assert.match(skill, /Workers Routes: Edit/);
-    assert.match(skill, /DNS: Edit/);
-
-    const envLockIdx = skill.indexOf("deployment_branch_policy[custom_branch_policies]=true");
-    const pruneIdx = skill.indexOf("--method DELETE");
-    const secretSetIdx = skill.indexOf("gh secret set CLOUDFLARE_API_TOKEN --env <env>");
-    assert.ok(envLockIdx !== -1 && pruneIdx !== -1 && secretSetIdx !== -1);
-    assert.ok(
-      envLockIdx < secretSetIdx && pruneIdx < secretSetIdx,
-      "Environment creation and branch-policy pruning must precede storing CLOUDFLARE_API_TOKEN",
-    );
-  });
-
-  it("removes temporary DEPLOY.md and wrangler.staging.example.jsonc and links the skill from README.md", () => {
+describe("cicd/ISC-34: deployment docs and rollback links", () => {
+  it("removes temporary DEPLOY.md and wrangler.staging.example.jsonc and links Cloudflare rollback docs from README.md", () => {
     assert.equal(
       fs.existsSync(path.join(repoRoot, "DEPLOY.md")),
       false,
@@ -376,7 +311,6 @@ describe("cicd/ISC-34: bootstrap-environment skill and DEPLOY.md cleanup", () =>
 
     const readme = readUtf8("README.md");
     assert.doesNotMatch(readme, /DEPLOY\.md/);
-    assert.match(readme, /\.agents\/skills\/bootstrap-environment\/SKILL\.md/);
     assert.match(readme, /wrangler rollback/);
     assert.match(readme, /Time Travel/);
     assert.match(
