@@ -95,14 +95,23 @@ describe("favicon and page titles", () => {
           record,
           siteLabel: "Notes",
           backHref: "/admin/sites/site-1/tokens",
+          serverBaseUrl: "http://localhost:8787",
+          siteUrl: "https://notes.example.com",
           csrfToken: "x",
         }),
       ),
     ).toBe("Access token created: OutPost on Mac — Micropub CMS");
 
-    expect(titleOf(renderAdminTokensPage({ site, tokens: [record], csrfToken: "x" }))).toBe(
-      "Access tokens — Notes — Micropub CMS",
-    );
+    expect(
+      titleOf(
+        renderAdminTokensPage({
+          site,
+          tokens: [record],
+          csrfToken: "x",
+          serverBaseUrl: "http://localhost:8787",
+        }),
+      ),
+    ).toBe("Access tokens — Notes — Micropub CMS");
 
     expect(
       titleOf(

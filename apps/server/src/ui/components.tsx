@@ -1,6 +1,7 @@
 import type { Child } from "hono/jsx";
 import { raw } from "hono/html";
 import { TOKEN_SCOPES, TOKEN_SCOPE_VALUES } from "../auth/token-repo";
+import { signInAddress } from "../sites/handle";
 import type { NoticeBanner } from "./notices";
 import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
@@ -323,6 +324,43 @@ function AlertIcon() {
   );
 }
 
+/** Universal two-sheet copy mark rendered `aria-hidden` inside icon-only Copy buttons. */
+function CopyIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.9"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+/** External-link arrow mark signalling a link leaves the admin for the public web. */
+export function ExternalLinkIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.9"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+      <polyline points="15 3 21 3 21 9" />
+      <line x1="10" y1="14" x2="21" y2="3" />
+    </svg>
+  );
+}
+
 /** GitHub logo mark rendered with `aria-hidden` inside the sign-in button. */
 export function GitHubIcon() {
   return (
@@ -365,11 +403,108 @@ export function CopyButton({
 }: CopyButtonProps) {
   return (
     <span class="copy">
-      <button type="button" class={className} command="--copy" commandfor={targetId}>
-        {label}
+      <button
+        type="button"
+        class={className}
+        command="--copy"
+        commandfor={targetId}
+        aria-label={label}
+        title={label}
+      >
+        <CopyIcon />
       </button>
       <span class="tip" role={STATUS_ROLE}></span>
     </span>
+  );
+}
+
+/** Connection address kinds shared by the Sites list, editor, Tokens, and token reveal pages. */
+export type ConnectionKind = "signin" | "media" | "base" | "site";
+
+const CONNECTION_LABELS: Record<ConnectionKind, { label: string; hint: string }> = {
+  signin: { label: "IndieAuth endpoint", hint: "For apps like Outpost" },
+  media: { label: "Media endpoint", hint: "For images and their metadata" },
+  base: { label: "CMS base URL", hint: "MPCMS_URL for the Astro loader" },
+  site: { label: "Public URL", hint: "MPCMS_SITE for the Astro loader" },
+};
+
+/** One labelled, copyable connection address; `external` renders it as a public-site link. */
+function ConnectionRow({
+  label,
+  hint,
+  id,
+  value,
+  external = false,
+}: {
+  label: string;
+  hint: string;
+  id: string;
+  value: string;
+  external?: boolean;
+}) {
+  return (
+    <div class="connection-row">
+      <div class="connection-label">
+        <span>{label}</span>
+        <span class="connection-hint">{hint}</span>
+      </div>
+      {external ? (
+        <a
+          id={id}
+          href={value}
+          class="code-uri-link"
+          title="Opens the public site, outside the admin"
+          translate="no"
+        >
+          {value}
+          <ExternalLinkIcon />
+        </a>
+      ) : (
+        <code id={id} class="code-uri" translate="no">
+          {value}
+        </code>
+      )}
+      <CopyButton targetId={id} />
+    </div>
+  );
+}
+
+/** Labelled, copyable connection addresses; each page picks the kinds it needs. */
+export function ConnectionDetails({
+  serverBaseUrl,
+  idPrefix,
+  kinds,
+  handle,
+  siteUrl,
+}: {
+  serverBaseUrl: string;
+  /** DOM id prefix; rows use `${idPrefix}-${kind}`. */
+  idPrefix: string;
+  kinds: readonly ConnectionKind[];
+  /** Site handle; required when showing the sign-in address. */
+  handle?: string;
+  /** The Site's published URL; value of the `site` row (MPCMS_SITE). */
+  siteUrl?: string;
+}) {
+  const values: Record<ConnectionKind, string> = {
+    signin: signInAddress(serverBaseUrl, handle ?? ""),
+    media: `${serverBaseUrl}/media?q=source`,
+    base: serverBaseUrl,
+    site: siteUrl ?? "",
+  };
+  return (
+    <div class="site-connections">
+      {kinds.map((kind) => (
+        <ConnectionRow
+          key={kind}
+          label={CONNECTION_LABELS[kind].label}
+          hint={CONNECTION_LABELS[kind].hint}
+          id={`${idPrefix}-${kind}`}
+          value={values[kind]}
+          external={kind === "site"}
+        />
+      ))}
+    </div>
   );
 }
 

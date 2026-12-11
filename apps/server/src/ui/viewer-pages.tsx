@@ -99,7 +99,7 @@ export function SiteViewerHeader({
       <nav class="breadcrumb" aria-label="Breadcrumb">
         <a href="/admin/sites">Sites</a>
         <span aria-hidden="true">/</span>
-        {active ? <a href={siteViewerPath(site.slug)}>{site.name}</a> : <span>{site.name}</span>}
+        <span>{site.name}</span>
       </nav>
       <div class="page-header-row">
         <div>

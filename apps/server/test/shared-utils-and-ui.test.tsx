@@ -325,6 +325,16 @@ describe("Sites, site editing, tokens, and IndieAuth consent views", () => {
     expect(sitesHtml).not.toContain("Delete site");
     expect(sitesHtml).toContain('action="/admin/logout"');
     expect(sitesHtml).toContain('action="/admin/logout-all"');
+    expect(sitesHtml).toContain("IndieAuth endpoint");
+    expect(sitesHtml).toContain("http://localhost:8787/sites/main-site/");
+    expect(sitesHtml).toContain("CMS base URL");
+    expect(sitesHtml).not.toContain("Content endpoint");
+    expect(sitesHtml).not.toContain("Micropub endpoint");
+    expect(sitesHtml).not.toContain('<a href="/admin/sites/main-site/">');
+    expect(sitesHtml).toContain("Public URL");
+    expect(sitesHtml).toContain('href="https://site.example.com"');
+    expect(sitesHtml).toContain("MPCMS_SITE for the Astro loader");
+    expect(sitesHtml).toContain("MPCMS_URL for the Astro loader");
   });
 
   it("preserves the Add site form and its validation errors on the Sites page", async () => {

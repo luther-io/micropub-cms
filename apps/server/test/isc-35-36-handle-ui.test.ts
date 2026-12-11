@@ -62,7 +62,7 @@ describe("server/ISC-35 & server/ISC-36: handle availability and copyable sign-i
     );
   });
 
-  it("admin-ui/ISC-5: the Sites row links to the editor with connection details", async () => {
+  it("admin-ui/ISC-5: the Sites row shows copyable connection addresses and links to the editor", async () => {
     const { app, owner, site } = await setup();
     const res = await app.fetch(
       new Request(`${BASE}/admin/sites`, { headers: { Cookie: owner.cookieHeader } }),
@@ -70,7 +70,11 @@ describe("server/ISC-35 & server/ISC-36: handle availability and copyable sign-i
     );
     const html = await res.text();
     expect(html).toContain('href="/admin/sites/garden/edit/"');
-    expect(html).not.toContain(`id="site-signin-${site.id}"`);
+    expect(html).toContain(`id="site-${site.id}-signin"`);
+    expect(html).toContain(`commandfor="site-${site.id}-signin"`);
+    expect(html).toContain(`${BASE}/sites/garden/`);
+    expect(html).toContain(`id="site-${site.id}-base"`);
+    expect(html).toContain(`commandfor="site-${site.id}-base"`);
   });
 
   it("server/ISC-36 and admin-ui/ISC-2: the editor shows the site's sign-in address with Copy", async () => {
@@ -81,9 +85,38 @@ describe("server/ISC-35 & server/ISC-36: handle availability and copyable sign-i
     );
     const html = await res.text();
     expect(html).toContain(`${BASE}/sites/garden/`);
-    expect(html).toContain(`id="site-signin-${site.id}"`);
-    expect(html).toContain(`commandfor="site-signin-${site.id}"`);
-    expect(html).toContain('commandfor="site-micropub-url"');
+    expect(html).toContain(`id="site-${site.id}-signin"`);
+    expect(html).toContain(`commandfor="site-${site.id}-signin"`);
+    expect(html).toContain(`commandfor="site-${site.id}-base"`);
+    expect(html).toContain(`commandfor="site-${site.id}-site"`);
+    expect(html).toContain("https://garden.example.com");
+  });
+
+  it("admin-ui/ISC-5: a default site's public URL row carries MPCMS_SITE", async () => {
+    const { app, owner } = await setup();
+    const createRes = await app.fetch(
+      new Request(`${BASE}/admin/sites`, {
+        method: "POST",
+        headers: {
+          Cookie: owner.cookieHeader,
+          "X-CSRF-Token": owner.csrfToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name: "Plain", handle: "plain" }),
+      }),
+      testEnv,
+    );
+    expect(createRes.status).toBe(201);
+    const plain = ((await createRes.json()) as { site: { id: string } }).site;
+    const res = await app.fetch(
+      new Request(`${BASE}/admin/sites`, { headers: { Cookie: owner.cookieHeader } }),
+      testEnv,
+    );
+    const html = await res.text();
+    expect(html).toContain(`commandfor="site-${plain.id}-site"`);
+    expect(html).toContain("MPCMS_SITE for the Astro loader");
+    expect(html).toContain("MPCMS_URL for the Astro loader");
   });
 
   it("server/ISC-36: the site form previews the address and announces availability politely", async () => {
