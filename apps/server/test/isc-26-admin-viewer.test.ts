@@ -417,9 +417,8 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       for (const active of sections) {
         const html = await (await page(`/admin/sites/${site.slug}/${active}/`)).text();
         expect(html).toContain('aria-label="Site content"');
-        expect(html).toContain(
-          `href="/admin/sites/${site.slug}/">${site.slug === siteA.slug ? "Site A" : "Site B"}</a>`,
-        );
+        expect(html).toContain(`<span>${site.slug === siteA.slug ? "Site A" : "Site B"}</span>`);
+        expect(html).not.toContain(`href="/admin/sites/${site.slug}/">`);
         for (const section of sections) {
           const link = `href="/admin/sites/${site.slug}/${section}/" class="filter-pill"`;
           expect(html).toContain(section === active ? `${link} aria-current="true"` : `${link}>`);
