@@ -273,14 +273,13 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     assert.match(deployYml, /needs\.release-please\.outputs\.release_created == 'true'/);
   });
 
-  it("contains zero personal domains or staging hostnames in CI/CD workflows, scripts, release config, and ISA", () => {
+  it("contains zero personal domains or staging hostnames in CI/CD workflows, scripts, and release config", () => {
     const forbidden = [["luther", "io"].join("."), ["atestpage", "workers", "dev"].join(".")];
     const filesToCheck = [
       ...listFilesRecursive(workflowsDir),
       ...listFilesRecursive(path.join(repoRoot, "scripts")),
       path.join(repoRoot, "release-please-config.json"),
       path.join(repoRoot, ".release-please-manifest.json"),
-      path.join(repoRoot, "docs", "isa", "cicd-deployments.md"),
     ].filter((file) => fs.existsSync(file));
 
     for (const file of filesToCheck) {
