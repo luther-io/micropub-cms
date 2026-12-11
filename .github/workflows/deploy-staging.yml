@@ -1,18 +1,11 @@
-name: Deployer
-run-name: "[${{ github.event_name == 'workflow_dispatch' && inputs.environment || ((contains(github.event.head_commit.message, 'release-please--branches--main') || startsWith(github.event.head_commit.message, 'chore(main): release ')) && 'production' || 'staging') }}] ${{ github.event_name == 'workflow_dispatch' && format('manual deploy ({0})', inputs.ref || 'main') || github.event.head_commit.message || github.ref_name }}"
+name: Deploy Staging
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Manual deploy ({0})', inputs.ref || 'main') || ((contains(github.event.head_commit.message, 'release-please--branches--main') || startsWith(github.event.head_commit.message, 'chore(main): release ')) && format('[release-please] {0}', github.event.head_commit.message) || github.event.head_commit.message || github.ref_name) }}"
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
-      environment:
-        description: Target environment to deploy
-        required: true
-        type: choice
-        options:
-          - staging
-          - production
       ref:
         description: Git ref to deploy (main, release tag like v0.1.0, or 40-char commit SHA on main)
         required: false
@@ -28,6 +21,9 @@ jobs:
     if: ${{ github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment:
+      name: release
+      deployment: false
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -50,7 +46,16 @@ jobs:
   verify:
     name: Verify
     needs: [release-please]
-    if: ${{ !failure() && !cancelled() && vars.DEPLOY_ENABLED == 'true' }}
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.release-please.result != 'failure' &&
+        needs.release-please.result != 'cancelled' &&
+        vars.DEPLOY_ENABLED == 'true' && (
+          (github.event_name == 'push' && needs.release-please.outputs.release_created != 'true') ||
+          github.event_name == 'workflow_dispatch'
+        )
+      }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -67,12 +72,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_REF: ${{ inputs.ref || 'main' }}
-          RELEASE_CREATED: ${{ needs.release-please.outputs.release_created }}
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
           DEFAULT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          git fetch origin main --tags
+          git fetch origin "+refs/heads/main:refs/remotes/origin/main" --tags
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             if [ "$INPUT_REF" = "main" ]; then
@@ -90,9 +93,6 @@ jobs:
               echo "Refused to deploy commit outside origin/main history." >&2
               exit 1
             fi
-          elif [ "$RELEASE_CREATED" = "true" ] && [ -n "$TAG_NAME" ]; then
-            git fetch origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}"
-            TARGET_SHA="$(git rev-parse --verify "refs/tags/${TAG_NAME}^{commit}")"
           else
             TARGET_SHA="$(git rev-parse --verify "${DEFAULT_SHA}^{commit}")"
           fi
@@ -135,7 +135,7 @@ jobs:
         needs.release-please.result != 'cancelled' &&
         vars.DEPLOY_ENABLED == 'true' && (
           (github.event_name == 'push' && needs.release-please.outputs.release_created != 'true') ||
-          (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging')
+          github.event_name == 'workflow_dispatch'
         )
       }}
     runs-on: ubuntu-latest
@@ -211,76 +211,6 @@ jobs:
 
       - name: Run Phase 1 Bruno smoke checks (staging)
         if: ${{ steps.stale.outputs.stale != 'true' }}
-        env:
-          SMOKE_BASE_URL: ${{ vars.SERVER_BASE_URL }}
-          SMOKE_SITE_HANDLE: ${{ vars.SMOKE_SITE_HANDLE }}
-        run: pnpm smoke:check -- --retries 3
-
-  deploy-production:
-    name: Deploy Production
-    needs: [release-please, verify]
-    if: >-
-      ${{
-        !cancelled() &&
-        needs.verify.result == 'success' &&
-        needs.release-please.result != 'failure' &&
-        needs.release-please.result != 'cancelled' &&
-        vars.DEPLOY_ENABLED == 'true' && (
-          (github.event_name == 'push' && needs.release-please.outputs.release_created == 'true') ||
-          (github.event_name == 'workflow_dispatch' && inputs.environment == 'production')
-        )
-      }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment:
-      name: production
-      url: ${{ vars.SERVER_BASE_URL }}
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.verify.outputs.resolved_sha }}
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Render production Wrangler config
-        env:
-          WORKER_NAME: ${{ vars.WORKER_NAME }}
-          D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
-          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
-          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
-          R2_ORIGINALS_BUCKET_NAME: ${{ vars.R2_ORIGINALS_BUCKET_NAME }}
-          SERVER_BASE_URL: ${{ vars.SERVER_BASE_URL }}
-          MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL }}
-          # GitHub forbids variable names starting with GITHUB_, so the variable is OAUTH_CLIENT_ID.
-          GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
-          ALLOWED_GITHUB_USERS: ${{ vars.ALLOWED_GITHUB_USERS }}
-          CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
-          ROUTES_JSON: ${{ vars.ROUTES_JSON }}
-        run: pnpm wrangler:render -- --out apps/server/wrangler.deploy.jsonc
-
-      - name: Apply remote D1 migrations (production)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm --filter @micropub-cms/server exec wrangler d1 migrations apply DB --remote -c wrangler.deploy.jsonc
-
-      - name: Deploy Worker (production)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm --filter @micropub-cms/server exec wrangler deploy -c wrangler.deploy.jsonc
-
-      - name: Run Phase 1 Bruno smoke checks (production)
         env:
           SMOKE_BASE_URL: ${{ vars.SERVER_BASE_URL }}
           SMOKE_SITE_HANDLE: ${{ vars.SMOKE_SITE_HANDLE }}

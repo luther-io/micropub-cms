@@ -1,0 +1,181 @@
+name: Deploy Production
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Manual deploy ({0})', inputs.ref || 'main') || format('Release {0}', github.event.release.tag_name) }}"
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to deploy (main, tag matching v* with no slash, or 40-char commit SHA on main)
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify
+    if: >-
+      ${{
+        !cancelled() &&
+        vars.DEPLOY_ENABLED == 'true' && (
+          github.event_name == 'workflow_dispatch' ||
+          (
+            github.event_name == 'release' &&
+            !github.event.release.draft && !github.event.release.prerelease &&
+            startsWith(github.event.release.tag_name, 'v') &&
+            !contains(github.event.release.tag_name, '/')
+          )
+        )
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      resolved_sha: ${{ steps.resolve-ref.outputs.resolved_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve and validate deploy ref
+        id: resolve-ref
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref || 'main' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          # Actions expressions are case-insensitive, but the environment's v* pattern is not.
+          if [[ "$EVENT_NAME" == "release" && ( "$RELEASE_TAG" != v* || "$RELEASE_TAG" == */* ) ]]; then
+            echo "Skipping release outside the production v* tag policy."
+            exit 0
+          fi
+
+          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_REF" = "main" ]; then
+              TARGET_SHA="$(git rev-parse 'origin/main^{commit}')"
+            elif [[ "$INPUT_REF" == v* && "$INPUT_REF" != */* ]]; then
+              git fetch --no-tags origin "refs/tags/${INPUT_REF}:refs/tags/${INPUT_REF}"
+              TARGET_SHA="$(git rev-parse --verify "refs/tags/${INPUT_REF}^{commit}")"
+            elif [[ "$INPUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
+              TARGET_SHA="$(git rev-parse --verify "${INPUT_REF}^{commit}")"
+            else
+              echo "Invalid ref: manual deploys only allow main, a v* tag with no slash, or a 40-char commit SHA on main." >&2
+              exit 1
+            fi
+          elif [ "$EVENT_NAME" = "release" ]; then
+            TARGET_SHA="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
+          else
+            echo "Unsupported event: ${EVENT_NAME}" >&2
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$TARGET_SHA" origin/main; then
+            echo "Refused to deploy commit outside origin/main history." >&2
+            exit 1
+          fi
+
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Failed to resolve a valid 40-character commit SHA." >&2
+            exit 1
+          fi
+
+          # Commits from before the deploy automation cannot render a config or run smoke checks.
+          for required in scripts/render-wrangler-config.mjs scripts/smoke-check.mjs; do
+            if ! git cat-file -e "${TARGET_SHA}:${required}" 2>/dev/null; then
+              echo "Refused to deploy ${TARGET_SHA}: it predates the deploy automation (missing ${required})." >&2
+              exit 1
+            fi
+          done
+
+          git checkout --detach "$TARGET_SHA"
+          echo "resolved_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
+
+      - run: pnpm check
+        if: ${{ steps.resolve-ref.outputs.resolved_sha != '' }}
+
+  deploy-production:
+    name: Deploy Production
+    needs: [verify]
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.verify.result == 'success' &&
+        needs.verify.outputs.resolved_sha != '' &&
+        vars.DEPLOY_ENABLED == 'true'
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.SERVER_BASE_URL }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.resolved_sha }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Render production Wrangler config
+        env:
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
+          R2_ORIGINALS_BUCKET_NAME: ${{ vars.R2_ORIGINALS_BUCKET_NAME }}
+          SERVER_BASE_URL: ${{ vars.SERVER_BASE_URL }}
+          MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL }}
+          # GitHub forbids variable names starting with GITHUB_, so the variable is OAUTH_CLIENT_ID.
+          GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+          ALLOWED_GITHUB_USERS: ${{ vars.ALLOWED_GITHUB_USERS }}
+          CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
+          ROUTES_JSON: ${{ vars.ROUTES_JSON }}
+        run: pnpm wrangler:render -- --out apps/server/wrangler.deploy.jsonc
+
+      - name: Apply remote D1 migrations (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter @micropub-cms/server exec wrangler d1 migrations apply DB --remote -c wrangler.deploy.jsonc
+
+      - name: Deploy Worker (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter @micropub-cms/server exec wrangler deploy -c wrangler.deploy.jsonc
+
+      - name: Run Phase 1 Bruno smoke checks (production)
+        env:
+          SMOKE_BASE_URL: ${{ vars.SERVER_BASE_URL }}
+          SMOKE_SITE_HANDLE: ${{ vars.SMOKE_SITE_HANDLE }}
+        run: pnpm smoke:check -- --retries 3

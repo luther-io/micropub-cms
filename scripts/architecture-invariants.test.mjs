@@ -190,7 +190,7 @@ describe("Architecture & security invariants (mechanically enforced)", () => {
     }
   });
 
-  it("keeps .env.example and deploy.yml in sync with runtime and Wrangler config schemas", () => {
+  it("keeps .env.example and deploy workflows in sync with runtime and Wrangler config schemas", () => {
     const envTs = fs.readFileSync(path.join(serverSrcDir, "env.ts"), "utf8");
     const envExample = fs.readFileSync(path.join(repoRoot, ".env.example"), "utf8");
     const envKeys = [...envTs.matchAll(/^\s+([A-Z][A-Z0-9_]+):/gm)]
@@ -210,19 +210,21 @@ describe("Architecture & security invariants (mechanically enforced)", () => {
       path.join(repoRoot, "scripts", "wrangler-config.mjs"),
       "utf8",
     );
-    const deployYml = fs.readFileSync(
-      path.join(repoRoot, ".github", "workflows", "deploy.yml"),
-      "utf8",
-    );
     const requiredWranglerVars = [...wranglerCfg.matchAll(/readTrimmed\(env,\s*"([A-Z0-9_]+)"\)/g)]
       .map((m) => m[1])
       .filter((k) => k !== "CUSTOM_DOMAIN" && k !== "ROUTES_JSON");
-    for (const key of new Set(requiredWranglerVars)) {
-      assert.match(
-        deployYml,
-        new RegExp(`\\b${key}:`),
-        `.github/workflows/deploy.yml is missing Wrangler render var ${key}`,
+    for (const workflowFile of ["deploy-staging.yml", "deploy-production.yml"]) {
+      const deployYml = fs.readFileSync(
+        path.join(repoRoot, ".github", "workflows", workflowFile),
+        "utf8",
       );
+      for (const key of new Set(requiredWranglerVars)) {
+        assert.match(
+          deployYml,
+          new RegExp(`\\b${key}:`),
+          `.github/workflows/${workflowFile} is missing Wrangler render var ${key}`,
+        );
+      }
     }
   });
 });
