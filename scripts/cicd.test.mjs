@@ -157,81 +157,123 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     }
   });
 
-  it("enforces DEPLOY_ENABLED fork gating, least-privilege permissions, non-cancelling concurrency, and Cloudflare-only runtime secrets in deploy.yml", () => {
-    const deployYml = readUtf8(".github/workflows/deploy.yml");
-
-    // Top-level permissions default to contents: read.
-    assert.match(deployYml, /^permissions:\n\s+contents:\s*read\b/m);
-
-    assert.doesNotMatch(deployYml, /:\s*write\b/);
-
-    // Every job gates on DEPLOY_ENABLED == 'true'.
-    for (const job of ["release-please", "verify", "deploy-staging", "deploy-production"]) {
-      const jobBlockRe = new RegExp(`(?:^|\\n)  ${job}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`);
-      const match = deployYml.match(jobBlockRe);
-      assert.ok(match, `Missing job ${job} in deploy.yml`);
-      assert.match(
-        match[1],
-        /vars\.DEPLOY_ENABLED == 'true'/,
-        `Job ${job} must gate on vars.DEPLOY_ENABLED == 'true'`,
-      );
-    }
-
-    // GitHub rejects configuration variables and secrets named GITHUB_*.
-    assert.doesNotMatch(deployYml, /(?:vars|secrets)\.GITHUB_/);
-    assert.match(deployYml, /GITHUB_CLIENT_ID: \$\{\{ vars\.OAUTH_CLIENT_ID \}\}/);
-
-    // Deploy jobs require verify to succeed, tolerate skipped release-please on workflow_dispatch,
-    // and check out only the verified immutable commit SHA from verify (never raw inputs.ref).
-    assert.match(deployYml, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/main/);
-    assert.match(
-      deployYml,
-      /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
+  it("enforces DEPLOY_ENABLED fork gating, least-privilege permissions, non-cancelling concurrency, and Cloudflare-only runtime secrets in deploy workflows", () => {
+    assert.equal(
+      fs.existsSync(path.join(workflowsDir, "deploy.yml")),
+      false,
+      "Combined deploy.yml should be replaced by deploy-staging.yml and deploy-production.yml",
     );
 
-    assert.match(deployYml, /client-id: \$\{\{ vars\.RELEASE_APP_CLIENT_ID \}\}/);
-    assert.match(deployYml, /private-key: \$\{\{ secrets\.RELEASE_APP_PRIVATE_KEY \}\}/);
-    assert.match(deployYml, /token: \$\{\{ steps\.release-app\.outputs\.token \}\}/);
+    const stagingYml = readUtf8(".github/workflows/deploy-staging.yml");
+    const productionYml = readUtf8(".github/workflows/deploy-production.yml");
 
-    // Manual deploys refuse commits that predate the deploy automation.
-    assert.match(deployYml, /git cat-file -e "\$\{TARGET_SHA\}:\$\{required\}"/);
+    const workflowSpecs = [
+      {
+        file: "deploy-staging.yml",
+        content: stagingYml,
+        jobs: ["release-please", "verify", "deploy-staging"],
+        deployJob: "deploy-staging",
+        environment: "staging",
+      },
+      {
+        file: "deploy-production.yml",
+        content: productionYml,
+        jobs: ["verify", "deploy-production"],
+        deployJob: "deploy-production",
+        environment: "production",
+      },
+    ];
 
-    // Push-triggered staging deploys skip themselves once main has moved on.
-    assert.match(deployYml, /git ls-remote origin refs\/heads\/main/);
-    const stagingBlock = deployYml.match(
-      /\n  deploy-staging:\n([\s\S]*?)(?=\n  deploy-production:)/,
-    )[1];
-    for (const stepName of ["Apply remote D1 migrations (staging)", "Deploy Worker (staging)"]) {
-      assert.ok(
-        stagingBlock.includes(
-          `- name: ${stepName}\n        if: \${{ steps.stale.outputs.stale != 'true' }}`,
+    for (const { file, content, jobs, deployJob, environment } of workflowSpecs) {
+      // Top-level permissions default to contents: read.
+      assert.match(
+        content,
+        /^permissions:\n\s+contents:\s*read\b/m,
+        `${file} permissions mismatch`,
+      );
+      assert.doesNotMatch(content, /:\s*write\b/, `${file} must not declare write permissions`);
+
+      // Every job gates on DEPLOY_ENABLED == 'true'.
+      for (const job of jobs) {
+        const jobBlockRe = new RegExp(`(?:^|\\n)  ${job}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`);
+        const match = content.match(jobBlockRe);
+        assert.ok(match, `Missing job ${job} in ${file}`);
+        assert.match(
+          match[1],
+          /vars\.DEPLOY_ENABLED == 'true'/,
+          `Job ${job} in ${file} must gate on vars.DEPLOY_ENABLED == 'true'`,
+        );
+      }
+
+      // GitHub rejects configuration variables and secrets named GITHUB_*.
+      assert.doesNotMatch(content, /(?:vars|secrets)\.GITHUB_/, `${file} uses forbidden GITHUB_*`);
+      assert.match(content, /GITHUB_CLIENT_ID: \$\{\{ vars\.OAUTH_CLIENT_ID \}\}/);
+
+      // Verify enforces origin/main ancestry, pre-automation guards, and immutable resolved_sha.
+      assert.match(content, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/main/);
+      assert.match(
+        content,
+        /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
+      );
+      assert.match(content, /git cat-file -e "\$\{TARGET_SHA\}:\$\{required\}"/);
+
+      // Runtime app secrets never appear in GitHub Actions.
+      assert.doesNotMatch(content, /SESSION_SECRET/, `${file} must not reference SESSION_SECRET`);
+      assert.doesNotMatch(
+        content,
+        /GITHUB_CLIENT_SECRET/,
+        `${file} must not reference GITHUB_CLIENT_SECRET`,
+      );
+
+      // Deploy job enforces status-check function, timeout, verify dependency, and validated ref.
+      const deployMatch = content.match(
+        new RegExp(`(?:^|\\n)  ${deployJob}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`),
+      );
+      assert.ok(deployMatch, `Missing job ${deployJob} in ${file}`);
+      assert.match(
+        deployMatch[1],
+        /if: >-\n\s+\$\{\{\n\s+!cancelled\(\) &&/,
+        `Job ${deployJob} in ${file} must use a status-check function`,
+      );
+      assert.match(
+        deployMatch[1],
+        /timeout-minutes:\s*\d+/,
+        `Job ${deployJob} in ${file} must bound its runtime so a hung deploy frees the concurrency group`,
+      );
+      assert.match(
+        deployMatch[1],
+        /needs\.verify\.result == 'success'/,
+        `Job ${deployJob} in ${file} must require verify to succeed`,
+      );
+      assert.match(
+        deployMatch[1],
+        /ref:\s*\$\{\{\s*needs\.verify\.outputs\.resolved_sha\s*\}\}/,
+        `Job ${deployJob} in ${file} must check out only the validated resolved_sha`,
+      );
+      assert.doesNotMatch(
+        deployMatch[1],
+        /inputs\.ref/,
+        `Job ${deployJob} in ${file} must not directly reference unvalidated inputs.ref`,
+      );
+      assert.match(
+        deployMatch[1],
+        new RegExp(
+          `environment:\\n\\s+name:\\s*${environment}[\\s\\S]*?concurrency:\\n\\s+group:\\s*${deployJob}\\n\\s+cancel-in-progress:\\s*false`,
         ),
-        `Step "${stepName}" must be skipped for stale push runs`,
+        `Job ${deployJob} in ${file} must use environment ${environment} and non-cancelling concurrency`,
       );
     }
 
-    for (const job of ["deploy-staging", "deploy-production"]) {
-      const match = deployYml.match(
+    // Staging workflow runs release-please with GitHub App token and aborts downstream jobs if it fails.
+    assert.match(stagingYml, /client-id: \$\{\{ vars\.RELEASE_APP_CLIENT_ID \}\}/);
+    assert.match(stagingYml, /private-key: \$\{\{ secrets\.RELEASE_APP_PRIVATE_KEY \}\}/);
+    assert.match(stagingYml, /token: \$\{\{ steps\.release-app\.outputs\.token \}\}/);
+
+    for (const job of ["verify", "deploy-staging"]) {
+      const match = stagingYml.match(
         new RegExp(`(?:^|\\n)  ${job}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`),
       );
-      assert.ok(match, `Missing job ${job} in deploy.yml`);
-      // Without a status-check function GitHub applies success() and skips the job
-      // whenever release-please is skipped (every workflow_dispatch run).
-      assert.match(
-        match[1],
-        /if: >-\n\s+\$\{\{\n\s+!cancelled\(\) &&/,
-        `Job ${job} must use a status-check function so manual deploys are not skipped`,
-      );
-      assert.match(
-        match[1],
-        /timeout-minutes:\s*\d+/,
-        `Job ${job} must bound its runtime so a hung deploy frees the concurrency group`,
-      );
-      assert.match(
-        match[1],
-        /needs\.verify\.result == 'success'/,
-        `Job ${job} must require verify to succeed`,
-      );
+      assert.ok(match, `Missing job ${job} in deploy-staging.yml`);
       assert.match(
         match[1],
         /needs\.release-please\.result != 'failure'/,
@@ -244,33 +286,30 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
       );
       assert.match(
         match[1],
-        /ref:\s*\$\{\{\s*needs\.verify\.outputs\.resolved_sha\s*\}\}/,
-        `Job ${job} must check out only the validated resolved_sha`,
-      );
-      assert.doesNotMatch(
-        match[1],
-        /inputs\.ref/,
-        `Job ${job} must not directly reference unvalidated inputs.ref`,
+        /needs\.release-please\.outputs\.release_created != 'true'/,
+        `Job ${job} must skip staging when release-please cuts a release`,
       );
     }
 
-    // Separate staging and production environments with non-cancelling concurrency.
-    assert.match(
-      deployYml,
-      /deploy-staging:[\s\S]*?environment:\n\s+name:\s*staging[\s\S]*?concurrency:\n\s+group:\s*deploy-staging\n\s+cancel-in-progress:\s*false/,
-    );
-    assert.match(
-      deployYml,
-      /deploy-production:[\s\S]*?environment:\n\s+name:\s*production[\s\S]*?concurrency:\n\s+group:\s*deploy-production\n\s+cancel-in-progress:\s*false/,
-    );
+    // Push-triggered staging deploys skip themselves once main has moved on.
+    assert.match(stagingYml, /git ls-remote origin refs\/heads\/main/);
+    const stagingBlock = stagingYml.match(/\n  deploy-staging:\n([\s\S]*)$/)?.[1];
+    assert.ok(stagingBlock, "Missing deploy-staging job block in deploy-staging.yml");
+    for (const stepName of ["Apply remote D1 migrations (staging)", "Deploy Worker (staging)"]) {
+      assert.ok(
+        stagingBlock.includes(
+          `- name: ${stepName}\n        if: \${{ steps.stale.outputs.stale != 'true' }}`,
+        ),
+        `Step "${stepName}" must be skipped for stale push runs`,
+      );
+    }
 
-    // Runtime app secrets never appear in GitHub Actions.
-    assert.doesNotMatch(deployYml, /SESSION_SECRET/);
-    assert.doesNotMatch(deployYml, /GITHUB_CLIENT_SECRET/);
-
-    // Release PR merge skips staging and triggers production.
-    assert.match(deployYml, /needs\.release-please\.outputs\.release_created != 'true'/);
-    assert.match(deployYml, /needs\.release-please\.outputs\.release_created == 'true'/);
+    // Production workflow triggers on published non-draft, non-prerelease GitHub Releases.
+    assert.match(productionYml, /^on:\n  release:\n    types: \[published\]/m);
+    assert.match(
+      productionYml,
+      /!github\.event\.release\.draft && !github\.event\.release\.prerelease/,
+    );
   });
 
   it("contains zero personal domains or staging hostnames in CI/CD workflows, scripts, and release config", () => {

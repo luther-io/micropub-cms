@@ -14,10 +14,10 @@ Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like 
 
 ## Deployment
 
-Deployments run via [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) using `scripts/render-wrangler-config.mjs` (set `DEPLOY_ENABLED=true` and the per-environment variables in GitHub Environments; keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets via `wrangler secret put`).
+Deployments run via [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) and [`.github/workflows/deploy-production.yml`](./.github/workflows/deploy-production.yml) using `scripts/render-wrangler-config.mjs` (set `DEPLOY_ENABLED=true` and the per-environment variables in GitHub Environments; keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets via `wrangler secret put`).
 
 - **Staging:** Merging to `main` runs `pnpm check`, applies remote D1 migrations, deploys Staging, runs `pnpm smoke:check`, and updates the `release-please` Release PR.
-- **Production:** Merging the `release-please` Release PR tags a release and deploys Production after reviewer approval.
+- **Production:** Merging the `release-please` Release PR publishes a GitHub Release (`v*`), which triggers Production deployment after reviewer approval (allow both `main` and `v*` tags in the `production` GitHub Environment).
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
 
 ## License
