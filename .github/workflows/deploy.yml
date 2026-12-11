@@ -1,4 +1,5 @@
-name: Deploy
+name: Deployer
+run-name: "[${{ github.event_name == 'workflow_dispatch' && inputs.environment || ((contains(github.event.head_commit.message, 'release-please--branches--main') || startsWith(github.event.head_commit.message, 'chore(main): release ')) && 'production' || 'staging') }}] ${{ github.event_name == 'workflow_dispatch' && format('manual deploy ({0})', inputs.ref || 'main') || github.event.head_commit.message || github.ref_name }}"
 
 on:
   push:
@@ -23,6 +24,7 @@ permissions:
 
 jobs:
   release-please:
+    name: Release Please
     if: ${{ github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -46,6 +48,7 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   verify:
+    name: Verify
     needs: [release-please]
     if: ${{ !failure() && !cancelled() && vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
@@ -122,6 +125,7 @@ jobs:
       - run: pnpm check
 
   deploy-staging:
+    name: Deploy Staging
     needs: [release-please, verify]
     if: >-
       ${{
@@ -213,6 +217,7 @@ jobs:
         run: pnpm smoke:check -- --retries 3
 
   deploy-production:
+    name: Deploy Production
     needs: [release-please, verify]
     if: >-
       ${{
