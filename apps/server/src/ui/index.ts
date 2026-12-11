@@ -63,19 +63,8 @@ export {
   SiteProfilePage,
   renderErrorPage,
   renderHomePage,
-  renderHtmlPage,
   renderLoginPage,
   renderSiteProfilePage,
   type LoginPageProps,
   type SiteProfilePageProps,
 } from "./pages";
-
-/** Escape untrusted text before interpolating into legacy HTML strings. */
-export function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}

@@ -1,7 +1,5 @@
-import type { Child } from "hono/jsx";
-import { raw } from "hono/html";
 import { ErrorPage, GitHubIcon, PageShell, renderDocument } from "./components";
-import type { AdminNavSection, ErrorPageProps, HeadLink, PageLayout } from "./components";
+import type { ErrorPageProps, HeadLink } from "./components";
 import type { NoticeBanner } from "./notices";
 
 /** Public root page: how to sign in to a Site. Advertises no IndieAuth endpoints (ADR 0003). */
@@ -135,35 +133,4 @@ export function SiteProfilePage({ siteName, publishedSiteUrl, headLinks }: SiteP
 /** Renders a Site's sign-in address HTML document. */
 export function renderSiteProfilePage(props: SiteProfilePageProps): string {
   return renderDocument(<SiteProfilePage {...props} />);
-}
-
-/**
- * Compatibility helper for legacy routes returning pre-rendered HTML body snippets.
- */
-export function renderHtmlPage(
-  title: string,
-  bodyHtml: string,
-  options?: {
-    authenticated?: boolean;
-    csrfToken?: string;
-    activeNav?: AdminNavSection;
-    notice?: NoticeBanner;
-    headLinks?: readonly HeadLink[];
-    layout?: PageLayout;
-  },
-): string {
-  const child: Child = raw(bodyHtml);
-  return renderDocument(
-    <PageShell
-      title={title}
-      authenticated={options?.authenticated}
-      csrfToken={options?.csrfToken}
-      activeNav={options?.activeNav}
-      notice={options?.notice}
-      headLinks={options?.headLinks}
-      layout={options?.layout ?? "wide"}
-    >
-      {child}
-    </PageShell>,
-  );
 }
