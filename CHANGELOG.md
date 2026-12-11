@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.7](https://github.com/luther-io/micropub-cms/compare/v0.0.6...v0.0.7) (2026-12-11)
+
+
+### Features
+
+* **ui:** share copyable connection details across Sites, editor, Tokens, and token reveal ([bdc69c7](https://github.com/luther-io/micropub-cms/commit/bdc69c7f5f7cab5726bb7467dc544321a1037710))
+* **ui:** share copyable connection details across Sites, editor, Tokens, and token reveal ([101a3ae](https://github.com/luther-io/micropub-cms/commit/101a3ae61341ca0180c5977c55262197291cfaf5))
+
+
+### Bug Fixes
+
+* **ui:** make the Site breadcrumb a plain-text name with a Sites back link ([0f5c895](https://github.com/luther-io/micropub-cms/commit/0f5c895086c0cc829c19a3e1ed9e51d9ff2f8d05)), closes [#101](https://github.com/luther-io/micropub-cms/issues/101)
+
 ## [0.0.6](https://github.com/luther-io/micropub-cms/compare/v0.0.5...v0.0.6) (2026-12-10)
 
 
