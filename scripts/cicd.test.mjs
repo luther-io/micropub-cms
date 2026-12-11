@@ -265,6 +265,10 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     }
 
     // Staging workflow runs release-please with GitHub App token and aborts downstream jobs if it fails.
+    assert.match(
+      stagingYml,
+      /^  release-please:\n[\s\S]*?\n    environment:\n      name: release\n      deployment: false\n    outputs:/m,
+    );
     assert.match(stagingYml, /client-id: \$\{\{ vars\.RELEASE_APP_CLIENT_ID \}\}/);
     assert.match(stagingYml, /private-key: \$\{\{ secrets\.RELEASE_APP_PRIVATE_KEY \}\}/);
     assert.match(stagingYml, /token: \$\{\{ steps\.release-app\.outputs\.token \}\}/);
@@ -304,12 +308,17 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
       );
     }
 
-    // Production workflow triggers on published non-draft, non-prerelease GitHub Releases.
-    assert.match(productionYml, /^on:\n  release:\n    types: \[published\]/m);
+    // Deploy newly published stable releases and prereleases promoted to stable.
+    assert.match(productionYml, /^on:\n  release:\n    types: \[released\]/m);
     assert.match(
       productionYml,
       /!github\.event\.release\.draft && !github\.event\.release\.prerelease/,
     );
+    assert.match(
+      productionYml,
+      /TARGET_SHA="\$\(git rev-parse --verify "\$\{GITHUB_SHA\}\^\{commit\}"\)"/,
+    );
+    assert.doesNotMatch(productionYml, /refs\/tags\/\$\{RELEASE_TAG\}/);
   });
 
   it("contains zero personal domains or staging hostnames in CI/CD workflows, scripts, and release config", () => {

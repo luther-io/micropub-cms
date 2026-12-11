@@ -3,7 +3,7 @@ run-name: "${{ github.event_name == 'workflow_dispatch' && format('Manual deploy
 
 on:
   release:
-    types: [published]
+    types: [released]
   workflow_dispatch:
     inputs:
       ref:
@@ -45,12 +45,13 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          git fetch origin "+refs/heads/main:refs/remotes/origin/main" --tags
+          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             if [ "$INPUT_REF" = "main" ]; then
               TARGET_SHA="$(git rev-parse 'origin/main^{commit}')"
             elif [[ "$INPUT_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+              git fetch --no-tags origin "refs/tags/${INPUT_REF}:refs/tags/${INPUT_REF}"
               TARGET_SHA="$(git rev-parse --verify "refs/tags/${INPUT_REF}^{commit}")"
             elif [[ "$INPUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
               TARGET_SHA="$(git rev-parse --verify "${INPUT_REF}^{commit}")"
@@ -63,8 +64,7 @@ jobs:
               echo "Invalid release tag '${RELEASE_TAG}': production deploys require a vX.Y.Z tag." >&2
               exit 1
             fi
-            git fetch origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-            TARGET_SHA="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+            TARGET_SHA="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
           else
             echo "Unsupported event: ${EVENT_NAME}" >&2
             exit 1
