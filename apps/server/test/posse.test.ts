@@ -54,6 +54,11 @@ beforeEach(async () => {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url === "https://photos.example.org/redirect")
+        return Response.redirect("https://photos.example.org/cdn.png");
+      if (url === "https://photos.example.org/unsafe")
+        return Response.redirect("https://127.0.0.1/private");
+      if (url === "https://photos.example.org/loop") return Response.redirect(url);
       if (url.startsWith("https://photos.example.org/"))
         return new Response(sampleImageBytes("image/png"), {
           headers: { "Content-Type": "image/png" },
@@ -263,6 +268,24 @@ describe("Bluesky POSSE", () => {
     },
   );
 
+  it("follows public photo redirects but stops private targets and loops", async () => {
+    const a = await setup();
+    await a.connect();
+    for (const path of ["redirect", "unsafe", "loop"]) {
+      const post = await a.create({ photo: [`https://photos.example.org/${path}`] });
+      ready.add(post.canonicalUrl);
+      await checkPost(testEnv, jobs.at(-1)!, false);
+      expect((await delivery(db, post.id))?.status).toBe(
+        path === "redirect" ? "published" : "failed",
+      );
+    }
+    expect(uploads).toBe(1);
+    expect(checks).not.toContain("https://127.0.0.1/private");
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/loop")),
+    ).toHaveLength(4);
+  });
+
   it("posse/ISC-5 posse/ISC-6 runs the Workflow until timeout", async () => {
     const a = await setup();
     await a.connect();
@@ -307,6 +330,15 @@ describe("Bluesky POSSE", () => {
   it("posse/ISC-8 posse/ISC-9 formats each type and preserves Unicode and clickable link offsets", async () => {
     const a = await setup();
     const note = await a.create();
+    const article = blueskyText({
+      ...note,
+      type: "article",
+      title: "👩🏽‍🌾".repeat(400),
+      contentFormat: "html",
+      content:
+        "<p>It&#8217;s <em>really</em>, really&mdash;good.</p><p>&amp;lt;</p><script>ignored</script>",
+    });
+    expect(article.text).toContain("👩🏽‍🌾…\n\nIt’s really, really—good. &lt;\n");
     for (const type of POST_TYPES) {
       const target = "https://example.org/original";
       const post = { ...note, type, title: "Title", bookmarkOf: target, inReplyTo: target };

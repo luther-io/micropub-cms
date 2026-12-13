@@ -20,6 +20,14 @@ const VALID_ENV = {
 };
 
 describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
+  it("reserves room for the Bluesky Workflow suffix", () => {
+    expect(
+      buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(56) }).workflows[0]?.name,
+    ).toHaveLength(64);
+    expect(() => buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(57) })).toThrow(
+      "56 characters",
+    );
+  });
   it("renders valid Wrangler JSONC inheriting base compatibility settings without runtime secrets", () => {
     const rendered = renderWranglerConfigJsonc(VALID_ENV, {
       main: "src/index.ts",

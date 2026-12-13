@@ -209,6 +209,9 @@ importers:
       hono:
         specifier: ^4.7.0
         version: 4.13.24
+      htmlparser2:
+        specifier: 10.1.0
+        version: 10.1.0
       zod:
         specifier: ^4.6.6
         version: 4.6.7

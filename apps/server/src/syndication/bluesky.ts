@@ -1,3 +1,4 @@
+import { Parser } from "htmlparser2";
 import { assertSafeDeployWebhookUrl } from "../http-url";
 import type { PostRecord } from "../posts/types";
 
@@ -15,24 +16,56 @@ function shorten(text: string, limit: number, bytes: number) {
   return text;
 }
 
+const blocks = new Set([
+  "address",
+  "article",
+  "aside",
+  "blockquote",
+  "br",
+  "div",
+  "footer",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "li",
+  "p",
+  "pre",
+  "section",
+  "td",
+  "tr",
+]);
+const hidden = new Set(["script", "style", "template"]);
+
 function plainText(post: PostRecord) {
   if (post.contentFormat !== "html") return post.content.trim();
-  return post.content
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
+  const parts: string[] = [];
+  let depth = 0;
+  new Parser({
+    onopentag(name) {
+      if (hidden.has(name)) depth++;
+      if (!depth && blocks.has(name)) parts.push(" ");
+    },
+    onclosetag(name) {
+      if (hidden.has(name)) depth--;
+      if (!depth && blocks.has(name)) parts.push(" ");
+    },
+    ontext(text) {
+      if (!depth) parts.push(text);
+    },
+  }).end(post.content);
+  return parts.join("").replace(/\s+/g, " ").trim();
 }
 
 export function blueskyText(post: PostRecord) {
   const content = plainText(post) || post.summary?.trim() || "";
-  const body =
-    post.type === "article" ? [post.title, content].filter(Boolean).join("\n\n") : content;
+  const title = post.type === "article" ? post.title?.trim() : "";
+  // Leave room for an excerpt even when the title alone exceeds both budgets.
+  const body = title && content ? `${shorten(title, 99, 996)}\n\n${content}` : title || content;
   const target =
     post.type === "bookmark" ? post.bookmarkOf : post.type === "reply" ? post.inReplyTo : null;
   const links = target ? [target, post.canonicalUrl] : [post.canonicalUrl];
@@ -57,10 +90,26 @@ export function blueskyText(post: PostRecord) {
 
 export class DeliveryError extends Error {}
 
+async function fetchPhoto(url: string) {
+  const signal = AbortSignal.timeout(15000);
+  let next = new URL(url);
+  for (let hop = 0; hop <= 3; hop++) {
+    const response = await fetch(assertSafeDeployWebhookUrl(next.href), {
+      redirect: "manual",
+      signal,
+    });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    await response.body?.cancel();
+    const location = response.headers.get("location");
+    if (!location) break;
+    next = new URL(location, next);
+  }
+  throw new DeliveryError("Could not follow photo redirects.");
+}
+
 async function imageBytes(url: string, images: ImagesBinding) {
-  const response = await fetch(assertSafeDeployWebhookUrl(url), {
-    redirect: "manual",
-    signal: AbortSignal.timeout(15000),
+  const response = await fetchPhoto(url).catch(() => {
+    throw new DeliveryError("Could not fetch the photo. Check its public HTTPS URL and redirects.");
   });
   if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("image/"))
     throw new DeliveryError("Could not load a public photo.");

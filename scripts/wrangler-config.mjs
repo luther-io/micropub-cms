@@ -144,6 +144,8 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     errors.push("WORKER_NAME is required");
   } else if (!WORKER_NAME_RE.test(workerName)) {
     errors.push("WORKER_NAME must be 1-63 lowercase alphanumeric characters or hyphens");
+  } else if (`${workerName}-bluesky`.length > 64) {
+    errors.push("WORKER_NAME must be at most 56 characters to fit the Bluesky Workflow name");
   }
 
   const d1DatabaseName = readTrimmed(env, "D1_DATABASE_NAME");
