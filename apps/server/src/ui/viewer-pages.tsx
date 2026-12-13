@@ -275,7 +275,8 @@ export function renderAdminPostsPage(props: AdminPostsPageProps): string {
 
 /** Props for the read-only `/admin/sites/:id/posts/:postId` detail view. */
 export interface AdminPostDetailPageProps {
-  bluesky?: import("../syndication/workflow").Delivery | null;
+  publication?: import("../syndication/publication").Publication | null;
+  deliveries?: import("../syndication/dispatch").Delivery[];
   site: SiteRecord;
   post: PostRecord;
   csrfToken: string;
@@ -301,7 +302,8 @@ function ExternalLink({ href }: { href: string }) {
 
 /** Read-only view of one Post: stored properties, photos, and raw source. */
 export function AdminPostDetailPage({
-  bluesky,
+  publication,
+  deliveries = [],
   site,
   post,
   csrfToken,
@@ -326,42 +328,54 @@ export function AdminPostDetailPage({
         </a>
       </div>
 
-      {bluesky && (
-        <section class="panel" aria-labelledby="bluesky-heading">
-          <div class="panel-header">
-            <h2 id="bluesky-heading">Bluesky</h2>
-          </div>
-          <div class="panel-body stack-sm">
-            <p>
-              {
-                {
-                  pending: "Waiting for public permalink",
-                  sending: "Sending",
-                  published: "Published",
-                  failed: "Failed",
-                }[bluesky.status]
-              }{" "}
-              · <RelativeTime iso={bluesky.updated_at} />
-            </p>
-            {bluesky.url && <ExternalLink href={bluesky.url} />}
-            {bluesky.error && <p>{bluesky.error}</p>}
-            {bluesky.status === "failed" && !post.deletedAt && post.status === "published" && (
-              <form
-                method="post"
-                action={`${siteViewerPath(site.slug, "posts")}${post.type}/${encodeURIComponent(post.slug)}/retry/`}
-              >
-                <input type="hidden" name="csrf_token" value={csrfToken} />
-                <input type="hidden" name="site_id" value={site.id} />
-                <input type="hidden" name="post_id" value={post.id} />
-                <input type="hidden" name="attempt" value={bluesky.attempt} />
-                <button type="submit" class="btn btn-secondary">
-                  Retry Bluesky
-                </button>
-              </form>
-            )}
-          </div>
-        </section>
-      )}
+      {publication &&
+        [{ ...publication, destination: "publication", url: null }, ...deliveries].map((result) => {
+          const label =
+            result.destination === "publication"
+              ? "Publication"
+              : result.destination === "bluesky"
+                ? "Bluesky"
+                : result.destination;
+          return (
+            <section class="panel" aria-label={label}>
+              <div class="panel-header">
+                <h2>{label}</h2>
+              </div>
+              <div class="panel-body stack-sm">
+                <p>
+                  {
+                    {
+                      waiting: "Waiting for public permalink",
+                      ready: "Public permalink confirmed",
+                      pending: "Pending",
+                      sending: "Sending",
+                      published: "Published",
+                      failed: "Failed",
+                    }[result.status]
+                  }{" "}
+                  · <RelativeTime iso={result.updated_at} />
+                </p>
+                {result.url && <ExternalLink href={result.url} />}
+                {result.error && <p>{result.error}</p>}
+                {result.status === "failed" && !post.deletedAt && post.status === "published" && (
+                  <form
+                    method="post"
+                    action={`${siteViewerPath(site.slug, "posts")}${post.type}/${encodeURIComponent(post.slug)}/retry/`}
+                  >
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <input type="hidden" name="site_id" value={site.id} />
+                    <input type="hidden" name="post_id" value={post.id} />
+                    <input type="hidden" name="destination" value={result.destination} />
+                    <input type="hidden" name="attempt" value={result.attempt} />
+                    <button type="submit" class="btn btn-secondary">
+                      Retry {label}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </section>
+          );
+        })}
       <section class="panel" aria-labelledby="post-properties-heading">
         <div class="panel-header">
           <h2 id="post-properties-heading">Properties</h2>

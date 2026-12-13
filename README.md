@@ -8,11 +8,11 @@ Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like 
 
 This release supports accounts hosted by Bluesky (`bsky.social`), including custom handles. Accounts on independent personal data servers require server discovery and are outside this release.
 
-Apply D1 migrations through `0018_publication_waits.sql` and deploy the Worker with its `BLUESKY` Workflow binding and cleanup schedule (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
+Apply D1 migrations through `0019_destination_deliveries.sql` and deploy the Worker with its `BLUESKY` Workflow binding and cleanup schedule (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
 
 Drafts that predate the migration are excluded because they may have been public before. New drafts qualify on first publication. Cleanup marks interrupted deliveries failed for manual retry; it never sends posts.
 
-Use public HTTPS permalinks and photo URLs. New publications wait up to 15 minutes for the public page. Check **Post Details** for the Bluesky link or failure reason. After resolving a failure, use **Retry Bluesky**. The Micropub source response includes successful links in `properties.syndication`.
+Use public HTTPS permalinks and photo URLs. New publications wait up to 15 minutes for the public page. **Post Details** shows website publication and each destination separately. Use **Retry Publication** for a failed permalink check or **Retry Bluesky** for a failed delivery. Retrying a destination skips the website wait and leaves successful deliveries alone. The Micropub source response includes confirmed links in `properties.syndication`.
 
 The CMS waits once per post. By default it checks the permalink about every 30 seconds. Sites mapped to a deployment event source wait for a verified production success instead. Each event checks the site's pending permalinks once. A missing page stays pending for the next deployment until the original deadline. The event interface is internal; leave the source unset until a verified provider integration is installed.
 

@@ -11,7 +11,7 @@ import {
   type AppEnv,
 } from "../context";
 import type { DeployHookEvent } from "../deploy/deploy-hook";
-import { schedule } from "../syndication/workflow";
+import { startWait as schedule } from "../syndication/publication";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   buildMediaUrl,

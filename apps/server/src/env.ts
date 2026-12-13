@@ -2,7 +2,7 @@ import { z } from "zod";
 import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
 
 export interface Bindings {
-  BLUESKY: Workflow<{ postId: string; attempt: number; manual?: boolean }>;
+  BLUESKY: Workflow<{ postId: string; attempt: number; manual?: boolean; destination?: string }>;
   DB: D1Database;
   MEDIA: R2Bucket;
   MEDIA_ORIGINALS: R2Bucket;

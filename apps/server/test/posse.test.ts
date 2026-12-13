@@ -7,14 +7,25 @@ import type { Bindings } from "../src/env";
 import { D1PostRepository } from "../src/posts/post-repo";
 import { POST_TYPES } from "../src/posts/types";
 import { blueskyText } from "../src/syndication/bluesky";
+import { checkPost } from "../src/syndication/workflow";
 import {
-  checkPost,
-  delivery,
+  adapters,
+  deliveries,
   expireDeliveries,
-  schedule,
+  retryDelivery,
   sendReady,
-} from "../src/syndication/workflow";
-import { deploymentSucceeded, publication, windowMs } from "../src/syndication/publication";
+  sendOne,
+} from "../src/syndication/dispatch";
+import {
+  deploymentSucceeded,
+  publication,
+  windowMs,
+  startWait as schedule,
+  probe,
+} from "../src/syndication/publication";
+async function delivery(database: D1Database, id: string) {
+  return (await deliveries(database, id)).find((row) => row.destination === "bluesky");
+}
 import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageBytes } from "./helpers";
 
 const bindings = env as unknown as Bindings;
@@ -337,7 +348,7 @@ describe("Bluesky POSSE", () => {
     await bindings.BLUESKY.create({ id, params: jobs[0]! });
     await instance.waitForStatus("complete");
     expect(checks).toEqual(Array(30).fill(post.canonicalUrl));
-    expect(await delivery(db, post.id)).toMatchObject({
+    expect(await publication(db, post.id)).toMatchObject({
       status: "failed",
       error: expect.stringContaining("15 minutes"),
     });
@@ -420,15 +431,15 @@ describe("Bluesky POSSE", () => {
     await a.connect();
     const draft = await a.create({ "post-status": ["draft"] });
     await db.prepare("UPDATE posts SET status='published' WHERE id=?").bind(draft.id).run();
-    expect(await delivery(db, draft.id)).toMatchObject({ status: "pending", attempt: 0 });
+    expect(await publication(db, draft.id)).toMatchObject({ status: "waiting", attempt: 0 });
     const sending = await a.create();
     await db
-      .prepare("UPDATE bluesky_deliveries SET status='sending' WHERE post_id=?")
+      .prepare("UPDATE destination_deliveries SET status='sending' WHERE post_id=?")
       .bind(sending.id)
       .run();
     await checkPost(testEnv, jobs[0]!, false);
     await expireDeliveries(db, Date.now() + 16 * 60000);
-    expect(await delivery(db, draft.id)).toMatchObject({ status: "failed", attempt: 0 });
+    expect(await publication(db, draft.id)).toMatchObject({ status: "failed", attempt: 0 });
     expect(await delivery(db, sending.id)).toMatchObject({ status: "failed", attempt: 1 });
     expect(await schedule(testEnv, (await posts.findById(draft.id))!, 0)).toBe(true);
     expect(records).toHaveLength(0);
@@ -439,7 +450,7 @@ describe("Bluesky POSSE", () => {
     await a.connect();
     const post = await a.create();
     expect(jobs).toHaveLength(0);
-    expect(await delivery(db, post.id)).toMatchObject({
+    expect(await publication(db, post.id)).toMatchObject({
       status: "failed",
       error: expect.stringContaining("HTTPS"),
     });
@@ -457,7 +468,7 @@ describe("Bluesky POSSE", () => {
     await checkPost(testEnv, jobs[0]!, false);
     expect(checks).toHaveLength(0);
     expect(records).toHaveLength(0);
-    expect(await delivery(db, post.id)).toMatchObject({ status: "failed" });
+    expect(await publication(db, post.id)).toMatchObject({ status: "failed" });
   });
 
   it("posse/ISC-17 waits for an event without polling and expires missing notifications", async () => {
@@ -564,9 +575,7 @@ describe("Bluesky POSSE", () => {
       expect(records.map((r) => r.record.text)).toEqual(
         action === "edit" ? [`Current\n${post.canonicalUrl}`] : [],
       );
-      expect((await delivery(db, post.id))?.status).toBe(
-        action === "edit" ? "published" : "failed",
-      );
+      expect((await publication(db, post.id))?.status).toBe(action === "edit" ? "ready" : "failed");
     },
   );
 
@@ -607,7 +616,7 @@ describe("Bluesky POSSE", () => {
       await checkPost(testEnv, jobs[0]!, false);
       expect((await delivery(db, post.id))?.status).toBe("failed");
       if (!matches) previous!.record = { text: "Different post" };
-      await schedule(testEnv, post, 1);
+      await retryDelivery(testEnv, post, "bluesky", 1);
       await checkPost(testEnv, jobs[1]!, false);
       expect(uploads).toBe(1);
       expect(records).toHaveLength(1);
@@ -615,6 +624,48 @@ describe("Bluesky POSSE", () => {
         status: matches ? "published" : "failed",
         url: matches ? `https://bsky.app/profile/${did}/post/${previous!.rkey}` : null,
       });
+    },
+  );
+
+  it.each(["bluesky", "test"])(
+    "posse/ISC-23 isolates a %s failure, replay and retry",
+    async (failing) => {
+      const a = await setup();
+      await a.connect();
+      await db.prepare("INSERT INTO site_destinations VALUES(?,'test')").bind(a.site.id).run();
+      const post = await a.create();
+      const url = "https://test.example.org/shared";
+      const fake = vi.fn(async () => url);
+      if (failing === "test") fake.mockRejectedValueOnce(new Error(password));
+      else rejectPost = true;
+      const registry = new Map(adapters).set("test", fake);
+      const job = jobs[0]!;
+      ready.add(post.canonicalUrl);
+      await probe(testEnv, job, false, (worker, j) => sendReady(worker, j, registry));
+      await sendReady(testEnv, job, registry);
+      expect(checks).toEqual([post.canonicalUrl]);
+      expect(fake).toHaveBeenCalledTimes(1);
+      expect(records).toHaveLength(1);
+      const results = await deliveries(db, post.id);
+      expect(results.find((r) => r.destination === failing)?.status).toBe("failed");
+      expect(results.find((r) => r.destination !== failing)?.status).toBe("published");
+      const html = await a.view(`posts/note/${post.slug}/`);
+      expect(html).toContain("Public permalink confirmed");
+      expect(html).not.toContain(password);
+      expect((await posts.findById(post.id))?.syndication).toHaveLength(1);
+      rejectPost = false;
+      expect(await retryDelivery(testEnv, post, failing, 1, registry)).toBe(true);
+      expect(await retryDelivery(testEnv, post, failing, 1, registry)).toBe(false);
+      const retry = { postId: post.id, attempt: 2, destination: failing };
+      await Promise.all([sendOne(testEnv, retry, registry), sendOne(testEnv, retry, registry)]);
+      expect(fake).toHaveBeenCalledTimes(failing === "test" ? 2 : 1);
+      expect(records).toHaveLength(failing === "bluesky" ? 2 : 1);
+      expect(checks).toHaveLength(1);
+      const links = [`https://bsky.app/profile/${did}/post/${records[0]?.rkey}`, url];
+      for (const query of ["?q=source", `?q=source&url=${encodeURIComponent(post.canonicalUrl)}`]) {
+        const text = await (await a.micropub(undefined, query)).text();
+        for (const link of links) expect(text.split(link)).toHaveLength(2);
+      }
     },
   );
 
@@ -638,7 +689,7 @@ describe("Bluesky POSSE", () => {
     expect(failed).toContain("HTTP 403");
     expect(failed).not.toContain(password);
     expect(failed).toContain("Retry Bluesky");
-    const fields = { post_id: post.id, attempt: "1" };
+    const fields = { post_id: post.id, attempt: "1", destination: "bluesky" };
     const retry = details + "retry/";
     expect((await a.form(retry, { ...fields, csrf_token: "bad" })).status).toBe(403);
     await new D1UserRepository(db).createUserWithIdentity({
@@ -668,8 +719,7 @@ describe("Bluesky POSSE", () => {
     ready.clear();
     rejectPost = false;
     await checkPost(testEnv, jobs[1]!, false);
-    expect(records).toHaveLength(1);
-    ready.add(post.canonicalUrl);
+    expect(checks).toHaveLength(1);
     await checkPost(testEnv, jobs[1]!, false);
     expect(records).toHaveLength(2);
     expect(records[0]?.rkey).toBe(records[1]?.rkey);
