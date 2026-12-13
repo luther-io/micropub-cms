@@ -1,0 +1,595 @@
+import { env } from "cloudflare:workers";
+import { introspectWorkflowInstance } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app";
+import { D1UserRepository } from "../src/auth/user-repo";
+import type { Bindings } from "../src/env";
+import { D1PostRepository } from "../src/posts/post-repo";
+import { POST_TYPES } from "../src/posts/types";
+import { blueskyText } from "../src/syndication/bluesky";
+import { checkPost, delivery, expireDeliveries, schedule } from "../src/syndication/workflow";
+import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageBytes } from "./helpers";
+
+const bindings = env as unknown as Bindings;
+const db = bindings.DB;
+const password = "test-app-password-sentinel";
+const did = "did:plc:example";
+const handle = "owner.example.org";
+const origin = "http://localhost:8787";
+const app = createApp({
+  githubClient: createMockGitHubClient({
+    "owner-code": { id: "1001", login: "owner" },
+    "alice-code": { id: "1002", login: "alice" },
+  }),
+});
+const posts = new D1PostRepository(db);
+const jobs: { postId: string; attempt: number }[] = [];
+const testEnv: Bindings = {
+  ...bindings,
+  BLUESKY: {
+    create: async ({ params }: { params: (typeof jobs)[number] }) => {
+      jobs.push(params);
+    },
+  } as unknown as Bindings["BLUESKY"],
+};
+let ready: Set<string>;
+let rejectPost: boolean;
+type RecordBody = {
+  rkey: string;
+  record: { text: string; embed?: { images: { alt: string; image: unknown }[] } };
+};
+let records: RecordBody[];
+let uploads: number;
+let checks: string[];
+let lostResponse: boolean;
+let previous: RecordBody | undefined;
+let duringUpload: (() => Promise<void>) | undefined;
+
+beforeEach(async () => {
+  await resetDb(db);
+  jobs.length = 0;
+  ready = new Set();
+  rejectPost = false;
+  records = [];
+  checks = [];
+  uploads = 0;
+  lostResponse = false;
+  previous = undefined;
+  duringUpload = undefined;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://photos.example.org/redirect")
+        return Response.redirect("https://photos.example.org/cdn.png");
+      if (url === "https://photos.example.org/unsafe")
+        return Response.redirect("https://127.0.0.1/private");
+      if (url === "https://photos.example.org/loop") return Response.redirect(url);
+      if (url.startsWith("https://photos.example.org/"))
+        return new Response(sampleImageBytes("image/png"), {
+          headers: { "Content-Type": "image/png" },
+        });
+      if (!url.startsWith("https://bsky.social/xrpc/")) {
+        checks.push(url);
+        return new Response(null, { status: ready.has(url) ? 200 : 404 });
+      }
+      if (url.endsWith("createSession")) {
+        const credentials = JSON.parse(String(init?.body));
+        if (credentials.password !== password || ![handle, did].includes(credentials.identifier))
+          return new Response(password, { status: 401 });
+        return Response.json({ handle, did, accessJwt: "jwt" });
+      }
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer jwt");
+      if (url.includes("repo.getRecord?")) {
+        if (!previous) return Response.json({ error: "RecordNotFound" }, { status: 400 });
+        expect(new URL(url).searchParams.get("rkey")).toBe(previous.rkey);
+        return Response.json({
+          uri: `at://${did}/app.bsky.feed.post/${previous.rkey}`,
+          value: previous.record,
+        });
+      }
+      if (url.endsWith("uploadBlob")) {
+        await duringUpload?.();
+        expect(new Headers(init?.headers).get("Content-Type")).toBe("image/jpeg");
+        expect(init?.body).toBeInstanceOf(ArrayBuffer);
+        expect((init!.body as ArrayBuffer).byteLength).toBeGreaterThan(0);
+        return Response.json({ blob: { $type: "blob", id: ++uploads } });
+      }
+      expect(url).toMatch(/createRecord$/);
+      const body = JSON.parse(String(init?.body)) as RecordBody;
+      records.push(body);
+      if (rejectPost) return new Response(password, { status: 403 });
+      if (lostResponse) {
+        previous = body;
+        throw new Error("Response lost");
+      }
+      return Response.json({ uri: `at://${did}/app.bsky.feed.post/${body.rkey}` });
+    }),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}.example.org`) {
+  const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv);
+  const admin = (path: string, values?: Record<string, string>) =>
+    app.fetch(
+      new Request(origin + path, {
+        method: values ? "POST" : "GET",
+        headers: {
+          Cookie: cookieHeader,
+          "X-CSRF-Token": csrfToken,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: values ? JSON.stringify(values) : undefined,
+      }),
+      testEnv,
+    );
+  const siteResponse = await admin("/admin/sites", {
+    name,
+    site_url: publicUrl,
+  });
+  const { site } = await siteResponse.json<{ site: { id: string; slug: string } }>();
+  const path = `/admin/sites/${site.slug}/`;
+  const tokenResponse = await admin("/admin/tokens", {
+    name,
+    site_id: site.id,
+    scopes: "create update read draft delete",
+  });
+  const { token } = await tokenResponse.json<{ token: string }>();
+  const form = (endpoint: string, fields: Record<string, string>) =>
+    app.fetch(
+      new Request(origin + path + endpoint, {
+        method: "POST",
+        headers: { Cookie: cookieHeader },
+        body: new URLSearchParams({ site_id: site.id, csrf_token: csrfToken, ...fields }),
+      }),
+      testEnv,
+    );
+  const connect = (enabled = true, revision = 0, secret = revision ? "" : password) =>
+    form("syndication/", {
+      handle,
+      app_password: secret,
+      revision: String(revision),
+      ...(enabled ? { enabled: "1" } : {}),
+    });
+  const view = async (endpoint = "edit/") =>
+    (
+      await app.fetch(
+        new Request(origin + path + endpoint, { headers: { Cookie: cookieHeader } }),
+        testEnv,
+      )
+    ).text();
+  const micropub = (data?: object, query = "") =>
+    app.fetch(
+      new Request(origin + "/micropub" + query, {
+        method: data ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: data ? JSON.stringify(data) : undefined,
+      }),
+      testEnv,
+    );
+  const create = async (properties: object = {}) => {
+    const res = await micropub({
+      type: ["h-entry"],
+      properties: { content: ["Hello"], ...properties },
+    });
+    expect(res.status).toBe(201);
+    return (await posts.findByUrl(site.id, res.headers.get("location")!))!;
+  };
+  return { admin, path, site, connect, view, form, micropub, create };
+}
+
+describe("Bluesky POSSE", () => {
+  it("posse/ISC-1 posse/ISC-2 posse/ISC-3 connects securely, defaults off and scopes each switch", async () => {
+    const logs = vi.spyOn(console, "error");
+    const a = await setup();
+    const b = await setup("Trees");
+    expect(await a.view()).toContain("Not connected");
+    const rejected = await a.connect(false, 0, "wrong");
+    expect(rejected.status).toBe(400);
+    const html = await rejected.text();
+    expect(html).toContain("Could not sign in to Bluesky");
+    expect(html).not.toContain(password);
+    expect((await a.connect(false)).status).toBe(303);
+    const connected = await a.view();
+    expect(connected).toContain("Connected");
+    expect(connected.match(/name="enabled"/g)).toHaveLength(1);
+    expect(connected).not.toMatch(/name="enabled"[^>]*checked/);
+    expect(connected).not.toContain(password);
+    const stored = await db.prepare("SELECT * FROM bluesky_accounts").first();
+    expect(stored?.encrypted_password).toBeTruthy();
+    expect(JSON.stringify(stored)).not.toContain(password);
+    expect((await a.connect(true, 1, "  ")).headers.get("location")).toContain("syndication=saved");
+    expect((await a.connect(false, 1)).status).toBe(400);
+    expect(await a.view()).toMatch(/name="enabled"[^>]*checked/);
+    expect(await b.view()).toContain("Not connected");
+    expect(await (await a.admin("/admin/sites")).text()).not.toContain(password);
+    expect(JSON.stringify(logs.mock.calls)).not.toContain(password);
+  });
+
+  it("verifies saved credentials even with sharing off and reports revoked passwords without posting", async () => {
+    const a = await setup();
+    const saved = await a.connect(false);
+    expect(saved.headers.get("location")).toContain("syndication=verified");
+    expect(await a.view()).toContain("Verify saved connection");
+    const verify = () => a.form("syndication/", { action: "verify", revision: "1", handle });
+    const result = await verify();
+    expect(result.status).toBe(200);
+    expect(await result.text()).toContain(`Bluesky verified @${handle}`);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(password, { status: 401 }));
+    const failed = await verify();
+    expect(failed.status).toBe(400);
+    const html = await failed.text();
+    expect(html).toContain("Could not verify");
+    expect(html).not.toContain(password);
+    expect(await db.prepare("SELECT revision,enabled FROM bluesky_accounts").first()).toEqual({
+      revision: 1,
+      enabled: 0,
+    });
+    expect(records).toHaveLength(0);
+  });
+
+  it("posse/ISC-4 posse/ISC-7 posse/ISC-11 publishes only on first publication and checks the current site", async () => {
+    const a = await setup();
+    const b = await setup("Trees");
+    await a.create();
+    await a.connect();
+    await b.connect();
+    const draft = await a.create({ "post-status": ["draft"] });
+    expect(jobs).toHaveLength(0);
+    const update = (replace: object) =>
+      a.micropub({ action: "update", url: draft.canonicalUrl, replace });
+    expect((await update({ "post-status": ["published"] })).status).toBe(200);
+    const other = await b.create();
+    expect(jobs).toHaveLength(2);
+    await b.connect(false, 1);
+    ready.add(other.canonicalUrl);
+    ready.add(draft.canonicalUrl);
+    await Promise.all([
+      checkPost(testEnv, jobs[0]!, false),
+      checkPost(testEnv, jobs[0]!, false),
+      checkPost(testEnv, jobs[1]!, false),
+    ]);
+    expect(records).toHaveLength(1);
+    expect(records[0]?.record.text).toContain(draft.canonicalUrl);
+    expect((await update({ content: ["Edited"] })).status).toBe(200);
+    expect((await update({ "post-status": ["draft"] })).status).toBe(200);
+    expect((await update({ "post-status": ["published"] })).status).toBe(200);
+    expect((await a.micropub({ action: "delete", url: draft.canonicalUrl })).status).toBe(200);
+    await checkPost(testEnv, jobs[0]!, false);
+    expect(jobs).toHaveLength(2);
+    expect(records).toHaveLength(1);
+  });
+
+  it.each([1, 5])(
+    "posse/ISC-5 posse/ISC-10 waits for the page and uploads up to four of %i photos",
+    async (count) => {
+      const a = await setup();
+      await a.connect();
+      const photo = Array.from({ length: count }, (_, i) => ({
+        value: `https://photos.example.org/${i}.png`,
+        alt: `Photo ${i}`,
+      }));
+      const post = await a.create({ photo });
+      expect(await checkPost(testEnv, jobs[0]!, false)).toBe(false);
+      expect(uploads).toBe(0);
+      ready.add(post.canonicalUrl);
+      await checkPost(testEnv, jobs[0]!, false);
+      expect(await delivery(db, post.id)).toMatchObject({ status: "published" });
+      expect(records[0]?.record.embed?.images).toEqual(
+        photo.slice(0, 4).map(({ alt }, i) => ({ alt, image: { $type: "blob", id: i + 1 } })),
+      );
+      expect(records[0]?.record.text).toBe(`Hello\n${post.canonicalUrl}`);
+    },
+  );
+
+  it("reports image conversion failure before any social write", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create({ photo: ["https://photos.example.org/bad.png"] });
+    ready.add(post.canonicalUrl);
+    const images = {
+      input() {
+        throw new Error("invalid image");
+      },
+    } as unknown as ImagesBinding;
+    await checkPost({ ...testEnv, IMAGES: images }, jobs[0]!, false);
+    expect((await delivery(db, post.id))?.error).toContain("convert the photo");
+    expect(records).toHaveLength(0);
+  });
+
+  it("follows public photo redirects but stops private targets and loops", async () => {
+    const a = await setup();
+    await a.connect();
+    for (const path of ["redirect", "unsafe", "loop"]) {
+      const post = await a.create({ photo: [`https://photos.example.org/${path}`] });
+      ready.add(post.canonicalUrl);
+      await checkPost(testEnv, jobs.at(-1)!, false);
+      expect((await delivery(db, post.id))?.status).toBe(
+        path === "redirect" ? "published" : "failed",
+      );
+    }
+    expect(uploads).toBe(1);
+    expect(checks).not.toContain("https://127.0.0.1/private");
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/loop")),
+    ).toHaveLength(4);
+  });
+
+  it("posse/ISC-5 posse/ISC-6 runs the Workflow until timeout", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create();
+    const id = crypto.randomUUID();
+    await using instance = await introspectWorkflowInstance(bindings.BLUESKY, id);
+    await instance.modify((m) => m.disableSleeps());
+    await bindings.BLUESKY.create({ id, params: jobs[0]! });
+    await instance.waitForStatus("complete");
+    expect(checks).toEqual(Array(30).fill(post.canonicalUrl));
+    expect(await delivery(db, post.id)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("15 minutes"),
+    });
+    expect(records).toHaveLength(0);
+    expect(await a.view(`posts/note/${post.slug}/`)).toContain("15 minutes");
+  });
+
+  it("posse/ISC-5 posse/ISC-8 shares each live article, bookmark and reply independently", async () => {
+    const a = await setup();
+    await a.connect();
+    const target = "https://example.org/original";
+    const article = await a.create({
+      name: ["My title"],
+      content: [{ html: "<p>First paragraph</p>" }],
+    });
+    const bookmark = await a.create({ "bookmark-of": [target] });
+    const reply = await a.create({ "in-reply-to": [target] });
+    ready.add(reply.canonicalUrl);
+    for (const job of jobs) await checkPost(testEnv, job, false);
+    expect(records.map((r) => r.record.text)).toEqual([`Hello\n${target}\n${reply.canonicalUrl}`]);
+    ready.add(article.canonicalUrl);
+    ready.add(bookmark.canonicalUrl);
+    for (const job of jobs) await checkPost(testEnv, job, false);
+    expect(records.map((r) => r.record.text)).toEqual([
+      `Hello\n${target}\n${reply.canonicalUrl}`,
+      `My title\n\nFirst paragraph\n${article.canonicalUrl}`,
+      `Hello\n${target}\n${bookmark.canonicalUrl}`,
+    ]);
+  });
+
+  it("posse/ISC-8 posse/ISC-9 formats each type and preserves Unicode and clickable link offsets", async () => {
+    const a = await setup();
+    const note = await a.create();
+    expect(
+      blueskyText({
+        ...note,
+        type: "article",
+        title: "Launch",
+        content: "## News\n\nRead **this** [update](https://example.org).",
+      }).text,
+    ).toBe(`Launch\n\nNews Read this update.\n${note.canonicalUrl}`);
+    const article = blueskyText({
+      ...note,
+      type: "article",
+      title: "👩🏽‍🌾".repeat(400),
+      contentFormat: "html",
+      content:
+        "<p>It&#8217;s <em>really</em>, really&mdash;good.</p><p>&amp;lt;</p><script>ignored</script>",
+    });
+    expect(article.text).toContain("👩🏽‍🌾…\n\nIt’s really, really—good. &lt;\n");
+    for (const type of POST_TYPES) {
+      const target = "https://example.org/original";
+      const post = { ...note, type, title: "Title", bookmarkOf: target, inReplyTo: target };
+      expect(blueskyText(post).text).toBe(
+        {
+          article: "Title\n\nHello",
+          photo: "Hello",
+          note: "Hello",
+          reply: `Hello\n${target}`,
+          bookmark: `Hello\n${target}`,
+        }[type] +
+          "\n" +
+          note.canonicalUrl,
+      );
+      const long = "👩🏽‍🌾".repeat(500);
+      const { text, facets } = blueskyText({ ...post, title: long, content: long });
+      const bytes = new TextEncoder().encode(text);
+      expect(bytes.length).toBeLessThanOrEqual(3000);
+      expect([...new Intl.Segmenter().segment(text)].length).toBeLessThanOrEqual(300);
+      for (const { index, features } of facets)
+        expect(new TextDecoder().decode(bytes.slice(index.byteStart, index.byteEnd))).toBe(
+          features[0]?.uri,
+        );
+      expect(facets.at(-1)?.features[0]?.uri).toBe(note.canonicalUrl);
+    }
+  });
+
+  it("records first publication even if scheduling never starts, and recovers abandoned sends", async () => {
+    const a = await setup();
+    await a.connect();
+    const draft = await a.create({ "post-status": ["draft"] });
+    await db.prepare("UPDATE posts SET status='published' WHERE id=?").bind(draft.id).run();
+    expect(await delivery(db, draft.id)).toMatchObject({ status: "pending", attempt: 0 });
+    const sending = await a.create();
+    await db
+      .prepare("UPDATE bluesky_deliveries SET status='sending' WHERE post_id=?")
+      .bind(sending.id)
+      .run();
+    await checkPost(testEnv, jobs[0]!, false);
+    await expireDeliveries(db, Date.now() + 16 * 60000);
+    expect(await delivery(db, draft.id)).toMatchObject({ status: "failed", attempt: 0 });
+    expect(await delivery(db, sending.id)).toMatchObject({ status: "failed", attempt: 1 });
+    expect(await schedule(testEnv, (await posts.findById(draft.id))!, 0)).toBe(true);
+    expect(records).toHaveLength(0);
+  });
+
+  it("rejects an HTTP permalink before starting the Workflow", async () => {
+    const a = await setup("Plain", "http://plain.example.org");
+    await a.connect();
+    const post = await a.create();
+    expect(jobs).toHaveLength(0);
+    expect(await delivery(db, post.id)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("HTTPS"),
+    });
+  });
+
+  it("does not probe or share a live page after the deadline", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create();
+    ready.add(post.canonicalUrl);
+    await db
+      .prepare("UPDATE bluesky_deliveries SET updated_at=? WHERE post_id=?")
+      .bind(new Date(Date.now() - 20 * 60000).toISOString(), post.id)
+      .run();
+    await checkPost(testEnv, jobs[0]!, false);
+    expect(checks).toHaveLength(0);
+    expect(records).toHaveLength(0);
+    expect(await delivery(db, post.id)).toMatchObject({ status: "failed" });
+  });
+
+  it.each(["edit", "delete", "unpublish"])(
+    "rechecks the post after a concurrent %s during readiness",
+    async (action) => {
+      const a = await setup();
+      await a.connect();
+      const post = await a.create();
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        const change =
+          action === "delete"
+            ? { action }
+            : {
+                action: "update",
+                replace:
+                  action === "edit" ? { content: ["Current"] } : { "post-status": ["draft"] },
+              };
+        expect((await a.micropub({ ...change, url: post.canonicalUrl })).status).toBe(200);
+        return new Response(null, { status: 200 });
+      });
+      await checkPost(testEnv, jobs[0]!, false);
+      expect(records.map((r) => r.record.text)).toEqual(
+        action === "edit" ? [`Current\n${post.canonicalUrl}`] : [],
+      );
+      expect((await delivery(db, post.id))?.status).toBe(
+        action === "edit" ? "published" : "failed",
+      );
+    },
+  );
+
+  it.each(["disable", "replace", "unpublish"])(
+    "blocks a write after %s during image upload",
+    async (action) => {
+      const a = await setup();
+      await a.connect();
+      const post = await a.create({ photo: ["https://photos.example.org/one.png"] });
+      ready.add(post.canonicalUrl);
+      duringUpload = async () => {
+        if (action === "unpublish")
+          await a.micropub({
+            action: "update",
+            url: post.canonicalUrl,
+            replace: { "post-status": ["draft"] },
+          });
+        else await a.connect(action === "replace", 1, password);
+      };
+      await checkPost(testEnv, jobs[0]!, false);
+      expect(uploads).toBe(1);
+      expect(records).toHaveLength(0);
+      expect(await delivery(db, post.id)).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining("changed"),
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "reconciles a lost write response only for a matching record: %s",
+    async (matches) => {
+      const a = await setup();
+      await a.connect();
+      const post = await a.create({ photo: ["https://photos.example.org/one.png"] });
+      ready.add(post.canonicalUrl);
+      lostResponse = true;
+      await checkPost(testEnv, jobs[0]!, false);
+      expect((await delivery(db, post.id))?.status).toBe("failed");
+      if (!matches) previous!.record = { text: "Different post" };
+      await schedule(testEnv, post, 1);
+      await checkPost(testEnv, jobs[1]!, false);
+      expect(uploads).toBe(1);
+      expect(records).toHaveLength(1);
+      expect(await delivery(db, post.id)).toMatchObject({
+        status: matches ? "published" : "failed",
+        url: matches ? `https://bsky.app/profile/${did}/post/${previous!.rkey}` : null,
+      });
+    },
+  );
+
+  it("posse/ISC-12 posse/ISC-13 posse/ISC-14 posse/ISC-15 requires owner retry and exposes only confirmed links", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create();
+    const details = `posts/note/${post.slug}/`;
+    const source = async () =>
+      (await a.micropub(undefined, `?q=source&url=${encodeURIComponent(post.canonicalUrl)}`)).json<{
+        properties: { syndication?: string[] };
+      }>();
+    expect(await a.view(details)).toContain("Waiting for public permalink");
+    ready.add(post.canonicalUrl);
+    rejectPost = true;
+    await checkPost(testEnv, jobs[0]!, false);
+    await checkPost(testEnv, jobs[0]!, false);
+    expect(records).toHaveLength(1);
+    expect((await source()).properties.syndication).toBeUndefined();
+    const failed = await a.view(details);
+    expect(failed).toContain("HTTP 403");
+    expect(failed).not.toContain(password);
+    expect(failed).toContain("Retry Bluesky");
+    const fields = { post_id: post.id, attempt: "1" };
+    const retry = details + "retry/";
+    expect((await a.form(retry, { ...fields, csrf_token: "bad" })).status).toBe(403);
+    await new D1UserRepository(db).createUserWithIdentity({
+      username: "alice",
+      provider: "github",
+      providerUserId: "1002",
+      providerUsername: "alice",
+    });
+    const alice = await loginViaMockGitHub(app, testEnv, "alice-code");
+    expect(
+      (
+        await app.fetch(
+          new Request(origin + a.path + retry, {
+            method: "POST",
+            headers: { Cookie: alice.cookieHeader },
+            body: new URLSearchParams({
+              ...fields,
+              site_id: a.site.id,
+              csrf_token: alice.csrfToken,
+            }),
+          }),
+          testEnv,
+        )
+      ).status,
+    ).toBe(404);
+    expect((await a.form(retry, fields)).status).toBe(303);
+    ready.clear();
+    rejectPost = false;
+    await checkPost(testEnv, jobs[1]!, false);
+    expect(records).toHaveLength(1);
+    ready.add(post.canonicalUrl);
+    await checkPost(testEnv, jobs[1]!, false);
+    expect(records).toHaveLength(2);
+    expect(records[0]?.rkey).toBe(records[1]?.rkey);
+    const url = `https://bsky.app/profile/${did}/post/${records[0]?.rkey}`;
+    expect((await source()).properties.syndication).toEqual([url]);
+    expect(await (await a.micropub(undefined, "?q=source")).text()).toContain(url);
+    const success = await a.view(details);
+    expect(success).toContain(url);
+    expect(success).not.toContain("Retry Bluesky");
+    expect((await a.form(retry, fields)).status).toBe(409);
+  });
+});

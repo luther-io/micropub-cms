@@ -41,6 +41,7 @@ export interface PostRepository {
 }
 
 interface PostRow {
+  syndication: string | null;
   id: string;
   site_id: string;
   type: string;
@@ -72,6 +73,7 @@ function safeJsonArray<T>(raw: string): T[] {
 
 function mapPostRow(row: PostRow): PostRecord {
   return {
+    ...(row.syndication ? { syndication: row.syndication } : {}),
     id: row.id,
     siteId: row.site_id,
     type: row.type as PostType,
@@ -93,7 +95,8 @@ function mapPostRow(row: PostRow): PostRecord {
   };
 }
 
-const POST_COLS = `id, site_id, type, slug, canonical_url, status, title, summary, content, content_format,
+const POST_COLS = `(SELECT url FROM bluesky_deliveries WHERE post_id = posts.id AND status = 'published') AS syndication,
+  id, site_id, type, slug, canonical_url, status, title, summary, content, content_format,
   photos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at`;
 
 export class D1PostRepository implements PostRepository {

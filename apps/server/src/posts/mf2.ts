@@ -25,6 +25,7 @@ export function toMicroformatsEntry(post: PostRecord): MicroformatsEntry {
     "mp-slug": [post.slug],
   };
 
+  if (post.syndication) properties.syndication = [post.syndication];
   if (post.title) {
     properties.name = [post.title];
   }

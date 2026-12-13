@@ -4,6 +4,16 @@ A lightweight, self-hostable headless CMS speaking [W3C Micropub](https://www.w3
 
 Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like [OutPost](https://jimmitchell.dev/outpost/), store private originals alongside upfront WebP Display Variants and camera EXIF, and build your website with any static site generator via `GET /micropub?q=source` and `GET /media?q=source`.
 
+## Bluesky syndication
+
+This release supports accounts hosted by Bluesky (`bsky.social`), including custom handles. Accounts on independent personal data servers require server discovery and are outside this release.
+
+Apply D1 migrations through `0017_bluesky_publication.sql` and deploy the Worker with its `BLUESKY` Workflow binding and cleanup schedule (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
+
+Drafts that predate the migration are excluded because they may have been public before. New drafts qualify on first publication. Cleanup marks interrupted deliveries failed for manual retry; it never sends posts.
+
+Use public HTTPS permalinks and photo URLs. New publications wait up to 15 minutes for the public page. Check **Post Details** for the Bluesky link or failure reason. After resolving a failure, use **Retry Bluesky**. The Micropub source response includes successful links in `properties.syndication`.
+
 ## Local Development
 
 1. Use the Node version in `.nvmrc` and run `pnpm install`.

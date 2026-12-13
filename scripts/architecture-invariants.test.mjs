@@ -195,7 +195,9 @@ describe("Architecture & security invariants (mechanically enforced)", () => {
     const envExample = fs.readFileSync(path.join(repoRoot, ".env.example"), "utf8");
     const envKeys = [...envTs.matchAll(/^\s+([A-Z][A-Z0-9_]+):/gm)]
       .map((m) => m[1])
-      .filter((k) => !["DB", "MEDIA", "MEDIA_ORIGINALS", "IMAGES"].includes(k));
+      .filter((k) => !["DB", "MEDIA", "MEDIA_ORIGINALS", "IMAGES", "BLUESKY"].includes(k));
+    const localConfig = fs.readFileSync(path.join(serverSrcDir, "../wrangler.jsonc"), "utf8");
+    assert.match(localConfig, /"binding":\s*"BLUESKY"/);
     const uniqueEnvKeys = [...new Set(envKeys)];
     assert.ok(uniqueEnvKeys.length >= 6);
     for (const key of uniqueEnvKeys) {

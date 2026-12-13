@@ -35,6 +35,7 @@ export interface PhotoItem {
 }
 
 export interface PostRecord {
+  syndication?: string;
   id: string;
   siteId: string;
   type: PostType;

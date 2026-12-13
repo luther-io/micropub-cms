@@ -287,6 +287,9 @@ export function siteEditPath(handle: string): string {
 }
 
 export interface AdminSiteEditPageProps {
+  bluesky?: import("../syndication/account").Connection | null;
+  syndicationError?: string;
+  syndicationNotice?: string;
   site: SiteRecord;
   csrfToken: string;
   serverBaseUrl: string;
@@ -298,6 +301,9 @@ export interface AdminSiteEditPageProps {
 }
 
 export function renderAdminSiteEditPage({
+  bluesky,
+  syndicationError,
+  syndicationNotice,
   site,
   csrfToken,
   serverBaseUrl,
@@ -375,6 +381,94 @@ export function renderAdminSiteEditPage({
           ) : (
             <button type="submit" class="btn btn-primary">
               Save changes
+            </button>
+          )}
+        </div>
+      </form>
+
+      <form
+        class="panel"
+        id="syndication"
+        method="post"
+        action={`${sitePath}syndication/#syndication`}
+      >
+        <div class="panel-header">
+          <h2>Syndication</h2>
+        </div>
+        <div class="panel-body stack-sm">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <input type="hidden" name="site_id" value={site.id} />
+          <input type="hidden" name="revision" value={bluesky?.revision ?? 0} />
+          <p>Bluesky · {bluesky ? "Connected" : "Not connected"}</p>
+          {bluesky && syndicationNotice === "verified" && (
+            <StatusBanner
+              notice={{ tone: "success", text: `Bluesky verified @${bluesky.handle}.` }}
+            />
+          )}
+          {bluesky && syndicationNotice === "saved" && (
+            <StatusBanner notice={{ tone: "success", text: "Syndication settings saved." }} />
+          )}
+          {!bluesky && (
+            <ol>
+              <li>
+                Open{" "}
+                <a
+                  href="https://bsky.app/settings/app-passwords"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Bluesky App Passwords
+                </a>{" "}
+                and create an app password named “Micropub CMS”. Leave direct message access off.
+              </li>
+              <li>
+                Enter your full handle (for example, <code>alex.bsky.social</code>) and paste the
+                app password below. Keep your regular Bluesky password private.
+              </li>
+              <li>
+                Check <strong>Share all new posts on Bluesky</strong> and select{" "}
+                <strong>Save syndication</strong> to start sharing.
+              </li>
+            </ol>
+          )}
+          {syndicationError && <StatusBanner notice={{ tone: "error", text: syndicationError }} />}
+          <div class="field">
+            <label htmlFor="bluesky-handle">Bluesky handle</label>
+            <input
+              id="bluesky-handle"
+              name="handle"
+              required
+              value={bluesky?.handle ?? ""}
+              autocomplete="off"
+            />
+          </div>
+          <div class="field">
+            <label htmlFor="bluesky-password">App password</label>
+            <input
+              id="bluesky-password"
+              type="password"
+              name="app_password"
+              autocomplete="new-password"
+              required={!bluesky}
+            />
+            {bluesky && <p class="field-hint">Leave blank to keep the saved app password.</p>}
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" name="enabled" value="1" checked={Boolean(bluesky?.enabled)} />
+            <span>Share all new posts on Bluesky</span>
+          </label>
+          <p class="field-hint">
+            Each new post is shared once its public link works. Check Post Details for the Bluesky
+            link or to retry a failed share.
+          </p>
+        </div>
+        <div class="panel-footer actions">
+          <button class="btn btn-primary" type="submit">
+            Save syndication
+          </button>
+          {bluesky && (
+            <button class="btn btn-secondary" type="submit" name="action" value="verify">
+              Verify saved connection
             </button>
           )}
         </div>

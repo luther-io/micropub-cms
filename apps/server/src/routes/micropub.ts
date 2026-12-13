@@ -11,6 +11,7 @@ import {
   type AppEnv,
 } from "../context";
 import type { DeployHookEvent } from "../deploy/deploy-hook";
+import { schedule } from "../syndication/workflow";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   buildMediaUrl,
@@ -53,6 +54,18 @@ function hasPublicChange(before: PostRecord, after: PostRecord): boolean {
     JSON.stringify(before.tags) !== JSON.stringify(after.tags) ||
     JSON.stringify(before.photos) !== JSON.stringify(after.photos)
   );
+}
+
+async function schedulePublication(c: Context<AppEnv>, post: PostRecord) {
+  try {
+    await schedule(c.env, post);
+  } catch (error) {
+    console.error("Could not schedule publication", {
+      siteId: post.siteId,
+      postId: post.id,
+      error: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
 }
 
 function scheduleDeployHook(
@@ -277,6 +290,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
                       ? "post.unpublished"
                       : "post.updated";
                 scheduleDeployHook(c, resolved.site, hookEvent, updated.canonicalUrl);
+                if (hookEvent === "post.published") await schedulePublication(c, updated);
               }
               return c.json({ url: updated.canonicalUrl }, 200);
             }
@@ -414,7 +428,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
       const canonicalUrl = buildCanonicalUrl(resolved.site.siteUrl, payload.data.type, slug);
 
       try {
-        await postRepo.create({
+        const created = await postRepo.create({
           siteId: resolved.site.id,
           type: payload.data.type,
           slug,
@@ -432,6 +446,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         });
         if (payload.data.status === "published") {
           scheduleDeployHook(c, resolved.site, "post.created", canonicalUrl);
+          await schedulePublication(c, created);
         }
         return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });
       } catch (error) {

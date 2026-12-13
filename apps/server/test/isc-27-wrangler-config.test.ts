@@ -20,6 +20,16 @@ const VALID_ENV = {
 };
 
 describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
+  it("reserves room for the Bluesky Workflow suffix", () => {
+    expect(
+      buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(56) }).workflows[0]?.name,
+    ).toHaveLength(64);
+    const long = (suffix: string) =>
+      buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(62) + suffix }).workflows[0]!
+        .name;
+    expect(long("a")).toHaveLength(64);
+    expect(long("b")).not.toBe(long("a"));
+  });
   it("renders valid Wrangler JSONC inheriting base compatibility settings without runtime secrets", () => {
     const rendered = renderWranglerConfigJsonc(VALID_ENV, {
       main: "src/index.ts",
@@ -31,6 +41,10 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
     const parsed = JSON.parse(rendered) as Record<string, unknown>;
     expect(parsed).toEqual({
       $schema: "node_modules/wrangler/config-schema.json",
+      triggers: { crons: ["*/5 * * * *"] },
+      workflows: [
+        { name: "micropub-cms-staging-bluesky", binding: "BLUESKY", class_name: "BlueskyWorkflow" },
+      ],
       name: "micropub-cms-staging",
       main: "src/index.ts",
       compatibility_date: "2026-09-01",
