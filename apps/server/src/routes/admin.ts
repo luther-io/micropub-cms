@@ -740,7 +740,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         ? await verifyConnection(c.env, site.id, body)
         : await saveConnection(c.env, site.id, body);
       if (!error && !verifying) {
-        const notice = body.app_password ? "verified" : "saved";
+        const notice = String(body.app_password ?? "").trim() ? "verified" : "saved";
         return c.redirect(
           `${siteViewerPath(site.slug)}edit/?syndication=${notice}#syndication`,
           303,

@@ -24,9 +24,11 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
     expect(
       buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(56) }).workflows[0]?.name,
     ).toHaveLength(64);
-    expect(() => buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(57) })).toThrow(
-      "56 characters",
-    );
+    const long = (suffix: string) =>
+      buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(62) + suffix }).workflows[0]!
+        .name;
+    expect(long("a")).toHaveLength(64);
+    expect(long("b")).not.toBe(long("a"));
   });
   it("renders valid Wrangler JSONC inheriting base compatibility settings without runtime secrets", () => {
     const rendered = renderWranglerConfigJsonc(VALID_ENV, {

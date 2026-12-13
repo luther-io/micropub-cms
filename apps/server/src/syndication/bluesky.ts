@@ -1,4 +1,5 @@
 import { Parser } from "htmlparser2";
+import { marked } from "marked";
 import { assertSafeDeployWebhookUrl } from "../http-url";
 import type { PostRecord } from "../posts/types";
 
@@ -42,7 +43,8 @@ const blocks = new Set([
 const hidden = new Set(["script", "style", "template"]);
 
 function plainText(post: PostRecord) {
-  if (post.contentFormat !== "html") return post.content.trim();
+  const html =
+    post.contentFormat === "html" ? post.content : marked.parse(post.content, { async: false });
   const parts: string[] = [];
   let depth = 0;
   new Parser({
@@ -57,7 +59,7 @@ function plainText(post: PostRecord) {
     ontext(text) {
       if (!depth) parts.push(text);
     },
-  }).end(post.content);
+  }).end(html);
   return parts.join("").replace(/\s+/g, " ").trim();
 }
 
@@ -114,11 +116,18 @@ async function imageBytes(url: string, images: ImagesBinding) {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("image/"))
     throw new DeliveryError("Could not load a public photo.");
   // Convert public display variants to metadata-free JPEGs within the Bluesky blob limit.
-  const result = await images
-    .input(response.body)
-    .transform({ width: 1200, height: 1200, fit: "scale-down" })
-    .output({ format: "image/jpeg", quality: 80 });
-  const bytes = await result.response().arrayBuffer();
+  let bytes: ArrayBuffer;
+  try {
+    const result = await images
+      .input(response.body)
+      .transform({ width: 1200, height: 1200, fit: "scale-down" })
+      .output({ format: "image/jpeg", quality: 80 });
+    bytes = await result.response().arrayBuffer();
+  } catch {
+    throw new DeliveryError(
+      "Could not convert the photo to JPEG. Check the image format and file.",
+    );
+  }
   if (!bytes.byteLength || bytes.byteLength > 1_000_000)
     throw new DeliveryError("Photo could not fit the Bluesky image size limit.");
   return bytes;

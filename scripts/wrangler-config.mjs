@@ -1,4 +1,13 @@
+import { createHash } from "node:crypto";
+
 const WORKER_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+function workflowName(workerName) {
+  const name = `${workerName}-bluesky`;
+  if (name.length <= 64) return name;
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 16);
+  return `${workerName.slice(0, 39)}-bluesky-${hash}`;
+}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const R2_BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const HOSTNAME_RE =
@@ -144,8 +153,6 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     errors.push("WORKER_NAME is required");
   } else if (!WORKER_NAME_RE.test(workerName)) {
     errors.push("WORKER_NAME must be 1-63 lowercase alphanumeric characters or hyphens");
-  } else if (`${workerName}-bluesky`.length > 64) {
-    errors.push("WORKER_NAME must be at most 56 characters to fit the Bluesky Workflow name");
   }
 
   const d1DatabaseName = readTrimmed(env, "D1_DATABASE_NAME");
@@ -247,7 +254,7 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     main: baseConfig?.main ?? "src/index.ts",
     triggers: { crons: ["*/5 * * * *"] },
     workflows: [
-      { name: `${workerName}-bluesky`, binding: "BLUESKY", class_name: "BlueskyWorkflow" },
+      { name: workflowName(workerName), binding: "BLUESKY", class_name: "BlueskyWorkflow" },
     ],
     compatibility_date: baseConfig?.compatibility_date ?? "2026-09-01",
     compatibility_flags: Array.isArray(baseConfig?.compatibility_flags)

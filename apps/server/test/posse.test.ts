@@ -203,7 +203,7 @@ describe("Bluesky POSSE", () => {
     const stored = await db.prepare("SELECT * FROM bluesky_accounts").first();
     expect(stored?.encrypted_password).toBeTruthy();
     expect(JSON.stringify(stored)).not.toContain(password);
-    expect((await a.connect(true, 1)).status).toBe(303);
+    expect((await a.connect(true, 1, "  ")).headers.get("location")).toContain("syndication=saved");
     expect((await a.connect(false, 1)).status).toBe(400);
     expect(await a.view()).toMatch(/name="enabled"[^>]*checked/);
     expect(await b.view()).toContain("Not connected");
@@ -287,6 +287,21 @@ describe("Bluesky POSSE", () => {
     },
   );
 
+  it("reports image conversion failure before any social write", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create({ photo: ["https://photos.example.org/bad.png"] });
+    ready.add(post.canonicalUrl);
+    const images = {
+      input() {
+        throw new Error("invalid image");
+      },
+    } as unknown as ImagesBinding;
+    await checkPost({ ...testEnv, IMAGES: images }, jobs[0]!, false);
+    expect((await delivery(db, post.id))?.error).toContain("convert the photo");
+    expect(records).toHaveLength(0);
+  });
+
   it("follows public photo redirects but stops private targets and loops", async () => {
     const a = await setup();
     await a.connect();
@@ -349,6 +364,14 @@ describe("Bluesky POSSE", () => {
   it("posse/ISC-8 posse/ISC-9 formats each type and preserves Unicode and clickable link offsets", async () => {
     const a = await setup();
     const note = await a.create();
+    expect(
+      blueskyText({
+        ...note,
+        type: "article",
+        title: "Launch",
+        content: "## News\n\nRead **this** [update](https://example.org).",
+      }).text,
+    ).toBe(`Launch\n\nNews Read this update.\n${note.canonicalUrl}`);
     const article = blueskyText({
       ...note,
       type: "article",

@@ -56,6 +56,18 @@ function hasPublicChange(before: PostRecord, after: PostRecord): boolean {
   );
 }
 
+async function schedulePublication(c: Context<AppEnv>, post: PostRecord) {
+  try {
+    await schedule(c.env, post);
+  } catch (error) {
+    console.error("Could not schedule publication", {
+      siteId: post.siteId,
+      postId: post.id,
+      error: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
+}
+
 function scheduleDeployHook(
   c: Context<AppEnv>,
   site: SiteRecord,
@@ -278,10 +290,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
                       ? "post.unpublished"
                       : "post.updated";
                 scheduleDeployHook(c, resolved.site, hookEvent, updated.canonicalUrl);
-                if (hookEvent === "post.published")
-                  await schedule(c.env, updated).catch(() =>
-                    console.error("Could not schedule Bluesky publication"),
-                  );
+                if (hookEvent === "post.published") await schedulePublication(c, updated);
               }
               return c.json({ url: updated.canonicalUrl }, 200);
             }
@@ -437,9 +446,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         });
         if (payload.data.status === "published") {
           scheduleDeployHook(c, resolved.site, "post.created", canonicalUrl);
-          await schedule(c.env, created).catch(() =>
-            console.error("Could not schedule Bluesky publication"),
-          );
+          await schedulePublication(c, created);
         }
         return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });
       } catch (error) {
