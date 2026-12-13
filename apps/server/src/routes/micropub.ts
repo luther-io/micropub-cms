@@ -11,6 +11,7 @@ import {
   type AppEnv,
 } from "../context";
 import type { DeployHookEvent } from "../deploy/deploy-hook";
+import { schedule } from "../syndication/workflow";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   buildMediaUrl,
@@ -277,6 +278,10 @@ export function createMicropubRoutes(): Hono<AppEnv> {
                       ? "post.unpublished"
                       : "post.updated";
                 scheduleDeployHook(c, resolved.site, hookEvent, updated.canonicalUrl);
+                if (hookEvent === "post.published")
+                  await schedule(c.env, updated).catch(() =>
+                    console.error("Could not schedule Bluesky publication"),
+                  );
               }
               return c.json({ url: updated.canonicalUrl }, 200);
             }
@@ -414,7 +419,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
       const canonicalUrl = buildCanonicalUrl(resolved.site.siteUrl, payload.data.type, slug);
 
       try {
-        await postRepo.create({
+        const created = await postRepo.create({
           siteId: resolved.site.id,
           type: payload.data.type,
           slug,
@@ -432,6 +437,9 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         });
         if (payload.data.status === "published") {
           scheduleDeployHook(c, resolved.site, "post.created", canonicalUrl);
+          await schedule(c.env, created).catch(() =>
+            console.error("Could not schedule Bluesky publication"),
+          );
         }
         return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });
       } catch (error) {

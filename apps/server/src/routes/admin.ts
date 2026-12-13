@@ -58,6 +58,8 @@ import {
   type TokenStatusFilter,
 } from "../ui";
 import { renderAdminSitePage, siteViewerPath } from "../ui/viewer-pages";
+import { connection, saveConnection, verifyConnection } from "../syndication/account";
+import { delivery, schedule } from "../syndication/workflow";
 
 export interface AdminRouteDeps {
   githubClient: GitHubOAuthClient;
@@ -621,6 +623,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
             ? "This site has changed. Reload site details before saving again."
             : message,
           values: editValues,
+          bluesky: await connection(c.env.DB, target.id),
           conflict,
           editRevision: conflict ? String(body.site_edit_revision ?? "") : undefined,
           showSettings: user.role === "super_admin",
@@ -724,6 +727,42 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     app.get(`/admin/sites/:handle${path}`, requireAdminSession, slashRedirect);
   }
 
+  app.post(
+    "/admin/sites/:handle/syndication/",
+    requireAdminSession,
+    requireAdminCsrf,
+    async (c) => {
+      const site = await ownedSiteByHandle(c);
+      const body = await c.req.parseBody();
+      if (!site || body.site_id !== site.id) return viewerNotFound(c, "Site", "/admin/sites");
+      const verifying = body.action === "verify";
+      const error = verifying
+        ? await verifyConnection(c.env, site.id, body)
+        : await saveConnection(c.env, site.id, body);
+      if (!error && !verifying) {
+        const notice = body.app_password ? "verified" : "saved";
+        return c.redirect(
+          `${siteViewerPath(site.slug)}edit/?syndication=${notice}#syndication`,
+          303,
+        );
+      }
+      const config = getAppConfig(c);
+      const user = c.get("sessionUser");
+      return c.html(
+        renderAdminSiteEditPage({
+          site,
+          csrfToken: await createAdminCsrfToken(user.id, config),
+          serverBaseUrl: config.serverBaseUrl,
+          showSettings: user.role === "super_admin",
+          bluesky: await connection(c.env.DB, site.id),
+          syndicationError: error ?? undefined,
+          syndicationNotice: !error ? "verified" : undefined,
+        }),
+        error ? 400 : 200,
+      );
+    },
+  );
+
   app.get("/admin/sites/:handle/edit/", requireAdminSession, async (c) => {
     const site = await ownedSiteByHandle(c);
     if (!site) return viewerNotFound(c, "Site", "/admin/sites");
@@ -733,6 +772,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     return c.html(
       renderAdminSiteEditPage({
         site,
+        bluesky: await connection(c.env.DB, site.id),
+        syndicationNotice: c.req.query("syndication"),
         csrfToken,
         serverBaseUrl: config.serverBaseUrl,
         showSettings: user.role === "super_admin",
@@ -789,6 +830,28 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     );
   });
 
+  app.post(
+    "/admin/sites/:handle/posts/:type/:slug/retry/",
+    requireAdminSession,
+    requireAdminCsrf,
+    async (c) => {
+      const site = await ownedSiteByHandle(c);
+      const body = await c.req.parseBody();
+      if (!site || body.site_id !== site.id) return viewerNotFound(c, "Site", "/admin/sites");
+      const path = siteViewerPath(site.slug, "posts");
+      const post = await getAppRepos(c).posts.findBySlug(
+        site.id,
+        c.req.param("type") as PostType,
+        c.req.param("slug"),
+      );
+      if (!post || post.id !== body.post_id) return viewerNotFound(c, "Post", path);
+      const attempt = Number(body.attempt);
+      if (!Number.isSafeInteger(attempt) || !(await schedule(c.env, post, attempt)))
+        return c.text("Cannot retry. Check the post status and enable Bluesky in Edit Site.", 409);
+      return c.redirect(`${path}${post.type}/${encodeURIComponent(post.slug)}/`, 303);
+    },
+  );
+
   app.get("/admin/sites/:handle/posts/:type/:slug/", requireAdminSession, async (c) => {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
@@ -815,6 +878,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminPostDetailPage({
         site,
         post,
+        bluesky: await delivery(c.env.DB, post.id),
         csrfToken,
         showSettings: user.role === "super_admin",
       }),

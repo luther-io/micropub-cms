@@ -31,6 +31,9 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
     const parsed = JSON.parse(rendered) as Record<string, unknown>;
     expect(parsed).toEqual({
       $schema: "node_modules/wrangler/config-schema.json",
+      workflows: [
+        { name: "micropub-cms-staging-bluesky", binding: "BLUESKY", class_name: "BlueskyWorkflow" },
+      ],
       name: "micropub-cms-staging",
       main: "src/index.ts",
       compatibility_date: "2026-09-01",

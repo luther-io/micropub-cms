@@ -17,6 +17,7 @@ export interface RenderedWranglerConfig {
   $schema: string;
   name: string;
   main: string;
+  workflows: Array<{ name: string; binding: "BLUESKY"; class_name: "BlueskyWorkflow" }>;
   compatibility_date: string;
   compatibility_flags: string[];
   routes?: Array<Record<string, unknown>>;

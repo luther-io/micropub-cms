@@ -243,6 +243,9 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     $schema: "node_modules/wrangler/config-schema.json",
     name: workerName,
     main: baseConfig?.main ?? "src/index.ts",
+    workflows: [
+      { name: `${workerName}-bluesky`, binding: "BLUESKY", class_name: "BlueskyWorkflow" },
+    ],
     compatibility_date: baseConfig?.compatibility_date ?? "2026-09-01",
     compatibility_flags: Array.isArray(baseConfig?.compatibility_flags)
       ? baseConfig.compatibility_flags
