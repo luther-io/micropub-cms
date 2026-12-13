@@ -18,6 +18,7 @@ minimumReleaseAge: 4320
 # Remove each entry once Bruno ships a release that depends on a fixed version.
 overrides:
   "@faker-js/faker": ^10.5.0 # GHSA-qxc2-j82w-r537
+  css-what@<8.1.0: ^8.1.0 # GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
   csv-parse: ^7.0.2 # GHSA-8cw4-87c7-c6xx
   glob@<14.0.6: ^15.0.0 # GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g
   minimatch@<11.0.8: ^11.0.8 # GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249
