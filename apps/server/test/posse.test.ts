@@ -7,7 +7,14 @@ import type { Bindings } from "../src/env";
 import { D1PostRepository } from "../src/posts/post-repo";
 import { POST_TYPES } from "../src/posts/types";
 import { blueskyText } from "../src/syndication/bluesky";
-import { checkPost, delivery, expireDeliveries, schedule } from "../src/syndication/workflow";
+import {
+  checkPost,
+  delivery,
+  expireDeliveries,
+  schedule,
+  sendReady,
+} from "../src/syndication/workflow";
+import { deploymentSucceeded, publication, windowMs } from "../src/syndication/publication";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageBytes } from "./helpers";
 
 const bindings = env as unknown as Bindings;
@@ -444,13 +451,95 @@ describe("Bluesky POSSE", () => {
     const post = await a.create();
     ready.add(post.canonicalUrl);
     await db
-      .prepare("UPDATE bluesky_deliveries SET updated_at=? WHERE post_id=?")
+      .prepare("UPDATE publication_waits SET started_at=? WHERE post_id=?")
       .bind(new Date(Date.now() - 20 * 60000).toISOString(), post.id)
       .run();
     await checkPost(testEnv, jobs[0]!, false);
     expect(checks).toHaveLength(0);
     expect(records).toHaveLength(0);
     expect(await delivery(db, post.id)).toMatchObject({ status: "failed" });
+  });
+
+  it("posse/ISC-17 waits for an event without polling and expires missing notifications", async () => {
+    const a = await setup();
+    await a.connect();
+    await db.prepare("INSERT INTO publication_sources VALUES(?,?)").bind(a.site.id, "test").run();
+    const post = await a.create();
+    const id = crypto.randomUUID();
+    await using instance = await introspectWorkflowInstance(bindings.BLUESKY, id);
+    await instance.modify((m) => m.disableSleeps());
+    await bindings.BLUESKY.create({ id, params: jobs[0]! });
+    await instance.waitForStatus("complete");
+    expect(checks).toEqual([]);
+    expect((await publication(db, post.id))?.status).toBe("failed");
+  });
+
+  it("posse/ISC-21 posse/ISC-22 probes only pending posts for the mapped Site once per distinct deployment", async () => {
+    const a = await setup();
+    const other = await setup("Trees");
+    await a.connect();
+    await other.connect();
+    await db.prepare("INSERT INTO publication_sources VALUES(?,?)").bind(a.site.id, "test").run();
+    const one = await a.create(),
+      two = await a.create();
+    await other.create();
+    const startedAt = Date.parse((await publication(db, two.id))!.started_at) + 100;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(startedAt + 1000);
+    const deploy = (id: string, at: number) =>
+      deploymentSucceeded(testEnv, { source: "test", id, startedAt: at }, sendReady);
+    ready.add(one.canonicalUrl);
+    await deploy("old", startedAt - 60000);
+    expect(checks).toEqual([]);
+    await Promise.all([deploy("first", startedAt), deploy("first", startedAt)]);
+    expect(checks.sort()).toEqual([one.canonicalUrl, two.canonicalUrl].sort());
+    expect(records).toHaveLength(1);
+    await deploy("older", startedAt - 1);
+    expect(checks).toHaveLength(2);
+    ready.add(two.canonicalUrl);
+    await deploy("next", startedAt + 1);
+    expect(checks.slice(2)).toEqual([two.canonicalUrl]);
+    expect(records).toHaveLength(2);
+    clock.mockRestore();
+  });
+
+  it("permits the last probe and lets a ready photo finish uploading beyond the readiness window", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create({ photo: ["https://photos.example.org/one.png"] });
+    const start = Date.parse((await publication(db, post.id))!.started_at);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start + windowMs - 30000);
+    expect(await checkPost(testEnv, jobs[0]!, false)).toBe(false);
+    clock.mockReturnValue(start + windowMs);
+    await expireDeliveries(db, Date.now());
+    ready.add(post.canonicalUrl);
+    duringUpload = async () => {
+      clock.mockReturnValue(start + windowMs + 40000);
+      await expireDeliveries(db, Date.now());
+    };
+    await checkPost(testEnv, jobs[0]!, true);
+    expect(checks).toHaveLength(2);
+    expect(records).toHaveLength(1);
+  });
+
+  it.each([
+    [".html", true],
+    ["/index.html", true],
+    ["/", false],
+    ["/404.html", false],
+    ["https://127.0.0.1/private", false],
+  ] as const)("checks canonical redirect %s safely", async (suffix, allowed) => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create();
+    const redirect =
+      suffix.startsWith(".") || suffix === "/index.html"
+        ? post.canonicalUrl.replace(/\/$/, "") + suffix
+        : new URL(suffix, post.canonicalUrl).href;
+    vi.mocked(fetch).mockResolvedValueOnce(Response.redirect(redirect));
+    ready.add(redirect);
+    await checkPost(testEnv, jobs[0]!, false);
+    expect(checks).toEqual(allowed ? [redirect] : []);
+    expect(records).toHaveLength(allowed ? 1 : 0);
   });
 
   it.each(["edit", "delete", "unpublish"])(
