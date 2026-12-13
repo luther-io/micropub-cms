@@ -245,6 +245,7 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     $schema: "node_modules/wrangler/config-schema.json",
     name: workerName,
     main: baseConfig?.main ?? "src/index.ts",
+    triggers: { crons: ["*/5 * * * *"] },
     workflows: [
       { name: `${workerName}-bluesky`, binding: "BLUESKY", class_name: "BlueskyWorkflow" },
     ],

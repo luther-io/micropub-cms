@@ -7,7 +7,7 @@ import type { Bindings } from "../src/env";
 import { D1PostRepository } from "../src/posts/post-repo";
 import { POST_TYPES } from "../src/posts/types";
 import { blueskyText } from "../src/syndication/bluesky";
-import { checkPost, delivery } from "../src/syndication/workflow";
+import { checkPost, delivery, expireDeliveries, schedule } from "../src/syndication/workflow";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageBytes } from "./helpers";
 
 const bindings = env as unknown as Bindings;
@@ -41,6 +41,9 @@ type RecordBody = {
 let records: RecordBody[];
 let uploads: number;
 let checks: string[];
+let lostResponse: boolean;
+let previous: RecordBody | undefined;
+let duringUpload: (() => Promise<void>) | undefined;
 
 beforeEach(async () => {
   await resetDb(db);
@@ -50,6 +53,9 @@ beforeEach(async () => {
   records = [];
   checks = [];
   uploads = 0;
+  lostResponse = false;
+  previous = undefined;
+  duringUpload = undefined;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -74,7 +80,16 @@ beforeEach(async () => {
         return Response.json({ handle, did, accessJwt: "jwt" });
       }
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer jwt");
+      if (url.includes("repo.getRecord?")) {
+        if (!previous) return Response.json({ error: "RecordNotFound" }, { status: 400 });
+        expect(new URL(url).searchParams.get("rkey")).toBe(previous.rkey);
+        return Response.json({
+          uri: `at://${did}/app.bsky.feed.post/${previous.rkey}`,
+          value: previous.record,
+        });
+      }
       if (url.endsWith("uploadBlob")) {
+        await duringUpload?.();
         expect(new Headers(init?.headers).get("Content-Type")).toBe("image/jpeg");
         expect(init?.body).toBeInstanceOf(ArrayBuffer);
         expect((init!.body as ArrayBuffer).byteLength).toBeGreaterThan(0);
@@ -84,6 +99,10 @@ beforeEach(async () => {
       const body = JSON.parse(String(init?.body)) as RecordBody;
       records.push(body);
       if (rejectPost) return new Response(password, { status: 403 });
+      if (lostResponse) {
+        previous = body;
+        throw new Error("Response lost");
+      }
       return Response.json({ uri: `at://${did}/app.bsky.feed.post/${body.rkey}` });
     }),
   );
@@ -93,7 +112,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(name = "Garden") {
+async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}.example.org`) {
   const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv);
   const admin = (path: string, values?: Record<string, string>) =>
     app.fetch(
@@ -111,7 +130,7 @@ async function setup(name = "Garden") {
     );
   const siteResponse = await admin("/admin/sites", {
     name,
-    site_url: `https://${name.toLowerCase()}.example.org`,
+    site_url: publicUrl,
   });
   const { site } = await siteResponse.json<{ site: { id: string; slug: string } }>();
   const path = `/admin/sites/${site.slug}/`;
@@ -365,6 +384,127 @@ describe("Bluesky POSSE", () => {
       expect(facets.at(-1)?.features[0]?.uri).toBe(note.canonicalUrl);
     }
   });
+
+  it("records first publication even if scheduling never starts, and recovers abandoned sends", async () => {
+    const a = await setup();
+    await a.connect();
+    const draft = await a.create({ "post-status": ["draft"] });
+    await db.prepare("UPDATE posts SET status='published' WHERE id=?").bind(draft.id).run();
+    expect(await delivery(db, draft.id)).toMatchObject({ status: "pending", attempt: 0 });
+    const sending = await a.create();
+    await db
+      .prepare("UPDATE bluesky_deliveries SET status='sending' WHERE post_id=?")
+      .bind(sending.id)
+      .run();
+    await checkPost(testEnv, jobs[0]!, false);
+    await expireDeliveries(db, Date.now() + 16 * 60000);
+    expect(await delivery(db, draft.id)).toMatchObject({ status: "failed", attempt: 0 });
+    expect(await delivery(db, sending.id)).toMatchObject({ status: "failed", attempt: 1 });
+    expect(await schedule(testEnv, (await posts.findById(draft.id))!, 0)).toBe(true);
+    expect(records).toHaveLength(0);
+  });
+
+  it("rejects an HTTP permalink before starting the Workflow", async () => {
+    const a = await setup("Plain", "http://plain.example.org");
+    await a.connect();
+    const post = await a.create();
+    expect(jobs).toHaveLength(0);
+    expect(await delivery(db, post.id)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("HTTPS"),
+    });
+  });
+
+  it("does not probe or share a live page after the deadline", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create();
+    ready.add(post.canonicalUrl);
+    await db
+      .prepare("UPDATE bluesky_deliveries SET updated_at=? WHERE post_id=?")
+      .bind(new Date(Date.now() - 20 * 60000).toISOString(), post.id)
+      .run();
+    await checkPost(testEnv, jobs[0]!, false);
+    expect(checks).toHaveLength(0);
+    expect(records).toHaveLength(0);
+    expect(await delivery(db, post.id)).toMatchObject({ status: "failed" });
+  });
+
+  it.each(["edit", "delete", "unpublish"])(
+    "rechecks the post after a concurrent %s during readiness",
+    async (action) => {
+      const a = await setup();
+      await a.connect();
+      const post = await a.create();
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        const change =
+          action === "delete"
+            ? { action }
+            : {
+                action: "update",
+                replace:
+                  action === "edit" ? { content: ["Current"] } : { "post-status": ["draft"] },
+              };
+        expect((await a.micropub({ ...change, url: post.canonicalUrl })).status).toBe(200);
+        return new Response(null, { status: 200 });
+      });
+      await checkPost(testEnv, jobs[0]!, false);
+      expect(records.map((r) => r.record.text)).toEqual(
+        action === "edit" ? [`Current\n${post.canonicalUrl}`] : [],
+      );
+      expect((await delivery(db, post.id))?.status).toBe(
+        action === "edit" ? "published" : "failed",
+      );
+    },
+  );
+
+  it.each(["disable", "replace", "unpublish"])(
+    "blocks a write after %s during image upload",
+    async (action) => {
+      const a = await setup();
+      await a.connect();
+      const post = await a.create({ photo: ["https://photos.example.org/one.png"] });
+      ready.add(post.canonicalUrl);
+      duringUpload = async () => {
+        if (action === "unpublish")
+          await a.micropub({
+            action: "update",
+            url: post.canonicalUrl,
+            replace: { "post-status": ["draft"] },
+          });
+        else await a.connect(action === "replace", 1, password);
+      };
+      await checkPost(testEnv, jobs[0]!, false);
+      expect(uploads).toBe(1);
+      expect(records).toHaveLength(0);
+      expect(await delivery(db, post.id)).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining("changed"),
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "reconciles a lost write response only for a matching record: %s",
+    async (matches) => {
+      const a = await setup();
+      await a.connect();
+      const post = await a.create({ photo: ["https://photos.example.org/one.png"] });
+      ready.add(post.canonicalUrl);
+      lostResponse = true;
+      await checkPost(testEnv, jobs[0]!, false);
+      expect((await delivery(db, post.id))?.status).toBe("failed");
+      if (!matches) previous!.record = { text: "Different post" };
+      await schedule(testEnv, post, 1);
+      await checkPost(testEnv, jobs[1]!, false);
+      expect(uploads).toBe(1);
+      expect(records).toHaveLength(1);
+      expect(await delivery(db, post.id)).toMatchObject({
+        status: matches ? "published" : "failed",
+        url: matches ? `https://bsky.app/profile/${did}/post/${previous!.rkey}` : null,
+      });
+    },
+  );
 
   it("posse/ISC-12 posse/ISC-13 posse/ISC-14 posse/ISC-15 requires owner retry and exposes only confirmed links", async () => {
     const a = await setup();

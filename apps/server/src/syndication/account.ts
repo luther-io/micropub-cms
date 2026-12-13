@@ -94,10 +94,10 @@ export async function saveConnection(env: Bindings, siteId: string, form: Record
 
 export async function activeSession(env: Bindings, siteId: string, verifyOnly = false) {
   const account = await env.DB.prepare(
-    "SELECT did,encrypted_password FROM bluesky_accounts WHERE site_id=? AND (enabled=1 OR ?=1)",
+    "SELECT did,encrypted_password,revision FROM bluesky_accounts WHERE site_id=? AND (enabled=1 OR ?=1)",
   )
     .bind(siteId, verifyOnly ? 1 : 0)
-    .first<{ did: string; encrypted_password: string }>();
+    .first<{ did: string; encrypted_password: string; revision: number }>();
   if (!account) return null;
   const data = Uint8Array.from(atob(account.encrypted_password), (char) => char.charCodeAt(0));
   const password = await crypto.subtle.decrypt(
@@ -107,7 +107,7 @@ export async function activeSession(env: Bindings, siteId: string, verifyOnly = 
   );
   const session = await login(account.did, new TextDecoder().decode(password));
   if (session.did !== account.did) throw new Error("Bluesky account changed");
-  return session;
+  return { ...session, revision: account.revision };
 }
 
 export async function verifyConnection(

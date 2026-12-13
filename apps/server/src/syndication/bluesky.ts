@@ -137,10 +137,53 @@ function recordKey(post: PostRecord) {
   return key;
 }
 
+const collection = "app.bsky.feed.post";
+type Session = { did: string; accessJwt: string };
+
+// A lost createRecord response is ambiguous. Only RecordNotFound permits a new write.
+export async function confirmedPost(
+  post: PostRecord,
+  session: Session,
+  previousDid: string | null,
+) {
+  const repo = previousDid ?? session.did;
+  const rkey = recordKey(post);
+  const query = new URLSearchParams({ repo, collection, rkey });
+  const response = await fetch(`https://bsky.social/xrpc/com.atproto.repo.getRecord?${query}`, {
+    headers: { Authorization: `Bearer ${session.accessJwt}` },
+    redirect: "manual",
+    signal: AbortSignal.timeout(10000),
+  });
+  const record = await response.json<{
+    error?: string;
+    uri?: string;
+    value?: { $type: string; facets?: { features: { uri?: string; $type: string }[] }[] };
+  }>();
+  if (!response.ok) {
+    if ((response.status === 400 || response.status === 404) && record.error === "RecordNotFound")
+      return null;
+    throw new DeliveryError("Could not check the previous Bluesky post. Try again later.");
+  }
+  if (
+    record.uri !== `at://${repo}/${collection}/${rkey}` ||
+    record.value?.$type !== collection ||
+    !record.value.facets?.some((f) =>
+      f.features.some(
+        (feature) =>
+          feature.$type === "app.bsky.richtext.facet#link" && feature.uri === post.canonicalUrl,
+      ),
+    )
+  ) {
+    throw new DeliveryError("The existing Bluesky record does not match this post.");
+  }
+  return `https://bsky.app/profile/${repo}/post/${rkey}`;
+}
+
 export async function publish(
   post: PostRecord,
-  session: { did: string; accessJwt: string },
+  session: Session,
   images: ImagesBinding,
+  beforeWrite: () => Promise<void>,
 ) {
   async function send(method: string, body: string | ArrayBuffer, type: string) {
     const response = await fetch(`https://bsky.social/xrpc/com.atproto.repo.${method}`, {
@@ -167,21 +210,18 @@ export async function publish(
     }
     if (!uploads.length) throw new DeliveryError("No photos were available.");
   }
-  const collection = "app.bsky.feed.post";
   const record = {
     $type: collection,
     ...blueskyText(post),
     createdAt: new Date().toISOString(),
     ...(uploads.length ? { embed: { $type: "app.bsky.embed.images", images: uploads } } : {}),
   };
-  const response = await send(
-    "createRecord",
-    JSON.stringify({ repo: session.did, collection, rkey: recordKey(post), record }),
-    "application/json",
-  );
+  const rkey = recordKey(post);
+  const body = JSON.stringify({ repo: session.did, collection, rkey, record });
+  await beforeWrite();
+  const response = await send("createRecord", body, "application/json");
   const { uri } = await response.json<{ uri: string }>();
   const prefix = `at://${session.did}/${collection}/`;
-  if (!uri?.startsWith(prefix) || !/^[a-zA-Z0-9_-]+$/.test(uri.slice(prefix.length)))
-    throw new DeliveryError("Bluesky did not confirm the post URL.");
+  if (uri !== prefix + rkey) throw new DeliveryError("Bluesky did not confirm the post URL.");
   return `https://bsky.app/profile/${session.did}/post/${uri.slice(prefix.length)}`;
 }

@@ -6,7 +6,9 @@ Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like 
 
 ## Bluesky syndication
 
-Apply D1 migrations through `0016_bluesky.sql` and deploy the Worker with its `BLUESKY` Workflow binding (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
+Apply D1 migrations through `0017_bluesky_publication.sql` and deploy the Worker with its `BLUESKY` Workflow binding and cleanup schedule (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
+
+Drafts that predate the migration are excluded because they may have been public before. New drafts qualify on first publication. Cleanup marks interrupted deliveries failed for manual retry; it never sends posts.
 
 Use public HTTPS permalinks and photo URLs. New publications wait up to 15 minutes for the public page. Check **Post Details** for the Bluesky link or failure reason. After resolving a failure, use **Retry Bluesky**. The Micropub source response includes successful links in `properties.syndication`.
 

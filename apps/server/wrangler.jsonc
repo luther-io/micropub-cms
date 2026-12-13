@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "micropub-cms",
   "main": "src/index.ts",
+  "triggers": { "crons": ["*/5 * * * *"] },
   "workflows": [
     { "name": "micropub-cms-local-bluesky", "binding": "BLUESKY", "class_name": "BlueskyWorkflow" },
   ],
