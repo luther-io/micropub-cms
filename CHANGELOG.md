@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.9](https://github.com/luther-io/micropub-cms/compare/v0.0.8...v0.0.9) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** override vulnerable css-what versions ([109327c](https://github.com/luther-io/micropub-cms/commit/109327cdc0c7e04f063a57d230c03bfa0e7e39e3))
+* **deps:** override vulnerable css-what versions ([de52408](https://github.com/luther-io/micropub-cms/commit/de52408497b43081ffef0ea8b953abff1e563509))
+
 ## [0.0.8](https://github.com/luther-io/micropub-cms/compare/v0.0.7...v0.0.8) (2026-12-11)
 
 
