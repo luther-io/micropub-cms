@@ -70,7 +70,7 @@ import {
   threadsConnection,
   verifyThreads,
 } from "../syndication/threads";
-import { deliveries, retryDelivery } from "../syndication/dispatch";
+import { deliveries, deliverySummaries, retryDelivery } from "../syndication/dispatch";
 import { publication, startWait } from "../syndication/publication";
 
 export interface AdminRouteDeps {
@@ -881,6 +881,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminPostsPage({
         site,
         posts: items,
+        summaries: await deliverySummaries(
+          c.env.DB,
+          items.map((post) => post.id),
+        ),
         paging,
         csrfToken,
         showSettings: user.role === "super_admin",

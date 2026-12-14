@@ -444,6 +444,7 @@ describe("Bluesky POSSE", () => {
     });
     expect(records).toHaveLength(0);
     expect(await a.view(`posts/note/${post.slug}/`)).toContain("15 minutes");
+    expect(await a.view("posts/")).toContain("Bluesky · Publication failed");
   });
 
   it("posse/ISC-5 posse/ISC-8 shares each live article, bookmark and reply independently", async () => {
@@ -742,6 +743,33 @@ describe("Bluesky POSSE", () => {
       });
     },
   );
+
+  it("shows each post's delivery outcomes and links on the admin list", async () => {
+    const a = await setup();
+    await a.create({ content: ["Before sharing"] });
+    await a.connect();
+    const post = await a.create({ "bookmark-of": ["https://example.org/story"] });
+    const waiting = await a.view("posts/");
+    expect(waiting).toContain("Not syndicated");
+    expect(waiting).toContain("Bluesky · Waiting for site");
+    ready.add(post.canonicalUrl);
+    await checkPost(testEnv, jobs[0]!, false);
+    await db
+      .prepare(`INSERT INTO destination_deliveries(post_id,destination,status,attempt,updated_at)
+      VALUES (?,'threads','failed',1,?), (?,'other','sending',1,?)`)
+      .bind(post.id, post.updatedAt, post.id, post.updatedAt)
+      .run();
+    const list = await a.view("posts/");
+    const row = list.split("</article>")[0]!;
+    expect(row).toContain("Bluesky · Shared");
+    expect(row).toContain(`href="https://bsky.app/profile/${did}/post/${records[0]!.rkey}"`);
+    expect(row).toContain(
+      `class="tag tag-danger" href="${a.path}posts/bookmark/${post.slug}/">Threads · Failed`,
+    );
+    expect(row).toContain("Other · Sending");
+    expect(list.match(/Bluesky · Shared/g)).toHaveLength(1);
+    expect(list).not.toContain("Waiting for site");
+  });
 
   it.each(["bluesky", "test"])(
     "posse/ISC-23 isolates a %s failure, replay and retry",

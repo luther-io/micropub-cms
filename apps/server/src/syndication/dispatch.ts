@@ -18,6 +18,29 @@ type SendJob = Job & { destination: string };
 type Adapter = (env: Bindings, current: PostRecord, state: Delivery) => Promise<string>;
 export const adapters: ReadonlyMap<string, Adapter> = new Map([["bluesky", sendBluesky]]);
 
+export type DeliverySummary = Pick<Delivery, "destination" | "status" | "url"> & {
+  publication: "waiting" | "ready" | "failed";
+};
+
+export async function deliverySummaries(db: D1Database, postIds: string[]) {
+  const summaries = new Map<string, DeliverySummary[]>();
+  if (!postIds.length) return summaries;
+  const { results } = await db
+    .prepare(`
+    SELECT d.post_id, d.destination, d.status, d.url, w.status AS publication
+    FROM destination_deliveries d JOIN publication_waits w ON w.post_id=d.post_id
+    WHERE d.post_id IN (SELECT value FROM json_each(?)) AND w.status!='skipped'
+    ORDER BY d.post_id, d.destination`)
+    .bind(JSON.stringify(postIds))
+    .all<DeliverySummary & { post_id: string }>();
+  for (const row of results) {
+    const group = summaries.get(row.post_id);
+    if (group) group.push(row);
+    else summaries.set(row.post_id, [row]);
+  }
+  return summaries;
+}
+
 export async function deliveries(db: D1Database, postId: string) {
   return (
     await db
