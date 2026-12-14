@@ -54,22 +54,50 @@ export function consumeAuthorization(db: D1Database, session: string, state: str
   );
 }
 
-async function request<T>(path: string, init: RequestInit) {
+type Stage = "code" | "exchange" | "profile";
+
+export class ThreadsRequestError extends Error {
+  constructor(stage: Stage, status?: number, code?: number, subcode?: number) {
+    const parts = ["failed", stage];
+    for (const value of [status, code, subcode]) {
+      if (!Number.isSafeInteger(value)) break;
+      parts.push(String(value));
+    }
+    super(parts.join("-"));
+  }
+}
+
+async function request<T>(stage: Stage, path: string, init: RequestInit) {
   const response = await fetch(graph + path, {
     ...init,
     redirect: "manual",
     signal: AbortSignal.timeout(10000),
+  }).catch(() => {
+    throw new ThreadsRequestError(stage);
   });
-  if (!response.ok) throw new Error("Threads request failed");
-  return response.json<T>();
+  const data = await response
+    .json<{ error?: { code?: number; error_subcode?: number } }>()
+    .catch(() => null);
+  if (!response.ok || !data || data.error)
+    throw new ThreadsRequestError(
+      stage,
+      response.status,
+      data?.error?.code,
+      data?.error?.error_subcode,
+    );
+  return data as T;
 }
 
 async function profile(token: string) {
-  const user = await request<{ id: string; username: string }>("/v1.0/me?fields=id,username", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const user = await request<{ id: string; username: string }>(
+    "profile",
+    "/v1.0/me?fields=id,username",
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
   if (!/^\d+$/.test(user.id) || typeof user.username !== "string" || !user.username.trim())
-    throw new Error("Invalid Threads profile");
+    throw new ThreadsRequestError("profile");
   return user;
 }
 
@@ -80,8 +108,9 @@ export async function connectThreads(
   revision: number,
   code: string,
 ) {
-  const short = await request<{ access_token: string }>("/oauth/access_token", {
+  const short = await request<{ access_token: string }>("code", "/oauth/access_token", {
     method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_id: app.clientId,
       client_secret: app.secret,
@@ -90,16 +119,17 @@ export async function connectThreads(
       code,
     }),
   });
-  if (!short.access_token) return false;
+  if (!short.access_token) throw new ThreadsRequestError("code");
   const query = new URLSearchParams({ grant_type: "th_exchange_token", client_secret: app.secret });
   const token = await request<{ access_token: string; expires_in: number }>(
+    "exchange",
     `/access_token?${query}`,
     {
       headers: { Authorization: `Bearer ${short.access_token}` },
     },
   );
   if (!token.access_token || !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0)
-    return false;
+    throw new ThreadsRequestError("exchange");
   const user = await profile(token.access_token);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(

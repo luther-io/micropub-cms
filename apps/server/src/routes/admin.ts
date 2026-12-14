@@ -65,6 +65,7 @@ import {
   authorizeThreads,
   callbackPath,
   connectThreads,
+  ThreadsRequestError,
   consumeAuthorization,
   threadsApp,
   threadsConnection,
@@ -772,14 +773,16 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const site = await getAppRepos(c).sites.findById(pending.site_id);
     if (!site || site.userId !== c.get("sessionUser").id) return c.notFound();
     const code = c.req.query("code");
-    const ok =
-      code &&
-      !c.req.query("error") &&
-      (await connectThreads(c.env, client, site.id, pending.revision, code).catch(() => false));
-    return c.redirect(
-      `${siteViewerPath(site.slug)}edit/?threads=${ok ? "verified" : "failed"}#threads`,
-      303,
-    );
+    let notice = "failed-consent";
+    if (code && !c.req.query("error")) {
+      try {
+        const saved = await connectThreads(c.env, client, site.id, pending.revision, code);
+        notice = saved ? "verified" : "failed-conflict";
+      } catch (error) {
+        notice = error instanceof ThreadsRequestError ? error.message : "failed-save";
+      }
+    }
+    return c.redirect(`${siteViewerPath(site.slug)}edit/?threads=${notice}#threads`, 303);
   });
 
   app.post(

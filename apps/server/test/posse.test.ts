@@ -241,6 +241,33 @@ describe("Threads connection", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it.each(["code exchange", "long-lived token exchange", "profile lookup"])(
+    "identifies a failed Threads %s without exposing provider data",
+    async (stage) => {
+      const a = await setup("Garden", undefined, worker);
+      const state = await connect(a);
+      if (stage !== "code exchange")
+        vi.mocked(fetch).mockResolvedValueOnce(Response.json({ access_token: "short" }));
+      if (stage === "profile lookup")
+        vi.mocked(fetch).mockResolvedValueOnce(
+          Response.json({ access_token: "long", expires_in: 3600 }),
+        );
+      vi.mocked(fetch).mockResolvedValueOnce(
+        Response.json(
+          {
+            error: { code: 1, error_subcode: 36006, message: "sensitive-sentinel" },
+          },
+          { status: 400 },
+        ),
+      );
+      const location = (await callback(a.cookieHeader, state)).headers.get("location")!;
+      const html = await a.view(location.slice(a.path.length));
+      expect(html).toContain(`Threads ${stage} failed (HTTP 400, Meta 1/36006)`);
+      expect(location + html).not.toContain("sensitive-sentinel");
+      expect(await db.prepare("SELECT site_id FROM threads_accounts").first()).toBeNull();
+    },
+  );
+
   it("posse/ISC-29 stores only encrypted access, verifies the saved identity and leaves publishing off", async () => {
     const a = await setup("Garden", undefined, worker);
     const other = await setup("Trees", undefined, worker);

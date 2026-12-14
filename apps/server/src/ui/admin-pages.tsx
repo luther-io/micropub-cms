@@ -302,6 +302,28 @@ export interface AdminSiteEditPageProps {
   editRevision?: string;
 }
 
+function threadsFailure(notice?: string) {
+  if (!notice?.startsWith("failed")) return;
+  if (notice === "failed-consent")
+    return "Threads did not return authorization. Start a new connection and allow access.";
+  if (notice === "failed-conflict")
+    return "The saved Threads account changed. Reload before reconnecting.";
+  if (notice === "failed-save")
+    return "The CMS could not save the Threads connection. Check Worker configuration and database access.";
+  const match = /^failed-(code|exchange|profile)(?:-(\d{3})(?:-(\d+)(?:-(\d+))?)?)?$/.exec(notice);
+  if (!match) return "Could not verify Threads. Reconnect and authorize the account.";
+  const [, stage, status, code, subcode] = match;
+  const label =
+    stage === "code"
+      ? "code exchange"
+      : stage === "exchange"
+        ? "long-lived token exchange"
+        : "profile lookup";
+  const meta = code ? `, Meta ${code}${subcode ? `/${subcode}` : ""}` : "";
+  const detail = status ? ` (HTTP ${status}${meta})` : "";
+  return `Threads ${label} failed${detail}. ${stage === "profile" ? "Check threads_basic access." : "Check the Threads app credentials and start a new connection."}`;
+}
+
 export function renderAdminSiteEditPage({
   threads,
   threadsNotice,
@@ -325,6 +347,7 @@ export function renderAdminSiteEditPage({
   editRevision = String(site.editRevision),
 }: AdminSiteEditPageProps): string {
   const sitePath = siteViewerPath(site.slug);
+  const threadsError = threadsFailure(threadsNotice);
   const siteFieldId = `site-${site.id}`;
   const deleteDialogId = `delete-site-${site.id}`;
   return renderDocument(
@@ -496,11 +519,11 @@ export function renderAdminSiteEditPage({
             ) : (
               <p>Not connected</p>
             )}
-            {threadsNotice === "failed" && (
+            {threadsError && (
               <StatusBanner
                 notice={{
                   tone: "error",
-                  text: "Could not verify Threads. Reconnect and authorize the account.",
+                  text: threadsError,
                 }}
               />
             )}
