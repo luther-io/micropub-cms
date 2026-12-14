@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.0.10](https://github.com/luther-io/micropub-cms/compare/v0.0.9...v0.0.10) (2026-12-14)
+
+
+### Features
+
+* **posse:** check publication once per post before sharing ([58f8c93](https://github.com/luther-io/micropub-cms/commit/58f8c93c309187fa0b5f8adde0eaa7521b784d23))
+* **posse:** dispatch ready posts independently per destination ([9a2e04f](https://github.com/luther-io/micropub-cms/commit/9a2e04fa10ed31266ad545844aa48341c18df6dc))
+* **posse:** isolate delivery status and owner retries per destination ([5f712dd](https://github.com/luther-io/micropub-cms/commit/5f712dd17de1807ede577f6745fd42d45aaa56d1))
+* **posse:** share new posts on Bluesky once their public links work ([7b70b12](https://github.com/luther-io/micropub-cms/commit/7b70b125381652de0ac0075d3ffbceb0d844fd89))
+* **posse:** share one publication wait across destinations and support deployment events ([39be033](https://github.com/luther-io/micropub-cms/commit/39be033c29a095f816e3b41304acb57ecdf4d77b))
+* **posse:** syndicate published posts to Bluesky after permalinks go live ([8026483](https://github.com/luther-io/micropub-cms/commit/802648316494c347d5239d806cd7feb4d9eb2dc3))
+
+
+### Bug Fixes
+
+* **posse:** guard Bluesky writes and recover interrupted deliveries on manual retry ([bacbefa](https://github.com/luther-io/micropub-cms/commit/bacbefad96dff2793bfcf30d9df513a17b5d6056))
+* **posse:** preserve article excerpts, validate photo redirects and bound workflow names ([65d3e0b](https://github.com/luther-io/micropub-cms/commit/65d3e0b56cbe50a3bd9d7685e0af3a1140ce12be))
+* **posse:** preserve deployment compatibility and improve Bluesky formatting and feedback ([1dd81f8](https://github.com/luther-io/micropub-cms/commit/1dd81f87ece33857bdf9881b476d7e07621d69d7))
+
 ## [0.0.9](https://github.com/luther-io/micropub-cms/compare/v0.0.8...v0.0.9) (2026-12-13)
 
 
