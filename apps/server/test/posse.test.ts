@@ -26,7 +26,13 @@ import {
 async function delivery(database: D1Database, id: string) {
   return (await deliveries(database, id)).find((row) => row.destination === "bluesky");
 }
-import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageBytes } from "./helpers";
+import {
+  createMockGitHubClient,
+  loginViaMockGitHub,
+  resetDb,
+  sampleImageBytes,
+  sampleImageFile,
+} from "./helpers";
 
 const bindings = env as unknown as Bindings;
 const db = bindings.DB;
@@ -202,11 +208,30 @@ async function setup(
     expect(res.status).toBe(201);
     return (await posts.findByUrl(site.id, res.headers.get("location")!))!;
   };
-  return { admin, path, site, connect, view, form, micropub, create, cookieHeader };
+  const upload = async () => {
+    const body = new FormData();
+    body.set("file", sampleImageFile("image/png", "tree.png"));
+    const response = await app.fetch(
+      new Request(origin + "/media", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      }),
+      worker,
+    );
+    expect(response.status).toBe(201);
+    return response.headers.get("location")!;
+  };
+  return { admin, path, site, connect, view, form, micropub, create, cookieHeader, upload };
 }
 
 describe("Threads connection", () => {
-  const worker = { ...testEnv, THREADS_APP_ID: "123456", THREADS_APP_SECRET: "test-meta-secret" };
+  const worker = {
+    ...testEnv,
+    MEDIA_BASE_URL: "https://media.example.org/media-files",
+    THREADS_APP_ID: "123456",
+    THREADS_APP_SECRET: "test-meta-secret",
+  };
   const connect = async (a: Awaited<ReturnType<typeof setup>>) => {
     const response = await a.form("threads/", { action: "connect" });
     expect(response.status).toBe(303);
@@ -336,6 +361,7 @@ describe("Threads connection", () => {
     );
     const previousFetch = vi.mocked(fetch).getMockImplementation()!;
     const containers: Record<string, string>[] = [];
+    const statuses: (string | number)[] = [];
     const published: string[] = [];
     const permalink = "https://www.threads.com/@gardener/post/AbC_123";
     const meta = {
@@ -348,7 +374,12 @@ describe("Threads connection", () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input));
       if (url.hostname !== "graph.threads.com") return previousFetch(input, init);
-      if (new Headers(init?.headers).get("Authorization") !== "Bearer long")
+      const debug = url.pathname === "/debug_token";
+      const authorization = debug ? "Bearer TH|123456|test-meta-secret" : "Bearer long";
+      if (
+        new Headers(init?.headers).get("Authorization") !== authorization ||
+        (debug && url.searchParams.get("input_token") !== "long")
+      )
         return new Response(null, { status: 401 });
       const fields = new URLSearchParams(String(init?.body));
       switch (url.pathname) {
@@ -375,8 +406,12 @@ describe("Threads connection", () => {
         default:
           if (!/^\/v1\.0\/\d+$/.test(url.pathname)) throw new Error("Unexpected endpoint");
           await meta.beforePublish?.();
+          const status = statuses.shift();
+          if (typeof status === "number") return new Response(null, { status });
           return Response.json({
-            status: published.includes(url.pathname.split("/").pop()!) ? "PUBLISHED" : "FINISHED",
+            status:
+              status ??
+              (published.includes(url.pathname.split("/").pop()!) ? "PUBLISHED" : "FINISHED"),
           });
       }
     });
@@ -386,7 +421,7 @@ describe("Threads connection", () => {
         revision: String(revision),
         ...(enabled ? { enabled: "1" } : {}),
       });
-    return { ...a, save, meta, containers, published, permalink };
+    return { ...a, save, meta, containers, published, permalink, statuses };
   }
 
   it("posse/ISC-32 requires explicit permission and a current revision; disabling works after expiry", async () => {
@@ -432,7 +467,11 @@ describe("Threads connection", () => {
     expect(a.containers[1]?.text).toBe(`Hello\n${target}\n${bookmark.canonicalUrl}`);
     expect(a.containers[2]?.text).toBe(`Hello\n${target}\n${reply.canonicalUrl}`);
     expect(a.containers[3]?.text).toContain(`…\n${note.canonicalUrl}`);
-    expect(Array.from(a.containers[3]!.text!)).toHaveLength(500);
+    const emojiText = a.containers[3]!.text!;
+    expect(emojiText).toMatch(/^🌲+…\n/u);
+    const cost = new TextEncoder().encode(emojiText.replace("…", ".")).length;
+    expect(cost).toBeLessThanOrEqual(500);
+    expect(cost).toBeGreaterThan(496);
     expect(a.containers[4]).toMatchObject({
       media_type: "IMAGE",
       image_url: photo,
@@ -445,6 +484,91 @@ describe("Threads connection", () => {
       children: "6,7",
       text: `Hello\n${carousel.canonicalUrl}`,
     });
+  });
+
+  it("posse/ISC-32 gives Meta a public JPEG for uploaded WebP photos and bounds alt text", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const value = await a.upload();
+    expect(value).toMatch(/-w960\.webp$/);
+    const single = await a.create({ photo: [{ value, alt: "a".repeat(1000) }] });
+    const album = await a.create({
+      photo: [{ value, alt: "a".repeat(1001) }, "https://photos.example.org/two.jpg"],
+    });
+    for (const post of [single, album]) ready.add(post.canonicalUrl);
+    for (const job of jobs) await checkPost(worker, job, false);
+    const url = value.replace(/\.webp$/, "-threads.jpg");
+    expect(a.containers[0]).toMatchObject({ image_url: url, alt_text: "a".repeat(1000) });
+    expect(a.containers[1]).toMatchObject({
+      image_url: url,
+      alt_text: "a".repeat(999) + "…",
+      is_carousel_item: "true",
+    });
+    const jpeg = await app.fetch(new Request(url), worker);
+    expect(jpeg.status).toBe(200);
+    expect(jpeg.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await jpeg.arrayBuffer()).slice(0, 3)).toEqual(
+      new Uint8Array([255, 216, 255]),
+    );
+  });
+
+  it("posse/ISC-32 reserves link slots for the original target and permalink", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const target = "https://example.org/original";
+    const links = ["a", "a", "b", "c", "d", "e"].map((path) => `https://example.org/${path}`);
+    const post = await a.create({ "in-reply-to": [target], content: [links.join(" ")] });
+    ready.add(post.canonicalUrl);
+    await checkPost(worker, jobs[0]!, false);
+    expect(a.containers[0]?.text).toBe(
+      `${links.slice(0, 4).join(" ")}…\n${target}\n${post.canonicalUrl}`,
+    );
+  });
+
+  it.each(["slow", "unavailable"])(
+    "posse/ISC-14 resumes the same carousel after a %s status check",
+    async (scenario) => {
+      const a = await publishingSite();
+      await a.save();
+      const post = await a.create({
+        photo: ["https://photos.example.org/one.jpg", "https://photos.example.org/two.jpg"],
+      });
+      ready.add(post.canonicalUrl);
+      if (scenario === "slow") {
+        a.statuses.push("IN_PROGRESS", "IN_PROGRESS");
+        const timer = globalThis.setTimeout;
+        vi.spyOn(globalThis, "setTimeout").mockImplementation((fn, ms, ...args) =>
+          timer(fn, ms === 30000 ? 0 : ms, ...args),
+        );
+      } else a.statuses.push(503);
+      await checkPost(worker, jobs[0]!, false);
+      expect(a.published).toEqual([]);
+      expect((await deliveries(db, post.id))[0]?.status).toBe("failed");
+      expect(await retryDelivery(worker, post, "threads", 1)).toBe(true);
+      await checkPost(worker, jobs[1]!, false);
+      expect(a.containers).toHaveLength(3);
+      expect(a.published).toEqual(["3"]);
+      expect((await deliveries(db, post.id))[0]?.url).toBe(a.permalink);
+    },
+  );
+
+  it("posse/ISC-26 recovers the original Threads permalink after a lost response and edit", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const post = await a.create();
+    ready.add(post.canonicalUrl);
+    a.meta.loseResponse = true;
+    await checkPost(worker, jobs[0]!, false);
+    const edited = await posts.update(post.id, post.siteId, {
+      content: "After edit",
+      updatedAt: new Date(Date.parse(post.updatedAt) + 1).toISOString(),
+    });
+    a.meta.loseResponse = false;
+    expect(await retryDelivery(worker, edited!, "threads", 1)).toBe(true);
+    await checkPost(worker, jobs[1]!, false);
+    expect(a.containers).toHaveLength(1);
+    expect(a.published).toEqual(["1", "1"]);
+    expect((await deliveries(db, post.id))[0]?.url).toBe(a.permalink);
   });
 
   it("posse/ISC-32 reconciles a lost publish response without duplicating a container, site probe or Bluesky post", async () => {

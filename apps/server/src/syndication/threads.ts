@@ -201,11 +201,14 @@ export async function setThreadsEnabled(
 ) {
   if (enabled) {
     const session = await threadsSession(env, siteId, revision);
-    if (!session) return "failed";
+    const app = threadsApp(env);
+    if (!session || !app) return "failed";
+    // Meta permits user-token introspection only for testers. Use the app's
+    // server-side credential for the caller, leaving the user token as input.
     const { data } = await request<{ data: { is_valid: boolean; scopes: string[] } }>(
       "permissions",
       `/debug_token?${new URLSearchParams({ input_token: session.token })}`,
-      { headers: { Authorization: `Bearer ${session.token}` } },
+      { headers: { Authorization: `Bearer TH|${app.clientId}|${app.secret}` } },
     );
     if (
       data?.is_valid !== true ||

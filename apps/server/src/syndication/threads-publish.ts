@@ -1,7 +1,7 @@
 import type { Bindings } from "../env";
-import { assertSafeDeployWebhookUrl } from "../http-url";
 import type { PostRecord } from "../posts/types";
-import { DeliveryError, shorten, socialContent } from "./content";
+import { DeliveryError } from "./content";
+import { threadsPhotos, threadsText } from "./threads-content";
 import type { Delivery } from "./dispatch";
 import { request, threadsSession, ThreadsRequestError } from "./threads";
 
@@ -11,31 +11,10 @@ interface Write {
   media_id: string | null;
 }
 
-function threadsText(post: PostRecord) {
-  const { body, links } = socialContent(post);
-  const suffix = links.join("\n");
-  if (suffix.length > 500) throw new DeliveryError("The links exceed the Threads character limit.");
-  if (!body || suffix.length >= 499) return suffix;
-  const prefix = shorten(body, 498 - suffix.length);
-  return `${prefix}\n${suffix}`;
-}
-
 function requireId(id: unknown) {
   if (typeof id !== "string" || !/^[1-9]\d*$/.test(id))
     throw new DeliveryError("Threads did not confirm an ID. Check Threads before retrying.");
   return id;
-}
-
-function photoFields(photo: PostRecord["photos"][number]) {
-  try {
-    return {
-      image_url: assertSafeDeployWebhookUrl(photo.value).href,
-      alt_text: photo.alt ?? "",
-      media_type: "IMAGE",
-    };
-  } catch {
-    throw new DeliveryError("Threads requires public HTTPS photo URLs.");
-  }
 }
 
 const changed = "The post or Threads account changed. Review both before retrying.";
@@ -56,7 +35,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
 
   // Persist the single-use container before publishing. Reusing it after a lost
   // response returns the existing media ID rather than creating a second post.
-  async function guard(container: string | null) {
+  async function guard(container: string | null, version: string | null = post.updatedAt) {
     const result = await env.DB.prepare(`UPDATE threads_writes SET container_id=?, post_version=?
       WHERE post_id=? AND account_id=? AND EXISTS (
         SELECT 1 FROM posts p JOIN threads_accounts a ON a.site_id=p.site_id
@@ -66,7 +45,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         AND d.status='sending' AND d.attempt=?)`)
       .bind(
         container,
-        post.updatedAt,
+        version,
         post.id,
         id,
         post.updatedAt,
@@ -92,7 +71,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
   async function prepare() {
     const text = threadsText(post);
     if (post.type !== "photo") return create({ media_type: "TEXT", text });
-    const photos = post.photos.slice(0, 4).map(photoFields);
+    const photos = await threadsPhotos(env, post);
     if (!photos.length) throw new DeliveryError("No photos available for Threads.");
     if (photos.length === 1) return create({ ...photos[0]!, text });
     const children = [];
@@ -111,12 +90,19 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     let media = saved.media_id;
     if (!media) {
       let container = saved.container_id;
+      let version = saved.post_version;
       let eligibility = container ? await status(container) : null;
-      if (!container || eligibility === "EXPIRED" || eligibility === "ERROR") {
+      if (
+        !container ||
+        eligibility === "EXPIRED" ||
+        eligibility === "ERROR" ||
+        (eligibility === "FINISHED" && version !== post.updatedAt)
+      ) {
         container = await prepare();
+        version = post.updatedAt;
+        // Save only the parent, before the first fallible status lookup.
+        await guard(container);
         eligibility = await status(container);
-      } else if (saved.post_version !== post.updatedAt) {
-        throw new DeliveryError(changed);
       }
       if (eligibility === "IN_PROGRESS") {
         await new Promise((resolve) => setTimeout(resolve, 30000));
@@ -126,7 +112,11 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         throw new DeliveryError(
           "Threads could not finish processing the post. Check the media and retry later.",
         );
-      await guard(container);
+      // A previously processing container may have finished during the wait.
+      // Only PUBLISHED can recover an older version without sending stale content.
+      if (eligibility !== "PUBLISHED" && version !== post.updatedAt)
+        throw new DeliveryError(changed);
+      await guard(container, version);
       const published = await request<{ id: string }>("publish", `/v1.0/${id}/threads_publish`, {
         method: "POST",
         headers,
