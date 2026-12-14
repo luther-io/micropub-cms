@@ -1,4 +1,4 @@
-# POSSE: shared publication readiness and Bluesky — ISA
+# POSSE: shared publication, Bluesky and Threads — ISA
 
 ## Ideal State
 
@@ -6,11 +6,11 @@ I connect my Bluesky account once in **Edit Site → Syndication** and turn on o
 
 My website tells the CMS when a production deployment succeeds. The CMS checks each waiting Post's public link once for that deployment, regardless of how many destinations I enable. A single build can publish several Posts. Sites without deployment notifications still work by checking their links periodically.
 
-In **Post Details** I can tell whether the CMS is waiting for the website or a specific destination failed. I can open each successful social post or retry just the failure.
+In **Posts** I can see which destinations shared each Post. In **Post Details** I can distinguish a website problem from a destination failure and retry just the failure. I can connect and verify Threads separately before enabling publishing.
 
 ## Constraints
 
-- One Bluesky account per Site. No per-Post or per-type controls, separate configuration screen, or changes to Outpost. Bluesky remains the only live destination in this phase; use a test destination to verify independence.
+- One account per Site and destination. No per-Post or per-type controls, separate configuration screen, or changes to Outpost. Bluesky is live. Threads is connection-only; use a test destination to verify independent delivery.
 - Preserve the existing build hook. Use the Site's public permalink for both readiness checks and reader links.
 - Publish once. No automatic social retries, historical backfill, edit or deletion sync, generated summaries, or multi-post threads.
 - Keep credentials Site-scoped. Encrypt app passwords at rest and never log secrets. Keep D1 migrations additive.
@@ -67,31 +67,33 @@ In **Post Details** I can tell whether the CMS is waiting for the website or a s
 - **posse/ISC-25** — Existing Bluesky delivery history survives migration without backfill. — eval: test: migrate legacy drafts, skipped, waiting, interrupted, failed and confirmed rows; check links, retry eligibility and absence of duplicate sends.
 - **posse/ISC-26** — Manual retry reconciles an uncertain remote write before creating another record. — eval: test: lose the response after acceptance and confirm that only a matching remote record restores the URL without uploading or posting again.
 
+### Production probes, Threads and admin visibility
+
+- **posse/ISC-27** — Permalink requests and redirects identify `Micropub-CMS/1.0` and accept `text/html`. A final HTTP 403 is visible in the failure reason and prevents sharing. — eval: test both headers on every hop and a blocked final probe.
+- **posse/ISC-28** — Threads authorization requires a CSRF-protected start and single-use state bound to the initiating session and Site. — eval: reject invalid CSRF, another session, expired state and replay after denial or success.
+- **posse/ISC-29** — Connecting stores a Site-specific encrypted token. Verification checks the saved identity; failed reconnection preserves the prior account. Connection alone schedules no sharing. — eval: mock Meta, inspect storage, two Site editors, verification requests and scheduled jobs.
+- **posse/ISC-30** — A real Threads tester can authorize, reload the expected username and expiry, and verify the saved account. — eval: complete the live HTTPS callback and verify again from Edit Site.
+- **posse/ISC-31** — Posts shows independent delivery outcomes for each recorded destination. — eval: [admin-ui/ISC-14](./admin-ui.md#ideal-state-criteria).
+- **posse/ISC-32** — A Site owner can opt into Threads publishing for all five types with one default-off switch. — eval: test shared readiness, current eligibility, mixed results, confirmed links and manual reconciliation after ambiguous writes; confirm a live share.
+
 ## Status
 
-- posse/ISC-1 — untested
-- posse/ISC-2 — untested
-- posse/ISC-3 — untested
-- posse/ISC-4 — untested
-- posse/ISC-5 — untested
-- posse/ISC-6 — untested
-- posse/ISC-7 — untested
-- posse/ISC-8 — untested
-- posse/ISC-9 — untested
-- posse/ISC-10 — untested
-- posse/ISC-11 — untested
-- posse/ISC-12 — untested
-- posse/ISC-13 — untested
-- posse/ISC-14 — untested
-- posse/ISC-15 — untested
-- posse/ISC-16 — untested
-- posse/ISC-17 — untested
-- posse/ISC-18 — untested
-- posse/ISC-19 — untested
-- posse/ISC-20 — untested
-- posse/ISC-21 — untested
-- posse/ISC-22 — untested
-- posse/ISC-23 — untested
-- posse/ISC-24 — untested
-- posse/ISC-25 — untested
-- posse/ISC-26 — untested
+2026-12-14 — Automated evidence: [POSSE integration tests](../../apps/server/test/posse.test.ts) via `pnpm check`. Provider calls in these tests are mocked.
+
+- posse/ISC-1–3 — pass for connection, default-off and encrypted storage; credential exposure checks cover the tested paths.
+- posse/ISC-4–7 — pass for first publication, shared waits, expiry and eligibility.
+- posse/ISC-8–11 — pass for all five formats, Unicode, native photos and repeat publication protection.
+- posse/ISC-12–15 — pass for owner retry, Post Details and confirmed API links.
+- posse/ISC-16 — partial: interrupted scheduling covered; [forced rollback pending](https://github.com/luther-io/micropub-cms/issues/162).
+- posse/ISC-17 — pass with a simulated event source.
+- posse/ISC-18–19 — blocked: [Pages callbacks](https://github.com/luther-io/micropub-cms/issues/147) await [real event evidence](https://github.com/luther-io/micropub-cms/issues/143).
+- posse/ISC-20 — blocked: [Workers Builds capture](../../apps/server/test/fixtures/posse/README.md) confirms redelivery but lacks proof of production deployment. [Queue integration](https://github.com/luther-io/micropub-cms/issues/146) remains pending.
+- posse/ISC-21–22 — pass at the shared handler with simulated deployments, including concurrent replay and stale events. Live adapters remain pending.
+- posse/ISC-23–24 — pass for independent dispatch, replay and changes during readiness or upload.
+- posse/ISC-25 — untested against a [populated legacy database](https://github.com/luther-io/micropub-cms/issues/162).
+- posse/ISC-26 — pass for matching and mismatched remote records after a lost response.
+- posse/ISC-27 — pass: [probe fix](https://github.com/luther-io/micropub-cms/pull/152) tested; an article reached Bluesky in production.
+- posse/ISC-28–29 — pass with mocked Meta responses in [Threads connection](https://github.com/luther-io/micropub-cms/pull/155).
+- posse/ISC-30 — blocked: Meta displayed “Service Unavailable” before callback. [Live verification](https://github.com/luther-io/micropub-cms/issues/160) pending.
+- posse/ISC-31 — pass: [Posts list](https://github.com/luther-io/micropub-cms/pull/157) tested with mixed delivery records.
+- posse/ISC-32 — planned: [Threads publishing](https://github.com/luther-io/micropub-cms/issues/161).

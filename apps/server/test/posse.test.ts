@@ -225,7 +225,7 @@ describe("Threads connection", () => {
       worker,
     );
 
-  it("binds authorization to the initiating session and consumes state even on denial", async () => {
+  it("posse/ISC-28 binds authorization to the initiating session and consumes state even on denial", async () => {
     const a = await setup("Garden", undefined, worker);
     const other = await setup("Trees", undefined, worker);
     expect((await a.form("threads/", { action: "connect", csrf_token: "bad" })).status).toBe(403);
@@ -241,7 +241,7 @@ describe("Threads connection", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("stores only encrypted access, verifies the saved identity and leaves publishing off", async () => {
+  it("posse/ISC-29 stores only encrypted access, verifies the saved identity and leaves publishing off", async () => {
     const a = await setup("Garden", undefined, worker);
     const other = await setup("Trees", undefined, worker);
     const state = await connect(a);
@@ -517,7 +517,7 @@ describe("Bluesky POSSE", () => {
     }
   });
 
-  it("records first publication even if scheduling never starts, and recovers abandoned sends", async () => {
+  it("posse/ISC-16 records first publication even if scheduling never starts, and recovers abandoned sends", async () => {
     const a = await setup();
     await a.connect();
     const draft = await a.create({ "post-status": ["draft"] });
@@ -623,7 +623,7 @@ describe("Bluesky POSSE", () => {
     expect(records).toHaveLength(1);
   });
 
-  it("identifies HTML probes to sites that reject incomplete requests, including redirects", async () => {
+  it("posse/ISC-27 identifies HTML probes to sites that reject incomplete requests, including redirects", async () => {
     const a = await setup();
     await a.connect();
     const post = await a.create();
@@ -639,7 +639,7 @@ describe("Bluesky POSSE", () => {
     expect(records).toHaveLength(1);
   });
 
-  it("reports a blocked final permalink check without sending", async () => {
+  it("posse/ISC-27 reports a blocked final permalink check without sending", async () => {
     const a = await setup();
     await a.connect();
     const post = await a.create();
@@ -671,7 +671,7 @@ describe("Bluesky POSSE", () => {
   });
 
   it.each(["edit", "delete", "unpublish"])(
-    "rechecks the post after a concurrent %s during readiness",
+    "posse/ISC-24 rechecks the post after a concurrent %s during readiness",
     async (action) => {
       const a = await setup();
       await a.connect();
@@ -697,7 +697,7 @@ describe("Bluesky POSSE", () => {
   );
 
   it.each(["disable", "replace", "unpublish"])(
-    "blocks a write after %s during image upload",
+    "posse/ISC-24 blocks a write after %s during image upload",
     async (action) => {
       const a = await setup();
       await a.connect();
@@ -723,7 +723,7 @@ describe("Bluesky POSSE", () => {
   );
 
   it.each([true, false])(
-    "reconciles a lost write response only for a matching record: %s",
+    "posse/ISC-26 reconciles a lost write response only for a matching record: %s",
     async (matches) => {
       const a = await setup();
       await a.connect();
@@ -744,7 +744,7 @@ describe("Bluesky POSSE", () => {
     },
   );
 
-  it("shows each post's delivery outcomes and links on the admin list", async () => {
+  it("posse/ISC-31 admin-ui/ISC-14 shows each post's delivery outcomes and links on the admin list", async () => {
     const a = await setup();
     await a.create({ content: ["Before sharing"] });
     await a.connect();

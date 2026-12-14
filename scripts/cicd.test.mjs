@@ -157,7 +157,7 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     }
   });
 
-  it("enforces DEPLOY_ENABLED fork gating, least-privilege permissions, non-cancelling concurrency, and Cloudflare-only runtime secrets in deploy workflows", () => {
+  it("cicd/ISC-35 cicd/ISC-36 separates release and production with fork gating, least privilege, non-cancelling concurrency and Cloudflare-only runtime secrets", () => {
     assert.equal(fs.existsSync(path.join(workflowsDir, "deploy.yml")), false);
     assert.equal(fs.existsSync(path.join(workflowsDir, "deploy-staging.yml")), false);
     const releaseYml = readUtf8(".github/workflows/release-please.yml");
