@@ -215,18 +215,14 @@ describe("Architecture & security invariants (mechanically enforced)", () => {
     const requiredWranglerVars = [...wranglerCfg.matchAll(/readTrimmed\(env,\s*"([A-Z0-9_]+)"\)/g)]
       .map((m) => m[1])
       .filter((k) => k !== "CUSTOM_DOMAIN" && k !== "ROUTES_JSON");
-    for (const workflowFile of ["deploy-staging.yml", "deploy-production.yml"]) {
-      const deployYml = fs.readFileSync(
-        path.join(repoRoot, ".github", "workflows", workflowFile),
-        "utf8",
+    const workflowFile = ".github/workflows/deploy-production.yml";
+    const deployYml = fs.readFileSync(path.join(repoRoot, workflowFile), "utf8");
+    for (const key of new Set(requiredWranglerVars)) {
+      assert.match(
+        deployYml,
+        new RegExp(`\\b${key}:`),
+        `${workflowFile} is missing Wrangler render var ${key}`,
       );
-      for (const key of new Set(requiredWranglerVars)) {
-        assert.match(
-          deployYml,
-          new RegExp(`\\b${key}:`),
-          `.github/workflows/${workflowFile} is missing Wrangler render var ${key}`,
-        );
-      }
     }
   });
 });

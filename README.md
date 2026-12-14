@@ -32,10 +32,10 @@ The CMS waits once per post. By default it checks the permalink about every 30 s
 
 ## Deployment
 
-Deployments run via [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) and [`.github/workflows/deploy-production.yml`](./.github/workflows/deploy-production.yml) using `scripts/render-wrangler-config.mjs` (set `DEPLOY_ENABLED=true` and the per-environment variables in GitHub Environments; keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets via `wrangler secret put`).
+Set the repository variable `DEPLOY_ENABLED=true` to enable release automation and production deployments. Configure the `release` and `production` GitHub environments as described below. Keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets.
 
-- **Staging:** Merging to `main` runs `pnpm check`, applies remote D1 migrations, deploys Staging, runs `pnpm smoke:check`, and updates the `release-please` Release PR.
-- **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers Production deployment if the tagged commit contains `deploy-production.yml`. After reviewer approval, the workflow deploys the event's commit SHA. Older tags require a manual run from `main`.
+- **On merge:** [CI](./.github/workflows/ci.yml) runs `pnpm check` and a Worker dry run. [Release Please](./.github/workflows/release-please.yml) updates the release PR or publishes a release when that PR merges.
+- **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers [Deploy Production](./.github/workflows/deploy-production.yml). It verifies the release commit, waits for reviewer approval, renders the Wrangler config, applies D1 migrations, deploys that commit and runs `pnpm smoke:check`.
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
 
 ### Production release setup
