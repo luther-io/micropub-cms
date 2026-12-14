@@ -1,7 +1,9 @@
 import { Hono, type Context } from "hono";
+import { getCookie } from "hono/cookie";
 import type { GitHubOAuthClient } from "../auth/github";
 import {
   adminCsrfForbiddenResponse,
+  SESSION_COOKIE_NAME,
   clearSessionCookie,
   createAdminCsrfToken,
   extractAdminCsrfToken,
@@ -59,6 +61,15 @@ import {
 } from "../ui";
 import { renderAdminSitePage, siteViewerPath } from "../ui/viewer-pages";
 import { connection, saveConnection, verifyConnection } from "../syndication/account";
+import {
+  authorizeThreads,
+  callbackPath,
+  connectThreads,
+  consumeAuthorization,
+  threadsApp,
+  threadsConnection,
+  verifyThreads,
+} from "../syndication/threads";
 import { deliveries, retryDelivery } from "../syndication/dispatch";
 import { publication, startWait } from "../syndication/publication";
 
@@ -625,6 +636,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
             : message,
           values: editValues,
           bluesky: await connection(c.env.DB, target.id),
+          threads: await threadsConnection(c.env, target.id),
           conflict,
           editRevision: conflict ? String(body.site_edit_revision ?? "") : undefined,
           showSettings: user.role === "super_admin",
@@ -728,6 +740,48 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     app.get(`/admin/sites/:handle${path}`, requireAdminSession, slashRedirect);
   }
 
+  app.post("/admin/sites/:handle/threads/", requireAdminSession, requireAdminCsrf, async (c) => {
+    const site = await ownedSiteByHandle(c);
+    const body = await c.req.parseBody();
+    const client = threadsApp(c.env);
+    const session = getCookie(c, SESSION_COOKIE_NAME);
+    if (!client || !site || body.site_id !== site.id || !session) return c.notFound();
+    if (body.action === "connect")
+      return c.redirect(await authorizeThreads(c.env, client, site.id, session), 303);
+    if (body.action !== "verify") return c.text("Invalid action", 400);
+    const verified = await verifyThreads(c.env, site.id, Number(body.revision)).catch(() => false);
+    return c.redirect(
+      `${siteViewerPath(site.slug)}edit/?threads=${verified ? "verified" : "failed"}#threads`,
+      303,
+    );
+  });
+
+  app.get(callbackPath, requireAdminSession, async (c) => {
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    const client = threadsApp(c.env);
+    const session = getCookie(c, SESSION_COOKIE_NAME);
+    const state = c.req.query("state");
+    if (!client || !session || !state) return c.text("Invalid Threads authorization.", 400);
+    const pending = await consumeAuthorization(c.env.DB, session, state);
+    if (!pending)
+      return c.text(
+        "Threads authorization expired or already used. Reconnect from Edit Site.",
+        400,
+      );
+    const site = await getAppRepos(c).sites.findById(pending.site_id);
+    if (!site || site.userId !== c.get("sessionUser").id) return c.notFound();
+    const code = c.req.query("code");
+    const ok =
+      code &&
+      !c.req.query("error") &&
+      (await connectThreads(c.env, client, site.id, pending.revision, code).catch(() => false));
+    return c.redirect(
+      `${siteViewerPath(site.slug)}edit/?threads=${ok ? "verified" : "failed"}#threads`,
+      303,
+    );
+  });
+
   app.post(
     "/admin/sites/:handle/syndication/",
     requireAdminSession,
@@ -756,6 +810,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           serverBaseUrl: config.serverBaseUrl,
           showSettings: user.role === "super_admin",
           bluesky: await connection(c.env.DB, site.id),
+          threads: await threadsConnection(c.env, site.id),
           syndicationError: error ?? undefined,
           syndicationNotice: !error ? "verified" : undefined,
         }),
@@ -774,6 +829,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminSiteEditPage({
         site,
         bluesky: await connection(c.env.DB, site.id),
+        threads: await threadsConnection(c.env, site.id),
+        threadsNotice: c.req.query("threads"),
         syndicationNotice: c.req.query("syndication"),
         csrfToken,
         serverBaseUrl: config.serverBaseUrl,

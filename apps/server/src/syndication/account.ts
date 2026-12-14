@@ -1,4 +1,5 @@
 import type { Bindings } from "../env";
+import { credentialKey } from "./credential";
 
 export interface Connection {
   handle: string;
@@ -14,28 +15,6 @@ export function connection(db: D1Database, siteId: string) {
 }
 
 const utf8 = new TextEncoder();
-
-async function passwordKey(env: Bindings, siteId: string) {
-  const secret = await crypto.subtle.importKey(
-    "raw",
-    utf8.encode(env.SESSION_SECRET.trim()),
-    "HKDF",
-    false,
-    ["deriveKey"],
-  );
-  return crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: utf8.encode(siteId),
-      info: utf8.encode("bluesky-app-password-v1"),
-    },
-    secret,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-}
 
 async function login(identifier: string, password: string) {
   const response = await fetch("https://bsky.social/xrpc/com.atproto.server.createSession", {
@@ -79,7 +58,7 @@ export async function saveConnection(env: Bindings, siteId: string, form: Record
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv, additionalData: utf8.encode(session.did) },
-    await passwordKey(env, siteId),
+    await credentialKey(env, siteId, "bluesky-app-password-v1"),
     utf8.encode(password),
   );
   const stored = btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
@@ -102,7 +81,7 @@ export async function activeSession(env: Bindings, siteId: string, verifyOnly = 
   const data = Uint8Array.from(atob(account.encrypted_password), (char) => char.charCodeAt(0));
   const password = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: data.slice(0, 12), additionalData: utf8.encode(account.did) },
-    await passwordKey(env, siteId),
+    await credentialKey(env, siteId, "bluesky-app-password-v1"),
     data.slice(12),
   );
   const session = await login(account.did, new TextDecoder().decode(password));

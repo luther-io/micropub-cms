@@ -130,8 +130,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}.example.org`) {
-  const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, testEnv);
+async function setup(
+  name = "Garden",
+  publicUrl = `https://${name.toLowerCase()}.example.org`,
+  worker = testEnv,
+) {
+  const { cookieHeader, csrfToken } = await loginViaMockGitHub(app, worker);
   const admin = (path: string, values?: Record<string, string>) =>
     app.fetch(
       new Request(origin + path, {
@@ -144,7 +148,7 @@ async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}
         },
         body: values ? JSON.stringify(values) : undefined,
       }),
-      testEnv,
+      worker,
     );
   const siteResponse = await admin("/admin/sites", {
     name,
@@ -165,7 +169,7 @@ async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}
         headers: { Cookie: cookieHeader },
         body: new URLSearchParams({ site_id: site.id, csrf_token: csrfToken, ...fields }),
       }),
-      testEnv,
+      worker,
     );
   const connect = (enabled = true, revision = 0, secret = revision ? "" : password) =>
     form("syndication/", {
@@ -178,7 +182,7 @@ async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}
     (
       await app.fetch(
         new Request(origin + path + endpoint, { headers: { Cookie: cookieHeader } }),
-        testEnv,
+        worker,
       )
     ).text();
   const micropub = (data?: object, query = "") =>
@@ -188,7 +192,7 @@ async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: data ? JSON.stringify(data) : undefined,
       }),
-      testEnv,
+      worker,
     );
   const create = async (properties: object = {}) => {
     const res = await micropub({
@@ -198,8 +202,94 @@ async function setup(name = "Garden", publicUrl = `https://${name.toLowerCase()}
     expect(res.status).toBe(201);
     return (await posts.findByUrl(site.id, res.headers.get("location")!))!;
   };
-  return { admin, path, site, connect, view, form, micropub, create };
+  return { admin, path, site, connect, view, form, micropub, create, cookieHeader };
 }
+
+describe("Threads connection", () => {
+  const worker = { ...testEnv, THREADS_APP_ID: "123456", THREADS_APP_SECRET: "test-meta-secret" };
+  const connect = async (a: Awaited<ReturnType<typeof setup>>) => {
+    const response = await a.form("threads/", { action: "connect" });
+    expect(response.status).toBe(303);
+    const url = new URL(response.headers.get("location")!);
+    expect(url.origin + url.pathname).toBe("https://www.threads.com/oauth/authorize");
+    expect(url.searchParams.get("scope")).toBe("threads_basic,threads_content_publish");
+    expect(url.searchParams.get("redirect_uri")).toBe(origin + "/admin/threads/callback/");
+    expect(url.href).not.toContain(worker.THREADS_APP_SECRET);
+    return url.searchParams.get("state")!;
+  };
+  const callback = (cookie: string, state: string, query = "code=grant") =>
+    app.fetch(
+      new Request(`${origin}/admin/threads/callback/?state=${state}&${query}`, {
+        headers: { Cookie: cookie },
+      }),
+      worker,
+    );
+
+  it("binds authorization to the initiating session and consumes state even on denial", async () => {
+    const a = await setup("Garden", undefined, worker);
+    const other = await setup("Trees", undefined, worker);
+    expect((await a.form("threads/", { action: "connect", csrf_token: "bad" })).status).toBe(403);
+    const state = await connect(a);
+    expect((await callback(other.cookieHeader, state)).status).toBe(400);
+    expect(
+      (await callback(a.cookieHeader, state, "error=access_denied")).headers.get("location"),
+    ).toContain("threads=failed");
+    expect((await callback(a.cookieHeader, state)).status).toBe(400);
+    const expired = await connect(a);
+    await db.prepare("UPDATE threads_authorizations SET expires_at=0").run();
+    expect((await callback(a.cookieHeader, expired)).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("stores only encrypted access, verifies the saved identity and leaves publishing off", async () => {
+    const a = await setup("Garden", undefined, worker);
+    const other = await setup("Trees", undefined, worker);
+    const state = await connect(a);
+    const token = "long-lived-sentinel";
+    const profile = () => Response.json({ id: "998877", username: "gardener" });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+      .mockResolvedValueOnce(Response.json({ access_token: token, expires_in: 5184000 }))
+      .mockResolvedValueOnce(profile());
+    const response = await callback(a.cookieHeader, state);
+    expect(response.headers.get("location")).toBe(`${a.path}edit/?threads=verified#threads`);
+    expect((await callback(a.cookieHeader, state)).status).toBe(400);
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      "/oauth/access_token",
+      "/access_token",
+      "/v1.0/me",
+    ]);
+    expect(
+      calls.every(
+        ([url, init]) =>
+          new URL(String(url)).origin === "https://graph.threads.com" &&
+          init?.redirect === "manual",
+      ),
+    ).toBe(true);
+    expect(new Headers(calls[1]![1]?.headers).get("Authorization")).toBe("Bearer short");
+    const row = await db.prepare("SELECT * FROM threads_accounts").first();
+    expect(row).toMatchObject({ site_id: a.site.id, username: "gardener" });
+    expect(JSON.stringify(row)).not.toContain(token);
+    const page = await a.view();
+    expect(page).toContain("@gardener");
+    expect(page).not.toContain(token);
+    expect(await other.view()).not.toContain("@gardener");
+    vi.mocked(fetch).mockResolvedValueOnce(profile());
+    expect(
+      (await a.form("threads/", { action: "verify", revision: "1" })).headers.get("location"),
+    ).toContain("threads=verified");
+    expect(new Headers(calls[3]![1]?.headers).get("Authorization")).toBe(`Bearer ${token}`);
+    const reconnect = await connect(a);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(token, { status: 401 }));
+    expect((await callback(a.cookieHeader, reconnect)).headers.get("location")).toContain(
+      "threads=failed",
+    );
+    expect(await db.prepare("SELECT * FROM threads_accounts").first()).toEqual(row);
+    await a.create();
+    expect(jobs).toHaveLength(0);
+  });
+});
 
 describe("Bluesky POSSE", () => {
   it("posse/ISC-1 posse/ISC-2 posse/ISC-3 connects securely, defaults off and scopes each switch", async () => {
