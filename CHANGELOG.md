@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.16](https://github.com/luther-io/micropub-cms/compare/v0.0.15...v0.0.16) (2026-12-14)
+
+
+### Features
+
+* **posse:** publish new posts to Threads independently of Bluesky ([101d4b9](https://github.com/luther-io/micropub-cms/commit/101d4b9065f43e80dbfd316f04681a04932c13c7))
+* **posse:** publish new posts to Threads independently of Bluesky ([593f563](https://github.com/luther-io/micropub-cms/commit/593f563ed7b2d7a8b42d9dd782de6f9d239ed213))
+
 ## [0.0.15](https://github.com/luther-io/micropub-cms/compare/v0.0.14...v0.0.15) (2026-12-14)
 
 
