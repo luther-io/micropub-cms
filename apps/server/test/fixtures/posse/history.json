@@ -1,0 +1,36 @@
+{
+  "workersBuilds": [
+    {
+      "status": "stopped",
+      "build_outcome": "success",
+      "build_trigger_metadata": { "branch": "main", "build_trigger_source": "deploy_hook" }
+    },
+    {
+      "status": "stopped",
+      "build_outcome": "success",
+      "build_trigger_metadata": { "branch": "main", "build_trigger_source": "push_event" }
+    }
+  ],
+  "pagesDeployments": [
+    {
+      "environment": "production",
+      "deployment_trigger": { "type": "github:push" },
+      "latest_stage": { "name": "build", "status": "failure" }
+    },
+    {
+      "environment": "preview",
+      "deployment_trigger": { "type": "github:push" },
+      "latest_stage": { "name": "deploy", "status": "success" }
+    },
+    {
+      "environment": "preview",
+      "deployment_trigger": { "type": "github:push" },
+      "latest_stage": { "name": "build", "status": "failure" }
+    },
+    {
+      "environment": "production",
+      "deployment_trigger": { "type": "github:push" },
+      "latest_stage": { "name": "deploy", "status": "success" }
+    }
+  ]
+}
