@@ -94,9 +94,15 @@ async function reachable(permalink: string) {
   let url = assertSafeDeployWebhookUrl(permalink);
   const expected = pagePath(url);
   for (let i = 0; i < 4; i++) {
-    const response = await fetch(url, { redirect: "manual", signal, cache: "no-store" });
+    const response = await fetch(url, {
+      redirect: "manual",
+      signal,
+      cache: "no-store",
+      headers: { "User-Agent": "Micropub-CMS/1.0", Accept: "text/html" },
+    });
     await response.body?.cancel();
     if (response.ok) return true;
+    if (response.status === 403) return "blocked" as const;
     const location = response.headers.get("location");
     if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return false;
     const next = assertSafeDeployWebhookUrl(new URL(location, url).href);
@@ -131,8 +137,16 @@ export async function probe(
     await failWait(env.DB, job, timeoutMessage);
     return true;
   }
-  if (!(await reachable(post.canonicalUrl).catch(() => false))) {
-    if (last) await failWait(env.DB, job, timeoutMessage);
+  const result = await reachable(post.canonicalUrl).catch(() => false);
+  if (result !== true) {
+    if (last)
+      await failWait(
+        env.DB,
+        job,
+        result === "blocked"
+          ? "The website blocked the permalink check (HTTP 403). Check site access rules before retrying."
+          : timeoutMessage,
+      );
     return last;
   }
   const claim = await env.DB.prepare(`UPDATE publication_waits SET status='ready',updated_at=?
