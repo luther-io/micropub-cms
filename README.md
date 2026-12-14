@@ -4,11 +4,15 @@ A lightweight, self-hostable headless CMS speaking [W3C Micropub](https://www.w3
 
 Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like [OutPost](https://jimmitchell.dev/outpost/), store private originals alongside upfront WebP Display Variants and camera EXIF, and build your website with any static site generator via `GET /micropub?q=source` and `GET /media?q=source`.
 
-## Threads account connection
+## Threads syndication
 
-This first step verifies a Threads account without publishing. Apply D1 migrations through `0020_threads_accounts.sql`. In the [Meta app dashboard](https://developers.facebook.com/apps/), configure the Threads API use case and register `https://<CMS host>/admin/threads/callback/` as the exact redirect URI, including the trailing slash. Use an authorized Threads tester while the app is in development.
+Apply D1 migrations through `0021_threads_publishing.sql`. In the [Meta app dashboard](https://developers.facebook.com/apps/), configure the Threads API use case and register `https://<CMS host>/admin/threads/callback/` as the exact redirect URI, including the trailing slash. Use an authorized Threads tester while the app is in development.
 
 Set `THREADS_APP_ID` and `THREADS_APP_SECRET` as Worker secrets using the Threads app credentials. **Edit Site → Threads** appears when both are configured. Select **Connect Threads** to authorize `threads_basic` and `threads_content_publish`. Use **Verify Threads** to check the saved account. Reconnect before the displayed expiry date or after rotating `SESSION_SECRET`.
+
+Sharing starts off, including for existing connections. Check **Share all new posts on Threads** and select **Save Threads settings**. The CMS checks publishing permission before enabling. Connecting a different account turns sharing off again.
+
+Notes, articles, bookmarks, replies and photos share the same public permalink check as Bluesky. Threads gets a link back and up to four public HTTPS images on photo posts. **Retry Threads** in Post Details checks an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
 
 ## Bluesky syndication
 

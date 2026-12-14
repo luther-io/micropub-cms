@@ -1,76 +1,11 @@
-import { Parser } from "htmlparser2";
-import { marked } from "marked";
 import { assertSafeDeployWebhookUrl } from "../http-url";
 import type { PostRecord } from "../posts/types";
+import { DeliveryError, shorten, socialContent } from "./content";
 
 const encoder = new TextEncoder();
-const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-function shorten(text: string, limit: number, bytes: number) {
-  let count = 0;
-  let end = 0;
-  for (const { segment } of segmenter.segment(text)) {
-    bytes -= encoder.encode(segment).length;
-    if (++count > limit || bytes < 0) return text.slice(0, end).trimEnd() + "…";
-    end += segment.length;
-  }
-  return text;
-}
-
-const blocks = new Set([
-  "address",
-  "article",
-  "aside",
-  "blockquote",
-  "br",
-  "div",
-  "footer",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "header",
-  "hr",
-  "li",
-  "p",
-  "pre",
-  "section",
-  "td",
-  "tr",
-]);
-const hidden = new Set(["script", "style", "template"]);
-
-function plainText(post: PostRecord) {
-  const html =
-    post.contentFormat === "html" ? post.content : marked.parse(post.content, { async: false });
-  const parts: string[] = [];
-  let depth = 0;
-  new Parser({
-    onopentag(name) {
-      if (hidden.has(name)) depth++;
-      if (!depth && blocks.has(name)) parts.push(" ");
-    },
-    onclosetag(name) {
-      if (hidden.has(name)) depth--;
-      if (!depth && blocks.has(name)) parts.push(" ");
-    },
-    ontext(text) {
-      if (!depth) parts.push(text);
-    },
-  }).end(html);
-  return parts.join("").replace(/\s+/g, " ").trim();
-}
 
 export function blueskyText(post: PostRecord) {
-  const content = plainText(post) || post.summary?.trim() || "";
-  const title = post.type === "article" ? post.title?.trim() : "";
-  // Leave room for an excerpt even when the title alone exceeds both budgets.
-  const body = title && content ? `${shorten(title, 99, 996)}\n\n${content}` : title || content;
-  const target =
-    post.type === "bookmark" ? post.bookmarkOf : post.type === "reply" ? post.inReplyTo : null;
-  const links = target ? [target, post.canonicalUrl] : [post.canonicalUrl];
+  const { body, links, target } = socialContent(post);
   const labels = links.map((url, i) =>
     url.length > 120 ? (i === 0 && target ? "Original" : "Permalink") : url,
   );
@@ -89,8 +24,6 @@ export function blueskyText(post: PostRecord) {
   });
   return { text, facets };
 }
-
-export class DeliveryError extends Error {}
 
 async function fetchPhoto(url: string) {
   const signal = AbortSignal.timeout(15000);

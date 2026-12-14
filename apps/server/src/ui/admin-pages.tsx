@@ -303,6 +303,8 @@ export interface AdminSiteEditPageProps {
 }
 
 function threadsFailure(notice?: string) {
+  if (notice === "failed-permissions")
+    return "Reconnect Threads and allow the CMS to publish posts.";
   if (!notice?.startsWith("failed")) return;
   if (notice === "failed-consent")
     return "Threads did not return authorization. Start a new connection and allow access.";
@@ -532,12 +534,43 @@ export function renderAdminSiteEditPage({
                 notice={{ tone: "success", text: `Threads verified @${threads.username}.` }}
               />
             )}
+            {threads && threadsNotice === "saved" && (
+              <StatusBanner
+                notice={{
+                  tone: "success",
+                  text: `Threads sharing ${threads.enabled ? "enabled" : "disabled"}.`,
+                }}
+              />
+            )}
+            {threads && (
+              <label class="checkbox-row">
+                <input
+                  type="checkbox"
+                  name="enabled"
+                  value="1"
+                  checked={Boolean(threads.enabled)}
+                />
+                <span>Share all new posts on Threads</span>
+              </label>
+            )}
             <p class="field-hint">
-              Connect through Meta to verify your Threads account. Publishing is not enabled yet.
+              {threads
+                ? "New posts are shared once their public links work. Check Post Details for results and retries."
+                : "Connect through Meta, then enable sharing for this site."}
             </p>
           </div>
           <div class="panel-footer actions">
-            <button class="btn btn-primary" name="action" value="connect" type="submit">
+            {threads && (
+              <button class="btn btn-primary" name="action" value="save" type="submit">
+                Save Threads settings
+              </button>
+            )}
+            <button
+              class={threads ? "btn btn-secondary" : "btn btn-primary"}
+              name="action"
+              value="connect"
+              type="submit"
+            >
               {threads ? "Reconnect Threads" : "Connect Threads"}
             </button>
             {threads && (

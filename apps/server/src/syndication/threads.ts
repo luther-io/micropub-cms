@@ -15,6 +15,7 @@ export function threadsApp(env: Bindings) {
 
 type App = NonNullable<ReturnType<typeof threadsApp>>;
 export interface ThreadsConnection {
+  enabled: number;
   username: string;
   expires_at: number;
   revision: number;
@@ -22,7 +23,9 @@ export interface ThreadsConnection {
 
 export async function threadsConnection(env: Bindings, siteId: string) {
   if (!threadsApp(env)) return undefined;
-  return env.DB.prepare("SELECT username,expires_at,revision FROM threads_accounts WHERE site_id=?")
+  return env.DB.prepare(
+    "SELECT username,expires_at,revision,enabled FROM threads_accounts WHERE site_id=?",
+  )
     .bind(siteId)
     .first<ThreadsConnection>();
 }
@@ -54,20 +57,35 @@ export function consumeAuthorization(db: D1Database, session: string, state: str
   );
 }
 
-type Stage = "code" | "exchange" | "profile";
+type Stage =
+  | "code"
+  | "exchange"
+  | "profile"
+  | "permissions"
+  | "create"
+  | "status"
+  | "publish"
+  | "permalink";
 
 export class ThreadsRequestError extends Error {
-  constructor(stage: Stage, status?: number, code?: number, subcode?: number) {
+  readonly code?: number;
+  constructor(
+    readonly stage: Stage,
+    readonly status?: number,
+    code?: number,
+    subcode?: number,
+  ) {
     const parts = ["failed", stage];
     for (const value of [status, code, subcode]) {
       if (!Number.isSafeInteger(value)) break;
       parts.push(String(value));
     }
     super(parts.join("-"));
+    if (Number.isSafeInteger(code)) this.code = code;
   }
 }
 
-async function request<T>(stage: Stage, path: string, init: RequestInit) {
+export async function request<T>(stage: Stage, path: string, init: RequestInit) {
   const response = await fetch(graph + path, {
     ...init,
     redirect: "manual",
@@ -96,7 +114,12 @@ async function profile(token: string) {
       headers: { Authorization: `Bearer ${token}` },
     },
   );
-  if (!/^\d+$/.test(user.id) || typeof user.username !== "string" || !user.username.trim())
+  if (
+    typeof user.id !== "string" ||
+    !/^\d+$/.test(user.id) ||
+    typeof user.username !== "string" ||
+    !user.username.trim()
+  )
     throw new ThreadsRequestError("profile");
   return user;
 }
@@ -143,26 +166,64 @@ export async function connectThreads(
   const result =
     await env.DB.prepare(`INSERT INTO threads_accounts(site_id,account_id,username,encrypted_token,expires_at)
     VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET account_id=excluded.account_id,username=excluded.username,
+    enabled=CASE WHEN account_id=excluded.account_id THEN enabled ELSE 0 END,
     encrypted_token=excluded.encrypted_token,expires_at=excluded.expires_at,revision=revision+1 WHERE revision=?`)
       .bind(siteId, user.id, user.username, stored, Date.now() + token.expires_in * 1000, revision)
       .run();
-  return result.meta.changes === 1;
+  return result.meta.changes > 0;
 }
 
-export async function verifyThreads(env: Bindings, siteId: string, revision: number) {
-  const account = await env.DB.prepare(`SELECT account_id,encrypted_token FROM threads_accounts
-    WHERE site_id=? AND revision=? AND expires_at>?`)
-    .bind(siteId, revision, Date.now())
-    .first<{ account_id: string; encrypted_token: string }>();
-  if (!account) return false;
+export async function threadsSession(env: Bindings, siteId: string, revision?: number) {
+  if (!threadsApp(env)) return null;
+  const account =
+    await env.DB.prepare(`SELECT account_id,encrypted_token,revision FROM threads_accounts
+    WHERE site_id=? AND expires_at>? AND ((? IS NULL AND enabled=1) OR revision=?)`)
+      .bind(siteId, Date.now(), revision ?? null, revision ?? null)
+      .first<{ account_id: string; encrypted_token: string; revision: number }>();
+  if (!account) return null;
   const data = Uint8Array.from(atob(account.encrypted_token), (c) => c.charCodeAt(0));
   const token = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: data.slice(0, 12), additionalData: utf8.encode(account.account_id) },
     await credentialKey(env, siteId, "threads-access-token-v1"),
     data.slice(12),
   );
-  const user = await profile(new TextDecoder().decode(token));
-  if (user.id !== account.account_id) return false;
+  const accessToken = new TextDecoder().decode(token);
+  const user = await profile(accessToken);
+  if (user.id !== account.account_id) return null;
+  return { ...user, token: accessToken, revision: account.revision };
+}
+
+export async function setThreadsEnabled(
+  env: Bindings,
+  siteId: string,
+  revision: number,
+  enabled: boolean,
+) {
+  if (enabled) {
+    const session = await threadsSession(env, siteId, revision);
+    if (!session) return "failed";
+    const { data } = await request<{ data: { is_valid: boolean; scopes: string[] } }>(
+      "permissions",
+      `/debug_token?${new URLSearchParams({ input_token: session.token })}`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    if (
+      data?.is_valid !== true ||
+      !Array.isArray(data.scopes) ||
+      !data.scopes.includes("threads_content_publish")
+    )
+      return "failed-permissions";
+  }
+  const result = await env.DB.prepare(`UPDATE threads_accounts SET enabled=?,revision=revision+1
+    WHERE site_id=? AND revision=? AND (?=0 OR expires_at>?)`)
+    .bind(Number(enabled), siteId, revision, Number(enabled), Date.now())
+    .run();
+  return result.meta.changes ? "saved" : "failed-conflict";
+}
+
+export async function verifyThreads(env: Bindings, siteId: string, revision: number) {
+  const user = await threadsSession(env, siteId, revision);
+  if (!user) return false;
   const result = await env.DB.prepare(
     "UPDATE threads_accounts SET username=? WHERE site_id=? AND revision=?",
   )

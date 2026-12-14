@@ -69,6 +69,7 @@ import {
   consumeAuthorization,
   threadsApp,
   threadsConnection,
+  setThreadsEnabled,
   verifyThreads,
 } from "../syndication/threads";
 import { deliveries, deliverySummaries, retryDelivery } from "../syndication/dispatch";
@@ -749,6 +750,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (!client || !site || body.site_id !== site.id || !session) return c.notFound();
     if (body.action === "connect")
       return c.redirect(await authorizeThreads(c.env, client, site.id, session), 303);
+    if (body.action === "save") {
+      const revision = Number(body.revision);
+      if (!Number.isSafeInteger(revision) || revision < 1) return c.text("Invalid revision", 400);
+      const notice = await setThreadsEnabled(c.env, site.id, revision, body.enabled === "1").catch(
+        () => "failed",
+      );
+      return c.redirect(`${siteViewerPath(site.slug)}edit/?threads=${notice}#threads`, 303);
+    }
     if (body.action !== "verify") return c.text("Invalid action", 400);
     const verified = await verifyThreads(c.env, site.id, Number(body.revision)).catch(() => false);
     return c.redirect(
