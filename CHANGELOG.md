@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.13](https://github.com/luther-io/micropub-cms/compare/v0.0.12...v0.0.13) (2026-12-14)
+
+
+### Features
+
+* **admin:** show syndication status per destination in the posts list ([6551a3f](https://github.com/luther-io/micropub-cms/commit/6551a3f87749cc6b9869a2af1871185cb19fb80e))
+* **admin:** show syndication status per destination in the posts list ([0b47bb6](https://github.com/luther-io/micropub-cms/commit/0b47bb65067e553cc18906d0a652bb551512e121))
+
 ## [0.0.12](https://github.com/luther-io/micropub-cms/compare/v0.0.11...v0.0.12) (2026-12-14)
 
 
