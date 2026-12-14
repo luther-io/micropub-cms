@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.17](https://github.com/luther-io/micropub-cms/compare/v0.0.16...v0.0.17) (2026-12-14)
+
+
+### Bug Fixes
+
+* **threads:** preserve uncertain writes and handle both CMS media origins ([c9b1857](https://github.com/luther-io/micropub-cms/commit/c9b18575ef6714bd3b635b1872e3d11da034f1ca))
+* **threads:** resume containers, recover edited posts and honor Meta publishing limits ([6cb22d2](https://github.com/luther-io/micropub-cms/commit/6cb22d26b9d75464d9a70405440e2691ef5822a1))
+* **threads:** resume delivery and send supported photos and text to Meta ([0dcb130](https://github.com/luther-io/micropub-cms/commit/0dcb130b42c2db5b2f0ac45445ea3cb28aeec66b))
+
 ## [0.0.16](https://github.com/luther-io/micropub-cms/compare/v0.0.15...v0.0.16) (2026-12-14)
 
 
