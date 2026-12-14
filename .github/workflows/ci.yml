@@ -13,6 +13,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  review:
+    name: copilot_review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Wait for Copilot on this exact PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in {1..48}; do
+            reviews=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100")
+            if jq -e --arg sha "$HEAD_SHA" 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]"
+              and .commit_id == $sha and .submitted_at != null
+              and (.state == "APPROVED" or .state == "COMMENTED"))' <<<"$reviews" >/dev/null; then
+              echo "Copilot reviewed $HEAD_SHA. Branch rules require resolution of review conversations."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::No completed Copilot review on this commit. Request @copilot on the PR and rerun this job."
+          exit 1
+
   check:
     name: tests_before_deploy
     runs-on: ubuntu-latest

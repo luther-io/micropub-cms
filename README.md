@@ -6,19 +6,19 @@ Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like 
 
 ## Threads syndication
 
-Apply D1 migrations through `0021_threads_publishing.sql`. In the [Meta app dashboard](https://developers.facebook.com/apps/), configure the Threads API use case and register `https://<CMS host>/admin/threads/callback/` as the exact redirect URI, including the trailing slash. Use an authorized Threads tester while the app is in development.
+Apply all D1 migrations. In the [Meta app dashboard](https://developers.facebook.com/apps/), configure the Threads API use case and register `https://<CMS host>/admin/threads/callback/` as the exact redirect URI, including the trailing slash. Use an authorized Threads tester while the app is in development.
 
 Set `THREADS_APP_ID` and `THREADS_APP_SECRET` as Worker secrets using the Threads app credentials. **Edit Site → Threads** appears when both are configured. Select **Connect Threads** to authorize `threads_basic` and `threads_content_publish`. Use **Verify Threads** to check the saved account. Reconnect before the displayed expiry date or after rotating `SESSION_SECRET`.
 
 Sharing starts off, including for existing connections. Check **Share all new posts on Threads** and select **Save Threads settings**. The CMS checks publishing permission before enabling. Connecting a different account turns sharing off again.
 
-Notes, articles, bookmarks, replies and photos share the same public permalink check as Bluesky. Threads gets a link back and up to four public HTTPS images on photo posts. **Retry Threads** in Post Details checks an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
+Notes, articles, bookmarks, replies and photos share the same public permalink check as Bluesky. Threads gets a link back and up to four public HTTPS images on photo posts. The CMS creates public JPEGs from its WebP display variants. For external photos, supply JPEG or PNG URLs. **Retry Threads** in Post Details resumes processing or recovers an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
 
 ## Bluesky syndication
 
 This release supports accounts hosted by Bluesky (`bsky.social`), including custom handles. Accounts on independent personal data servers require server discovery and are outside this release.
 
-Apply D1 migrations through `0019_destination_deliveries.sql` and deploy the Worker with its `BLUESKY` Workflow binding and cleanup schedule (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
+Apply all D1 migrations, even for Bluesky-only Sites, and deploy the Worker with its `BLUESKY` Workflow binding and cleanup schedule (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
 
 Drafts that predate the migration are excluded because they may have been public before. New drafts qualify on first publication. Cleanup marks interrupted deliveries failed for manual retry; it never sends posts.
 
@@ -38,6 +38,7 @@ The CMS waits once per post. By default it checks the permalink about every 30 s
 
 Set the repository variable `DEPLOY_ENABLED=true` to enable release automation and production deployments. Configure the `release` and `production` GitHub environments as described below. Keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets.
 
+- **Before merge:** Require `tests_before_deploy`, `copilot_review`, and resolved conversations. Enable Copilot review on new pushes. For a PR without automatic review (including release bots), request `@copilot` and rerun a timed-out check.
 - **On merge:** [CI](./.github/workflows/ci.yml) runs `pnpm check` and a Worker dry run. [Release Please](./.github/workflows/release-please.yml) updates the release PR or publishes a release when that PR merges.
 - **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers [Deploy Production](./.github/workflows/deploy-production.yml). It verifies the release commit, waits for reviewer approval, renders the Wrangler config, applies D1 migrations, deploys that commit and runs `pnpm smoke:check`.
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
