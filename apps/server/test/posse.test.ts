@@ -275,7 +275,7 @@ describe("Threads connection", () => {
     const token = "long-lived-sentinel";
     const profile = () => Response.json({ id: "998877", username: "gardener" });
     vi.mocked(fetch)
-      .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+      .mockResolvedValueOnce(Response.json({ access_token: "short+/=&" }))
       .mockResolvedValueOnce(Response.json({ access_token: token, expires_in: 5184000 }))
       .mockResolvedValueOnce(profile());
     const response = await callback(a.cookieHeader, state);
@@ -294,7 +294,13 @@ describe("Threads connection", () => {
           init?.redirect === "manual",
       ),
     ).toBe(true);
-    expect(new Headers(calls[1]![1]?.headers).get("Authorization")).toBe("Bearer short");
+    const [exchange, init] = calls[1]!;
+    expect(Object.fromEntries(new URL(String(exchange)).searchParams)).toEqual({
+      grant_type: "th_exchange_token",
+      client_secret: worker.THREADS_APP_SECRET,
+      access_token: "short+/=&",
+    });
+    expect(new Headers(init?.headers).has("Authorization")).toBe(false);
     const row = await db.prepare("SELECT * FROM threads_accounts").first();
     expect(row).toMatchObject({ site_id: a.site.id, username: "gardener" });
     expect(JSON.stringify(row)).not.toContain(token);
