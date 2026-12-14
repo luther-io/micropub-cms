@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.12](https://github.com/luther-io/micropub-cms/compare/v0.0.11...v0.0.12) (2026-12-14)
+
+
+### Features
+
+* **posse:** connect and verify a Threads account per site ([1f6cc45](https://github.com/luther-io/micropub-cms/commit/1f6cc45cf8a25909a13e334cc73990e887d68e42))
+* **posse:** connect and verify a Threads account per site ([657177d](https://github.com/luther-io/micropub-cms/commit/657177d6fb5da161998f9dadce983b92a672a59a))
+
 ## [0.0.11](https://github.com/luther-io/micropub-cms/compare/v0.0.10...v0.0.11) (2026-12-14)
 
 
