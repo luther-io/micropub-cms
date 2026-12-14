@@ -1008,7 +1008,7 @@ describe("Bluesky POSSE", () => {
         .run();
       await expireDeliveries(db);
       const now = new Date().toISOString();
-      const schedule = vi.spyOn(testEnv.BLUESKY, "createBatch");
+      const scheduleBatch = vi.spyOn(testEnv.BLUESKY, "createBatch");
       vi.mocked(fetch).mockClear();
       if (source === workerSource) {
         await consumeBuilds(
@@ -1026,7 +1026,7 @@ describe("Bluesky POSSE", () => {
         });
       }
       expect(fetch).not.toHaveBeenCalled();
-      expect(schedule).not.toHaveBeenCalled();
+      expect(scheduleBatch).not.toHaveBeenCalled();
       expect(await publication(db, a.post.id)).toMatchObject({
         status: "failed",
         started_at: expired,
@@ -1199,6 +1199,9 @@ describe("Bluesky POSSE", () => {
     };
     const id = `pages-${await sha256Hex(`${pagesSource}:${message.data.deployment_id}`)}`;
     await using instance = await introspectWorkflowInstance(bindings.BLUESKY, id);
+    await instance.modify((m) =>
+      m.mockStepError({ name: "check deployed pages" }, new Error("D1 unavailable"), 1),
+    );
     const responses = await Promise.all([notify(message), notify(message)]);
     for (const response of responses) {
       expect(response.status).toBe(200);
@@ -1225,6 +1228,25 @@ describe("Bluesky POSSE", () => {
     await instance.waitForStatus("complete");
     expect(checks).toEqual([]);
     expect((await publication(db, post.id))?.status).toBe("failed");
+  });
+
+  it("posse/ISC-21 checks both permalinks before a slow share can exhaust the deadline", async () => {
+    const a = await eventSite(workerSource);
+    const two = await a.create();
+    ready.add(two.canonicalUrl);
+    const start = Date.parse((await publication(db, two.id))!.started_at);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start + windowMs - 10000);
+    const delivered: string[] = [];
+    await deploymentSucceeded(
+      testEnv,
+      { source: workerSource, id: crypto.randomUUID(), startedAt: start },
+      async (_, job) => {
+        delivered.push(job.postId);
+        clock.mockReturnValue(start + windowMs + 20000);
+      },
+    );
+    expect(checks.sort()).toEqual([a.post.canonicalUrl, two.canonicalUrl].sort());
+    expect(delivered.sort()).toEqual([a.post.id, two.id].sort());
   });
 
   it("posse/ISC-21 posse/ISC-22 probes only pending posts for the mapped Site once per distinct deployment", async () => {

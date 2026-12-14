@@ -192,14 +192,17 @@ export async function deploymentSucceeded(env: Bindings, event: Deployment, onRe
     env.DB.prepare(`INSERT OR IGNORE INTO publication_events(source,event_id,received_at)
     VALUES(?,?,?)`).bind(event.source, event.id, new Date(now).toISOString()),
   ]);
-  for (const job of claims[0]!.results) {
-    try {
-      await probe(env, job, false, onReady, event.source);
-    } catch (error) {
-      console.error("Deployment check failed", {
-        postId: job.postId,
-        error: error instanceof Error ? error.name : "UnknownError",
-      });
-    }
-  }
+  // Start every permalink check independently of slow uploads or social writes.
+  await Promise.all(
+    claims[0]!.results.map(async (job) => {
+      try {
+        await probe(env, job, false, onReady, event.source);
+      } catch (error) {
+        console.error("Deployment check failed", {
+          postId: job.postId,
+          error: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
+    }),
+  );
 }

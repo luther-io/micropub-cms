@@ -29,8 +29,11 @@ export class BlueskyWorkflow extends WorkflowEntrypoint<Bindings, WorkflowPayloa
   async run(event: WorkflowEvent<WorkflowPayload>, step: WorkflowStep) {
     const payload = event.payload;
     if ("deployment" in payload) {
-      await step.do("check deployed pages", once, () =>
-        deploymentSucceeded(this.env, payload.deployment, sendReady),
+      // A retry can acquire a failed D1 claim, but cannot replay a committed event.
+      await step.do(
+        "check deployed pages",
+        { retries: { limit: 3, delay: "2 seconds", backoff: "exponential" } },
+        () => deploymentSucceeded(this.env, payload.deployment, sendReady),
       );
       return;
     }
