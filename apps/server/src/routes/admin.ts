@@ -59,7 +59,8 @@ import {
 } from "../ui";
 import { renderAdminSitePage, siteViewerPath } from "../ui/viewer-pages";
 import { connection, saveConnection, verifyConnection } from "../syndication/account";
-import { delivery, schedule } from "../syndication/workflow";
+import { deliveries, retryDelivery } from "../syndication/dispatch";
+import { publication, startWait } from "../syndication/publication";
 
 export interface AdminRouteDeps {
   githubClient: GitHubOAuthClient;
@@ -846,8 +847,18 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       );
       if (!post || post.id !== body.post_id) return viewerNotFound(c, "Post", path);
       const attempt = Number(body.attempt);
-      if (!Number.isSafeInteger(attempt) || !(await schedule(c.env, post, attempt)))
-        return c.text("Cannot retry. Check the post status and enable Bluesky in Edit Site.", 409);
+      const destination = body.destination;
+      if (
+        !Number.isSafeInteger(attempt) ||
+        typeof destination !== "string" ||
+        !(await (destination === "publication"
+          ? startWait(c.env, post, attempt)
+          : retryDelivery(c.env, post, destination, attempt)))
+      )
+        return c.text(
+          "Cannot retry. Check the post status and sharing settings in Edit Site.",
+          409,
+        );
       return c.redirect(`${path}${post.type}/${encodeURIComponent(post.slug)}/`, 303);
     },
   );
@@ -878,7 +889,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminPostDetailPage({
         site,
         post,
-        bluesky: await delivery(c.env.DB, post.id),
+        publication: await publication(c.env.DB, post.id),
+        deliveries: await deliveries(c.env.DB, post.id),
         csrfToken,
         showSettings: user.role === "super_admin",
       }),

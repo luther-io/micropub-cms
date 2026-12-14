@@ -73,7 +73,9 @@ function safeJsonArray<T>(raw: string): T[] {
 
 function mapPostRow(row: PostRow): PostRecord {
   return {
-    ...(row.syndication ? { syndication: row.syndication } : {}),
+    ...(row.syndication && row.syndication !== "[]"
+      ? { syndication: JSON.parse(row.syndication) as string[] }
+      : {}),
     id: row.id,
     siteId: row.site_id,
     type: row.type as PostType,
@@ -95,7 +97,8 @@ function mapPostRow(row: PostRow): PostRecord {
   };
 }
 
-const POST_COLS = `(SELECT url FROM bluesky_deliveries WHERE post_id = posts.id AND status = 'published') AS syndication,
+const POST_COLS = `(SELECT json_group_array(DISTINCT url) FROM destination_deliveries
+  WHERE post_id = posts.id AND status = 'published' AND url IS NOT NULL) AS syndication,
   id, site_id, type, slug, canonical_url, status, title, summary, content, content_format,
   photos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at`;
 
