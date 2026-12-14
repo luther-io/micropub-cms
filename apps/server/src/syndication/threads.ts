@@ -120,13 +120,15 @@ export async function connectThreads(
     }),
   });
   if (!short.access_token) throw new ThreadsRequestError("code");
-  const query = new URLSearchParams({ grant_type: "th_exchange_token", client_secret: app.secret });
+  const query = new URLSearchParams({
+    grant_type: "th_exchange_token",
+    client_secret: app.secret,
+    access_token: short.access_token,
+  });
   const token = await request<{ access_token: string; expires_in: number }>(
     "exchange",
     `/access_token?${query}`,
-    {
-      headers: { Authorization: `Bearer ${short.access_token}` },
-    },
+    { method: "GET" },
   );
   if (!token.access_token || !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0)
     throw new ThreadsRequestError("exchange");
