@@ -532,6 +532,32 @@ describe("Bluesky POSSE", () => {
     expect(records).toHaveLength(1);
   });
 
+  it("identifies HTML probes to sites that reject incomplete requests, including redirects", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create();
+    const page = post.canonicalUrl.replace(/\/$/, "") + ".html";
+    const site = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      if (!headers.get("User-Agent") || !headers.get("Accept")?.includes("text/html"))
+        return new Response(null, { status: 403 });
+      return String(input) === page ? new Response("Live") : Response.redirect(page);
+    };
+    vi.mocked(fetch).mockImplementationOnce(site).mockImplementationOnce(site);
+    await checkPost(testEnv, jobs[0]!, false);
+    expect(records).toHaveLength(1);
+  });
+
+  it("reports a blocked final permalink check without sending", async () => {
+    const a = await setup();
+    await a.connect();
+    const post = await a.create();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await checkPost(testEnv, jobs[0]!, true);
+    expect((await publication(db, post.id))?.error).toContain("HTTP 403");
+    expect(records).toHaveLength(0);
+  });
+
   it.each([
     [".html", true],
     ["/index.html", true],
