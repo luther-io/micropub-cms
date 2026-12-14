@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.14](https://github.com/luther-io/micropub-cms/compare/v0.0.13...v0.0.14) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** update dependency hono to v5 ([e3afa58](https://github.com/luther-io/micropub-cms/commit/e3afa585fd57178f40decac185a6fb8e18d1be1b))
+* **threads:** identify failed OAuth steps without exposing credentials ([6647a8c](https://github.com/luther-io/micropub-cms/commit/6647a8c42b4974d805f545b9f57b7a83502f25b1))
+* **threads:** identify failed OAuth steps without exposing credentials ([a4eda3d](https://github.com/luther-io/micropub-cms/commit/a4eda3d9615496ccd792d597e3d697712e68c7f2))
+
 ## [0.0.13](https://github.com/luther-io/micropub-cms/compare/v0.0.12...v0.0.13) (2026-12-14)
 
 
