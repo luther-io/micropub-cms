@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.15](https://github.com/luther-io/micropub-cms/compare/v0.0.14...v0.0.15) (2026-12-14)
+
+
+### Bug Fixes
+
+* **threads:** pass the short-lived token in the exchange query ([d7cb627](https://github.com/luther-io/micropub-cms/commit/d7cb627aeb63f9897b763bd1cece4b11b5ade71a))
+* **threads:** pass the short-lived token in the exchange query ([88faf3e](https://github.com/luther-io/micropub-cms/commit/88faf3e6c9aa3ed6fec9bd108c2271c8c3e9388d))
+
 ## [0.0.14](https://github.com/luther-io/micropub-cms/compare/v0.0.13...v0.0.14) (2026-12-14)
 
 
