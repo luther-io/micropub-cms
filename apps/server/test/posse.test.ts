@@ -491,16 +491,22 @@ describe("Threads connection", () => {
     await a.save();
     const value = await a.upload();
     expect(value).toMatch(/-w960\.webp$/);
+    await db
+      .prepare("UPDATE sites SET media_base_url=? WHERE id=?")
+      .bind("https://cdn.example.org", a.site.id)
+      .run();
+    const custom = await a.upload();
+    expect(custom).toMatch(/^https:\/\/cdn\.example\.org\//);
     const single = await a.create({ photo: [{ value, alt: "a".repeat(1000) }] });
     const album = await a.create({
-      photo: [{ value, alt: "a".repeat(1001) }, "https://photos.example.org/two.jpg"],
+      photo: [{ value: custom, alt: "a".repeat(1001) }, "https://photos.example.org/two.jpg"],
     });
     for (const post of [single, album]) ready.add(post.canonicalUrl);
     for (const job of jobs) await checkPost(worker, job, false);
     const url = value.replace(/\.webp$/, "-threads.jpg");
     expect(a.containers[0]).toMatchObject({ image_url: url, alt_text: "a".repeat(1000) });
     expect(a.containers[1]).toMatchObject({
-      image_url: url,
+      image_url: custom.replace(/\.webp$/, "-threads.jpg"),
       alt_text: "a".repeat(999) + "…",
       is_carousel_item: "true",
     });
@@ -564,8 +570,15 @@ describe("Threads connection", () => {
       updatedAt: new Date(Date.parse(post.updatedAt) + 1).toISOString(),
     });
     a.meta.loseResponse = false;
+    // Meta can report FINISHED while the original publish is still in flight.
+    a.statuses.push("FINISHED");
     expect(await retryDelivery(worker, edited!, "threads", 1)).toBe(true);
     await checkPost(worker, jobs[1]!, false);
+    expect(a.containers).toHaveLength(1);
+    expect(a.published).toEqual(["1"]);
+    expect((await deliveries(db, post.id))[0]?.status).toBe("failed");
+    expect(await retryDelivery(worker, edited!, "threads", 2)).toBe(true);
+    await checkPost(worker, jobs[2]!, false);
     expect(a.containers).toHaveLength(1);
     expect(a.published).toEqual(["1", "1"]);
     expect((await deliveries(db, post.id))[0]?.url).toBe(a.permalink);

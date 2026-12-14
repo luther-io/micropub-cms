@@ -52,7 +52,9 @@ export function threadsText(post: PostRecord) {
 export async function threadsPhotos(env: Bindings, post: PostRecord) {
   const site = await new D1SiteRepository(env.DB).findById(post.siteId);
   if (!site) throw new DeliveryError("Site no longer exists.");
-  const base = new URL(buildMediaUrl(site, env.MEDIA_BASE_URL, "")).href;
+  const bases = [site, { mediaBaseUrl: null }].map(
+    (origin) => new URL(buildMediaUrl(origin, env.MEDIA_BASE_URL, "")).href,
+  );
   const store = new R2MediaStore(env.MEDIA);
   const photos = [];
   for (const photo of post.photos.slice(0, 4)) {
@@ -63,9 +65,10 @@ export async function threadsPhotos(env: Bindings, post: PostRecord) {
       throw new DeliveryError("Threads requires public HTTPS photo URLs.");
     }
     const path = url.origin + url.pathname;
-    const key = path.startsWith(base) ? path.slice(base.length) : "";
+    const base = bases.find((prefix) => path.startsWith(prefix + site.id + "/"));
+    const key = base ? path.slice(base.length) : "";
     // Read only this Site's public display variants. Originals stay private.
-    if (key.startsWith(`${site.id}/`) && isMediaKey(key) && key.endsWith(".webp")) {
+    if (base && isMediaKey(key) && key.endsWith(".webp")) {
       const jpegKey = key.replace(/\.webp$/, "-threads.jpg");
       if (!(await env.MEDIA.head(jpegKey))) {
         const source = await store.get(key);

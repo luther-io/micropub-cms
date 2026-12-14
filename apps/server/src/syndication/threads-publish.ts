@@ -6,6 +6,7 @@ import type { Delivery } from "./dispatch";
 import { request, threadsSession, ThreadsRequestError } from "./threads";
 
 interface Write {
+  processing_id: string | null;
   container_id: string | null;
   post_version: string | null;
   media_id: string | null;
@@ -27,7 +28,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
   const { id, token, revision } = session;
   const headers = { Authorization: `Bearer ${token}` };
   const saved = await env.DB.prepare(
-    "SELECT container_id,post_version,media_id FROM threads_writes WHERE post_id=? AND account_id=?",
+    "SELECT container_id,processing_id,post_version,media_id FROM threads_writes WHERE post_id=? AND account_id=?",
   )
     .bind(post.id, id)
     .first<Write>();
@@ -35,26 +36,32 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
 
   // Persist the single-use container before publishing. Reusing it after a lost
   // response returns the existing media ID rather than creating a second post.
-  async function guard(container: string | null, version: string | null = post.updatedAt) {
-    const result = await env.DB.prepare(`UPDATE threads_writes SET container_id=?, post_version=?
+  async function guard(
+    container: string | null,
+    version: string | null = post.updatedAt,
+    processing: string | null = null,
+  ) {
+    const result =
+      await env.DB.prepare(`UPDATE threads_writes SET container_id=?, post_version=?, processing_id=?
       WHERE post_id=? AND account_id=? AND EXISTS (
         SELECT 1 FROM posts p JOIN threads_accounts a ON a.site_id=p.site_id
         JOIN destination_deliveries d ON d.post_id=p.id AND d.destination='threads'
         WHERE p.id=threads_writes.post_id AND p.status='published' AND p.deleted_at IS NULL
         AND p.updated_at=? AND a.enabled=1 AND a.account_id=? AND a.revision=? AND a.expires_at>?
         AND d.status='sending' AND d.attempt=?)`)
-      .bind(
-        container,
-        version,
-        post.id,
-        id,
-        post.updatedAt,
-        id,
-        revision,
-        Date.now(),
-        state.attempt,
-      )
-      .run();
+        .bind(
+          container,
+          version,
+          processing,
+          post.id,
+          id,
+          post.updatedAt,
+          id,
+          revision,
+          Date.now(),
+          state.attempt,
+        )
+        .run();
     if (!result.meta.changes) throw new DeliveryError(changed);
   }
 
@@ -89,19 +96,21 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
   try {
     let media = saved.media_id;
     if (!media) {
-      let container = saved.container_id;
+      let container = saved.container_id ?? saved.processing_id;
       let version = saved.post_version;
       let eligibility = container ? await status(container) : null;
+      // FINISHED can race a timed-out publish. Only replace a stale parent
+      // when we know we have never attempted to publish it.
       if (
         !container ||
         eligibility === "EXPIRED" ||
         eligibility === "ERROR" ||
-        (eligibility === "FINISHED" && version !== post.updatedAt)
+        (eligibility === "FINISHED" && !saved.container_id && version !== post.updatedAt)
       ) {
         container = await prepare();
         version = post.updatedAt;
         // Save only the parent, before the first fallible status lookup.
-        await guard(container);
+        await guard(null, version, container);
         eligibility = await status(container);
       }
       if (eligibility === "IN_PROGRESS") {
@@ -115,7 +124,9 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
       // A previously processing container may have finished during the wait.
       // Only PUBLISHED can recover an older version without sending stale content.
       if (eligibility !== "PUBLISHED" && version !== post.updatedAt)
-        throw new DeliveryError(changed);
+        throw new DeliveryError(
+          "The previous Threads publish is unconfirmed. Check Threads and retry later.",
+        );
       await guard(container, version);
       const published = await request<{ id: string }>("publish", `/v1.0/${id}/threads_publish`, {
         method: "POST",
