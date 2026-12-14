@@ -287,6 +287,8 @@ export function siteEditPath(handle: string): string {
 }
 
 export interface AdminSiteEditPageProps {
+  threads?: import("../syndication/threads").ThreadsConnection | null;
+  threadsNotice?: string;
   bluesky?: import("../syndication/account").Connection | null;
   syndicationError?: string;
   syndicationNotice?: string;
@@ -301,6 +303,8 @@ export interface AdminSiteEditPageProps {
 }
 
 export function renderAdminSiteEditPage({
+  threads,
+  threadsNotice,
   bluesky,
   syndicationError,
   syndicationNotice,
@@ -473,6 +477,54 @@ export function renderAdminSiteEditPage({
           )}
         </div>
       </form>
+
+      {threads !== undefined && (
+        <form id="threads" class="panel" method="post" action={`${sitePath}threads/`}>
+          <div class="panel-header">
+            <h2>Threads</h2>
+          </div>
+          <div class="panel-body stack-sm">
+            <input type="hidden" name="csrf_token" value={csrfToken} />
+            <input type="hidden" name="site_id" value={site.id} />
+            <input type="hidden" name="revision" value={threads?.revision ?? 0} />
+            {threads ? (
+              <p>
+                @{threads.username} ·{" "}
+                {threads.expires_at <= Date.now() ? "Expired" : "Access expires"}{" "}
+                {new Date(threads.expires_at).toISOString().slice(0, 10)} UTC
+              </p>
+            ) : (
+              <p>Not connected</p>
+            )}
+            {threadsNotice === "failed" && (
+              <StatusBanner
+                notice={{
+                  tone: "error",
+                  text: "Could not verify Threads. Reconnect and authorize the account.",
+                }}
+              />
+            )}
+            {threads && threadsNotice === "verified" && (
+              <StatusBanner
+                notice={{ tone: "success", text: `Threads verified @${threads.username}.` }}
+              />
+            )}
+            <p class="field-hint">
+              Connect through Meta to verify your Threads account. Publishing is not enabled yet.
+            </p>
+          </div>
+          <div class="panel-footer actions">
+            <button class="btn btn-primary" name="action" value="connect" type="submit">
+              {threads ? "Reconnect Threads" : "Connect Threads"}
+            </button>
+            {threads && (
+              <button class="btn btn-secondary" name="action" value="verify" type="submit">
+                Verify Threads
+              </button>
+            )}
+          </div>
+        </form>
+      )}
 
       <details class="edit-drawer" open>
         <summary>IndieWeb connection details</summary>

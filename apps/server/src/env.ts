@@ -13,6 +13,8 @@ export interface Bindings {
   GITHUB_CLIENT_SECRET: string;
   ALLOWED_GITHUB_USERS: string;
   SESSION_SECRET: string;
+  THREADS_APP_ID?: string;
+  THREADS_APP_SECRET?: string;
 }
 
 export interface AppConfig {

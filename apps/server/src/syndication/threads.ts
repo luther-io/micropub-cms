@@ -1,0 +1,140 @@
+import { randomBase64Url, sha256Hex } from "../crypto";
+import type { Bindings } from "../env";
+import { credentialKey } from "./credential";
+
+const graph = "https://graph.threads.com";
+const utf8 = new TextEncoder();
+export const callbackPath = "/admin/threads/callback/";
+
+export function threadsApp(env: Bindings) {
+  const clientId = env.THREADS_APP_ID?.trim();
+  const secret = env.THREADS_APP_SECRET?.trim();
+  if (!clientId || !secret) return null;
+  return { clientId, secret, redirectUri: new URL(callbackPath, env.SERVER_BASE_URL).href };
+}
+
+type App = NonNullable<ReturnType<typeof threadsApp>>;
+export interface ThreadsConnection {
+  username: string;
+  expires_at: number;
+  revision: number;
+}
+
+export async function threadsConnection(env: Bindings, siteId: string) {
+  if (!threadsApp(env)) return undefined;
+  return env.DB.prepare("SELECT username,expires_at,revision FROM threads_accounts WHERE site_id=?")
+    .bind(siteId)
+    .first<ThreadsConnection>();
+}
+
+export async function authorizeThreads(env: Bindings, app: App, siteId: string, session: string) {
+  const state = randomBase64Url();
+  await env.DB.prepare(`INSERT INTO threads_authorizations(site_id,state_hash,revision,expires_at)
+    VALUES(?,?,COALESCE((SELECT revision FROM threads_accounts WHERE site_id=?),0),?)
+    ON CONFLICT(site_id) DO UPDATE SET state_hash=excluded.state_hash,revision=excluded.revision,expires_at=excluded.expires_at`)
+    .bind(siteId, await sha256Hex(`${session}:${state}`), siteId, Date.now() + 600000)
+    .run();
+  const params = new URLSearchParams({
+    client_id: app.clientId,
+    redirect_uri: app.redirectUri,
+    scope: "threads_basic,threads_content_publish",
+    response_type: "code",
+    state,
+  });
+  return `https://www.threads.com/oauth/authorize?${params}`;
+}
+
+export function consumeAuthorization(db: D1Database, session: string, state: string) {
+  return sha256Hex(`${session}:${state}`).then((hash) =>
+    db
+      .prepare(`DELETE FROM threads_authorizations
+    WHERE state_hash=? AND expires_at>? RETURNING site_id,revision`)
+      .bind(hash, Date.now())
+      .first<{ site_id: string; revision: number }>(),
+  );
+}
+
+async function request<T>(path: string, init: RequestInit) {
+  const response = await fetch(graph + path, {
+    ...init,
+    redirect: "manual",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error("Threads request failed");
+  return response.json<T>();
+}
+
+async function profile(token: string) {
+  const user = await request<{ id: string; username: string }>("/v1.0/me?fields=id,username", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!/^\d+$/.test(user.id) || typeof user.username !== "string" || !user.username.trim())
+    throw new Error("Invalid Threads profile");
+  return user;
+}
+
+export async function connectThreads(
+  env: Bindings,
+  app: App,
+  siteId: string,
+  revision: number,
+  code: string,
+) {
+  const short = await request<{ access_token: string }>("/oauth/access_token", {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: app.clientId,
+      client_secret: app.secret,
+      redirect_uri: app.redirectUri,
+      grant_type: "authorization_code",
+      code,
+    }),
+  });
+  if (!short.access_token) return false;
+  const query = new URLSearchParams({ grant_type: "th_exchange_token", client_secret: app.secret });
+  const token = await request<{ access_token: string; expires_in: number }>(
+    `/access_token?${query}`,
+    {
+      headers: { Authorization: `Bearer ${short.access_token}` },
+    },
+  );
+  if (!token.access_token || !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0)
+    return false;
+  const user = await profile(token.access_token);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: utf8.encode(user.id) },
+    await credentialKey(env, siteId, "threads-access-token-v1"),
+    utf8.encode(token.access_token),
+  );
+  const stored = btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+  const result =
+    await env.DB.prepare(`INSERT INTO threads_accounts(site_id,account_id,username,encrypted_token,expires_at)
+    VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET account_id=excluded.account_id,username=excluded.username,
+    encrypted_token=excluded.encrypted_token,expires_at=excluded.expires_at,revision=revision+1 WHERE revision=?`)
+      .bind(siteId, user.id, user.username, stored, Date.now() + token.expires_in * 1000, revision)
+      .run();
+  return result.meta.changes === 1;
+}
+
+export async function verifyThreads(env: Bindings, siteId: string, revision: number) {
+  const account = await env.DB.prepare(`SELECT account_id,encrypted_token FROM threads_accounts
+    WHERE site_id=? AND revision=? AND expires_at>?`)
+    .bind(siteId, revision, Date.now())
+    .first<{ account_id: string; encrypted_token: string }>();
+  if (!account) return false;
+  const data = Uint8Array.from(atob(account.encrypted_token), (c) => c.charCodeAt(0));
+  const token = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: data.slice(0, 12), additionalData: utf8.encode(account.account_id) },
+    await credentialKey(env, siteId, "threads-access-token-v1"),
+    data.slice(12),
+  );
+  const user = await profile(new TextDecoder().decode(token));
+  if (user.id !== account.account_id) return false;
+  const result = await env.DB.prepare(
+    "UPDATE threads_accounts SET username=? WHERE site_id=? AND revision=?",
+  )
+    .bind(user.username, siteId, revision)
+    .run();
+  return result.meta.changes === 1;
+}
