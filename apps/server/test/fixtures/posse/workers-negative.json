@@ -1,0 +1,56 @@
+{
+  "branchOnly": {
+    "type": "cf.workersBuilds.worker.build.succeeded",
+    "source": { "workerName": "example-site", "type": "workersBuilds.worker" },
+    "metadata": {
+      "accountId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "eventSubscriptionId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "eventSchemaVersion": 1,
+      "eventTimestamp": "2026-01-01T00:01:35.345Z"
+    },
+    "payload": {
+      "buildUuid": "22222222-2222-4333-8444-555555555555",
+      "status": "stopped",
+      "buildOutcome": "success",
+      "createdAt": "2026-01-01T00:00:52.105Z",
+      "stoppedAt": "2026-01-01T00:01:35.018Z",
+      "buildTriggerMetadata": { "buildTriggerSource": "push_event", "branch": "example/preview" }
+    }
+  },
+  "canceled": {
+    "type": "cf.workersBuilds.worker.build.failed",
+    "source": { "workerName": "example-site", "type": "workersBuilds.worker" },
+    "metadata": {
+      "accountId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "eventSubscriptionId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "eventSchemaVersion": 1,
+      "eventTimestamp": "2026-01-01T00:03:09.828Z"
+    },
+    "payload": {
+      "buildUuid": "33333333-2222-4333-8444-555555555555",
+      "status": "stopped",
+      "buildOutcome": "terminated",
+      "createdAt": "2026-01-01T00:02:41.183Z",
+      "stoppedAt": "2026-01-01T00:03:09.526Z",
+      "buildTriggerMetadata": { "buildTriggerSource": "push_event", "branch": "main" }
+    }
+  },
+  "failed": {
+    "type": "cf.workersBuilds.worker.build.failed",
+    "source": { "workerName": "example-site", "type": "workersBuilds.worker" },
+    "metadata": {
+      "accountId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "eventSubscriptionId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "eventSchemaVersion": 1,
+      "eventTimestamp": "2026-01-01T00:04:19.114Z"
+    },
+    "payload": {
+      "buildUuid": "44444444-2222-4333-8444-555555555555",
+      "status": "stopped",
+      "buildOutcome": "fail",
+      "createdAt": "2026-01-01T00:03:19.136Z",
+      "stoppedAt": "2026-01-01T00:04:18.803Z",
+      "buildTriggerMetadata": { "buildTriggerSource": "push_event", "branch": "main" }
+    }
+  }
+}
