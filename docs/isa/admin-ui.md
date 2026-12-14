@@ -42,7 +42,8 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 - **admin-ui/ISC-10** — The Media grid shows newest-first thumbnails with file metadata. A User can preview a public image with its available metadata and return to the same list page. — eval: test: `pnpm test -t 'admin-ui/ISC-10\b'` for authorization, pagination, variants and legacy assets, with a browser check for opening and closing the preview.
 - **admin-ui/ISC-11** — A Super Admin sees the Users table and one compact row per Reserved Handle. Reserve, Rename, and Remove use dialogs, with actionable errors for invalid or stale submissions. — eval: test: `pnpm test -t 'admin-ui/ISC-11\b'` for role restrictions and mutation outcomes, with a browser check for the dialogs.
 - **admin-ui/ISC-12** — Any signed-in User can sign out of the current session or every Admin Session from the shared signed-in header. Signing out everywhere leaves Access Tokens usable. — eval: test: `pnpm test -t 'admin-ui/ISC-12\b'`
-- **admin-ui/ISC-13** — The key admin flows are usable with a keyboard at desktop and phone widths in light and dark modes. — eval: question set in staging at `1280 × 800` and `390 × 844` in both themes. Are the Site row actions reachable without horizontal page scrolling? Can a keyboard user open, cancel, and submit the Site, token, and Reserved Handle forms or dialogs as applicable? Can they dismiss a Media preview and resume from its thumbnail? Is focus visible throughout?
+- **admin-ui/ISC-13** — The key admin flows are usable with a keyboard at desktop and phone widths in light and dark modes. — eval: question set on a local test Site at `1280 × 800` and `390 × 844` in both themes. Are the Site row actions reachable without horizontal page scrolling? Can a keyboard user open, cancel, and submit the Site, token, and Reserved Handle forms or dialogs as applicable? Can they dismiss a Media preview and resume from its thumbnail? Is focus visible throughout?
+- **admin-ui/ISC-14** — Posts distinguishes waiting for the Site, publication failure and individual destination outcomes. Confirmed shares link to the remote post, failures to Post Details. Published, non-deleted Posts without deliveries show “Not syndicated.” — eval: render a waiting bookmark, a timeout, a skipped Post and mixed destination results.
 
 ## Status
 
@@ -58,4 +59,5 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 - admin-ui/ISC-10 — pass (test eval; browser check pending)
 - admin-ui/ISC-11 — pass (test eval; browser check pending)
 - admin-ui/ISC-12 — pass (test eval)
-- admin-ui/ISC-13 — untested (staging question set)
+- admin-ui/ISC-13 — untested (local keyboard and viewport checks pending)
+- admin-ui/ISC-14 — pass ([Posts list tests](../../apps/server/test/posse.test.ts), [PR #157](https://github.com/luther-io/micropub-cms/pull/157))
