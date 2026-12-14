@@ -115,14 +115,21 @@ export async function consumeBuilds(
 ) {
   const token = env.DEPLOYMENT_READ_TOKEN;
   if (!token || !env.BUILDS_QUEUE || batch.queue !== env.BUILDS_QUEUE) return;
-  for (const message of batch.messages) {
-    const parsed = success.safeParse(message.body);
-    if (!parsed.success) continue;
-    try {
-      await checkBuild(env, token, parsed.data);
-    } catch {
-      // Only transport/verification failures are retried. D1 owns the send claim.
-      message.retry({ delaySeconds: 15 });
-    }
-  }
+  // Share identical lookups within this batch without blocking unrelated Sites.
+  const checks = new Map<string, Promise<void>>();
+  await Promise.all(
+    batch.messages.map(async (message) => {
+      const parsed = success.safeParse(message.body);
+      if (!parsed.success) return;
+      const key = JSON.stringify(parsed.data);
+      const check = checks.get(key) ?? checkBuild(env, token, parsed.data);
+      checks.set(key, check);
+      try {
+        await check;
+      } catch {
+        // Only transport/verification failures are retried. D1 owns the send claim.
+        message.retry({ delaySeconds: 15 });
+      }
+    }),
+  );
 }

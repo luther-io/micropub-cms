@@ -1077,6 +1077,55 @@ describe("Bluesky POSSE", () => {
     expect(records).toHaveLength(1);
   });
 
+  it("posse/ISC-20 checks another Site in the same batch while the first share is blocked", async () => {
+    const a = await eventSite(workerSource);
+    const b = await setup("Trees");
+    await b.connect();
+    const other = structuredClone(succeeded);
+    other.source.workerName = "trees";
+    other.metadata.eventSubscriptionId = "c".repeat(32);
+    other.payload.buildUuid = crypto.randomUUID();
+    await db
+      .prepare("INSERT INTO publication_sources VALUES(?,?)")
+      .bind(b.site.id, `workers:${accountId}:trees:${other.metadata.eventSubscriptionId}:main`)
+      .run();
+    const two = await b.create();
+    ready.add(two.canonicalUrl);
+    await db
+      .prepare("UPDATE publication_waits SET started_at=?")
+      .bind(succeeded.payload.createdAt)
+      .run();
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(succeeded.payload.stoppedAt) + 10000);
+    const version = crypto.randomUUID();
+    const live = structuredClone(proof.deployments);
+    live.result.deployments[0]!.versions[0]!.version_id = version;
+    const build = {
+      ...Object.values(proof.versions.result.builds)[0],
+      build_uuid: other.payload.buildUuid,
+    };
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let release!: () => void;
+    const secondChecked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === "api.cloudflare.com") {
+        if (url.pathname.endsWith("/deployments"))
+          return Response.json(url.pathname.includes("/trees/") ? live : proof.deployments);
+        if (url.searchParams.get("version_ids") === version)
+          return Response.json({ success: true, result: { builds: { [version]: build } } });
+        return Response.json(proof.versions);
+      }
+      if (url.href === two.canonicalUrl) release();
+      if (url.pathname.endsWith("createSession")) await secondChecked;
+      return original(input, init);
+    });
+    await consumeBuilds(buildBatch(succeeded, other), buildsEnv);
+    expect(checks.sort()).toEqual([a.post.canonicalUrl, two.canonicalUrl].sort());
+    expect(records).toHaveLength(2);
+  });
+
   it("posse/ISC-20 posse/ISC-21 deduplicates reordered batches and checks only remaining posts on a later live version", async () => {
     const a = await eventSite(workerSource);
     const two = await a.create();
