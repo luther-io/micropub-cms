@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.11](https://github.com/luther-io/micropub-cms/compare/v0.0.10...v0.0.11) (2026-12-14)
+
+
+### Bug Fixes
+
+* **posse:** identify HTML permalink checks and report HTTP 403 failures ([561a11e](https://github.com/luther-io/micropub-cms/commit/561a11eb73b95b159ce01ce1ec4fe38759246354))
+* **posse:** identify HTML permalink checks and report HTTP 403 failures ([dfe425c](https://github.com/luther-io/micropub-cms/commit/dfe425c32b94cab79529a6b791139749c9da3642))
+
 ## [0.0.10](https://github.com/luther-io/micropub-cms/compare/v0.0.9...v0.0.10) (2026-12-14)
 
 
