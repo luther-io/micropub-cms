@@ -20,6 +20,20 @@ const VALID_ENV = {
 };
 
 describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
+  it("configures the optional Builds consumer without rendering verification secrets", () => {
+    const config = buildWranglerConfig({
+      ...VALID_ENV,
+      BUILDS_QUEUE: "site-builds",
+      DEPLOYMENT_READ_TOKEN: "never-render",
+      PAGES_WEBHOOK_SECRETS: "never-render",
+    });
+    expect(config.queues?.consumers).toMatchObject([{ queue: "site-builds" }]);
+    expect(config.vars.BUILDS_QUEUE).toBe("site-builds");
+    expect(JSON.stringify(config)).not.toContain("never-render");
+    expect(() => buildWranglerConfig({ ...VALID_ENV, BUILDS_QUEUE: "bad/name" })).toThrow(
+      /BUILDS_QUEUE/,
+    );
+  });
   it("reserves room for the Bluesky Workflow suffix", () => {
     expect(
       buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(56) }).workflows[0]?.name,

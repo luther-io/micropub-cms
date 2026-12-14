@@ -26,6 +26,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - 2026-12-13 — Prefer production deployment events. Use [Pages deployment success](https://developers.cloudflare.com/notifications/notification-available/#pages) with a [shared webhook secret](https://developers.cloudflare.com/notifications/get-started/configure-webhooks/) or [Workers Builds success via a Queue](https://developers.cloudflare.com/workers/ci-cd/builds/event-subscriptions/). Confirm the event fields against real deployments before relying on them. Keep polling for Sites without an event source only.
 - 2026-12-13 — A deployment can omit a recently submitted Post. Verify each waiting permalink once per distinct successful deployment. If absent, wait for a later deployment within the original 15-minute window. Never switch an event-enabled Site to polling on a missed notification.
 - 2026-12-13 — Preserve manual recovery and the existing conservative legacy-draft policy. No migration may cause historical or previously shared Posts to be sent.
+- 2026-12-14 — [Deployment captures](../../apps/server/test/fixtures/posse/README.md) establish that a Workers build can succeed without deploying. Verify the active 100% version against the build UUID. For Pages require a Site-specific secret, matching account and project, production environment and successful deploy. Use creation time for both sources.
 
 ## Ideal State Criteria
 
@@ -84,16 +85,16 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - posse/ISC-4–7 — pass for first publication, shared waits, expiry and eligibility.
 - posse/ISC-8–11 — pass for all five formats, Unicode, native photos and repeat publication protection.
 - posse/ISC-12–15 — pass for owner retry, Post Details and confirmed API links.
-- posse/ISC-16 — partial: interrupted scheduling covered; [forced rollback pending](https://github.com/luther-io/micropub-cms/issues/162).
-- posse/ISC-17 — pass with a simulated event source.
-- posse/ISC-18–19 — blocked: [Pages callbacks](https://github.com/luther-io/micropub-cms/issues/147) await [real event evidence](https://github.com/luther-io/micropub-cms/issues/143).
-- posse/ISC-20 — blocked: [Workers Builds capture](../../apps/server/test/fixtures/posse/README.md) confirms redelivery but lacks proof of production deployment. [Queue integration](https://github.com/luther-io/micropub-cms/issues/146) remains pending.
-- posse/ISC-21–22 — pass at the shared handler with simulated deployments, including concurrent replay and stale events. Live adapters remain pending.
+- posse/ISC-16 — interrupted scheduling passed; the owner [waived the forced rollback test](https://github.com/luther-io/micropub-cms/issues/162) on 2026-12-14.
+- posse/ISC-17 — pass locally: Workflow timeout without polling; both adapters reject late events.
+- posse/ISC-18–19 — pass locally: [Pages callback](https://github.com/luther-io/micropub-cms/issues/147) tests cover per-Site authentication, real success, preview, failure and test payloads, and stored permalink checks.
+- posse/ISC-20 — pass locally: [Queue consumer](https://github.com/luther-io/micropub-cms/issues/146) tests replay [captured events](https://github.com/luther-io/micropub-cms/issues/143) with mocked Cloudflare REST responses, including mismatched version, split traffic and build-only rejection.
+- posse/ISC-21–22 — pass locally: concurrent Pages replay, reordered Queue batches, partial readiness, stale events and expiry. Production stays on polling until configured.
 - posse/ISC-23–24 — pass for independent dispatch, replay and changes during readiness or upload.
-- posse/ISC-25 — untested against a [populated legacy database](https://github.com/luther-io/micropub-cms/issues/162).
+- posse/ISC-25 — [populated legacy migration test waived](https://github.com/luther-io/micropub-cms/issues/162) by the owner on 2026-12-14.
 - posse/ISC-26 — pass for matching and mismatched remote records after a lost response.
 - posse/ISC-27 — pass: [probe fix](https://github.com/luther-io/micropub-cms/pull/152) tested; an article reached Bluesky in production.
 - posse/ISC-28–29 — pass with mocked Meta responses in [Threads connection](https://github.com/luther-io/micropub-cms/pull/155).
-- posse/ISC-30 — partial: owner reported a successful connection after the [exchange fix](https://github.com/luther-io/micropub-cms/pull/166). [Saved-account verification](https://github.com/luther-io/micropub-cms/issues/160) pending.
+- posse/ISC-30 — pass (2026-12-14 @ [b55e42c](https://github.com/luther-io/micropub-cms/commit/b55e42ccf0d7bf32cfc2e07ac6c284d0f2391b57)): the owner confirmed authorization, expected username and expiry after reload, and [successful saved-account verification](https://github.com/luther-io/micropub-cms/issues/160). Sharing remained off until explicitly enabled.
 - posse/ISC-31 — pass: [Posts list](https://github.com/luther-io/micropub-cms/pull/157) tested with mixed delivery records.
-- posse/ISC-32 — partial: [Threads publishing](https://github.com/luther-io/micropub-cms/pull/168) delivered a live article alongside Bluesky. Regression tests cover upload-to-JPEG conversion, publishing limits, app-token permission checks, slow containers and recovery after edits. [Live photo confirmation](https://github.com/luther-io/micropub-cms/issues/161) pending.
+- posse/ISC-32 — pass (2026-12-14 @ [b55e42c](https://github.com/luther-io/micropub-cms/commit/b55e42ccf0d7bf32cfc2e07ac6c284d0f2391b57)): a live article and [photo](https://github.com/luther-io/micropub-cms/issues/161#issuecomment-7694903645) reached both destinations. The photo received a confirmed Threads media ID and independent permalinks on the first attempt. [Regression tests](../../apps/server/test/posse.test.ts) cover all five types, JPEG conversion, permissions, mixed results and recovery after uncertain writes.

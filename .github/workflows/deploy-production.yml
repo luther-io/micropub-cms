@@ -160,6 +160,7 @@ jobs:
           ALLOWED_GITHUB_USERS: ${{ vars.ALLOWED_GITHUB_USERS }}
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
           ROUTES_JSON: ${{ vars.ROUTES_JSON }}
+          BUILDS_QUEUE: ${{ vars.BUILDS_QUEUE }}
         run: pnpm wrangler:render -- --out apps/server/wrangler.deploy.jsonc
 
       - name: Apply remote D1 migrations (production)

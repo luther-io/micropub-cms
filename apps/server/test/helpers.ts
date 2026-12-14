@@ -5,6 +5,7 @@ import type { Bindings } from "../src/env";
 import { SEED_RESERVED_HANDLES } from "../src/sites/handle";
 
 const TABLES_IN_DELETE_ORDER = [
+  "publication_events",
   "media_assets",
   "posts",
   "auth_codes",

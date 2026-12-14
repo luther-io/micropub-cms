@@ -211,6 +211,10 @@ export function buildWranglerConfig(env, baseConfig = {}) {
   }
 
   const customDomain = readTrimmed(env, "CUSTOM_DOMAIN");
+  const queue = readTrimmed(env, "BUILDS_QUEUE");
+  if (queue && !/^[a-zA-Z0-9_-]{1,63}$/.test(queue)) {
+    errors.push("Invalid BUILDS_QUEUE name");
+  }
   const routesJsonRaw = readTrimmed(env, "ROUTES_JSON");
   let routes;
 
@@ -253,6 +257,13 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     name: workerName,
     main: baseConfig?.main ?? "src/index.ts",
     triggers: { crons: ["*/5 * * * *"] },
+    ...(queue
+      ? {
+          queues: {
+            consumers: [{ queue, max_batch_size: 5, max_batch_timeout: 1, max_retries: 3 }],
+          },
+        }
+      : {}),
     workflows: [
       { name: workflowName(workerName), binding: "BLUESKY", class_name: "BlueskyWorkflow" },
     ],
@@ -283,6 +294,7 @@ export function buildWranglerConfig(env, baseConfig = {}) {
       binding: baseConfig?.images?.binding ?? "IMAGES",
     },
     vars: {
+      ...(queue ? { BUILDS_QUEUE: queue } : {}),
       SERVER_BASE_URL: serverBaseUrl,
       MEDIA_BASE_URL: mediaBaseUrl,
       GITHUB_CLIENT_ID: githubClientId,

@@ -1,8 +1,15 @@
 import { z } from "zod";
 import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
+import type { Deployment } from "./syndication/publication";
 
 export interface Bindings {
-  BLUESKY: Workflow<{ postId: string; attempt: number; manual?: boolean; destination?: string }>;
+  BLUESKY: Workflow<
+    | { postId: string; attempt: number; manual?: boolean; destination?: string }
+    | { deployment: Deployment }
+  >;
+  BUILDS_QUEUE?: string;
+  DEPLOYMENT_READ_TOKEN?: string;
+  PAGES_WEBHOOK_SECRETS?: string;
   DB: D1Database;
   MEDIA: R2Bucket;
   MEDIA_ORIGINALS: R2Bucket;

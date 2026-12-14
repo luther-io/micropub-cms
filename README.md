@@ -24,7 +24,30 @@ Drafts that predate the migration are excluded because they may have been public
 
 Use public HTTPS permalinks and photo URLs. New publications wait up to 15 minutes for the public page. **Post Details** shows website publication and each destination separately. Use **Retry Publication** for a failed permalink check or **Retry Bluesky** for a failed delivery. Retrying a destination skips the website wait and leaves successful deliveries alone. The Micropub source response includes confirmed links in `properties.syndication`.
 
-The CMS waits once per post. By default it checks the permalink about every 30 seconds. Sites mapped to a deployment event source wait for a verified production success instead. Each event checks the site's pending permalinks once. A missing page stays pending for the next deployment until the original deadline. The event interface is internal; leave the source unset until a verified provider integration is installed.
+## Optional deployment notifications
+
+The CMS waits once per post. By default it checks the permalink about every 30 seconds. Keep the outgoing deploy hook. To replace polling for a Site, configure **one** source below, deploy the CMS with its bindings, then add the Site mapping in D1. Use `SELECT id, slug FROM sites` to find the Site ID.
+
+### Workers Builds
+
+1. Create a dedicated Cloudflare Queue with no other producers or consumers. Add an [event subscription](https://developers.cloudflare.com/workers/ci-cd/builds/event-subscriptions/) for the **website** Worker (`workersBuilds.worker`, `build.succeeded`). Record the account ID, Worker name, subscription ID and production branch.
+2. Set `BUILDS_QUEUE` to the Queue name in the `production` GitHub environment (or local Wrangler renderer environment). The generated config adds the CMS consumer. Leave it unset for installations without a Queue. The deploy token needs permission to configure the Queue consumer.
+3. Set `DEPLOYMENT_READ_TOKEN` as a CMS Worker secret. Use an account-scoped Cloudflare API token with **Workers Metadata Read-Only** for deployment and version-to-build lookups. The CMS checks that the sole version serving 100% of traffic belongs to this successful build on the configured branch. A preview, split rollout or missing mapping cannot release a check.
+4. Use `workers:<account-id>:<worker-name>:<subscription-id>:<production-branch>` as the source below. Use the 32-character hexadecimal account and subscription IDs.
+
+### Cloudflare Pages
+
+1. Set `PAGES_WEBHOOK_SECRETS` as a CMS Worker secret containing a JSON object keyed by Site ID, e.g. `{"<site-id>":"<random-secret>"}`. Generate a different value for each Site with `openssl rand -hex 32`. Keep it separate from the outgoing deploy hook.
+2. Create a [generic webhook](https://developers.cloudflare.com/notifications/get-started/configure-webhooks/#generic-webhooks) at `https://<CMS host>/hooks/pages/<site-id>` with the matching secret. Cloudflare sends it in `cf-webhook-auth`. Destination tests should return HTTP 200.
+3. Add a Pages alert for the website project, **Production** and **Deployment successful** only. Use `pages:<account-id>:<project-uuid>` as the source below (32-character account ID; project UUID, not project name).
+
+### Enable or remove a mapping
+
+```sql
+INSERT INTO publication_sources (site_id, source) VALUES ('<site-id>', '<source>');
+```
+
+Publish a new post and check **Post Details**. Each [verified production deployment](apps/server/test/fixtures/posse/README.md) checks the Site's waiting permalinks once. A missing page waits for the next deployment. A missing event fails visibly after 15 minutes. **Retry Publication** allows a manual check. To resume polling for new publications, remove the mapping with `DELETE FROM publication_sources WHERE site_id='<site-id>'`. Existing waits retain their original source and deadline.
 
 ## Local Development
 
