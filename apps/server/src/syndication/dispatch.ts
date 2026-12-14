@@ -3,7 +3,9 @@ import { type Job, expireWaits, publication } from "./publication";
 import type { PostRecord } from "../posts/types";
 import { D1PostRepository } from "../posts/post-repo";
 import { activeSession } from "./account";
-import { confirmedPost, DeliveryError, publish } from "./bluesky";
+import { confirmedPost, publish } from "./bluesky";
+import { DeliveryError } from "./content";
+import { sendThreads } from "./threads-publish";
 
 export interface Delivery {
   destination: string;
@@ -16,7 +18,10 @@ export interface Delivery {
 }
 type SendJob = Job & { destination: string };
 type Adapter = (env: Bindings, current: PostRecord, state: Delivery) => Promise<string>;
-export const adapters: ReadonlyMap<string, Adapter> = new Map([["bluesky", sendBluesky]]);
+export const adapters: ReadonlyMap<string, Adapter> = new Map([
+  ["bluesky", sendBluesky],
+  ["threads", sendThreads],
+]);
 
 export type DeliverySummary = Pick<Delivery, "destination" | "status" | "url"> & {
   publication: "waiting" | "ready" | "failed";

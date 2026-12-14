@@ -10,7 +10,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 
 ## Constraints
 
-- One account per Site and destination. No per-Post or per-type controls, separate configuration screen, or changes to Outpost. Bluesky is live. Threads is connection-only; use a test destination to verify independent delivery.
+- One account and one default-off switch per Site and destination. No per-Post or per-type controls, separate configuration screen, or changes to Outpost. Bluesky and Threads share publication readiness.
 - Preserve the existing build hook. Use the Site's public permalink for both readiness checks and reader links.
 - Publish once. No automatic social retries, historical backfill, edit or deletion sync, generated summaries, or multi-post threads.
 - Keep credentials Site-scoped. Encrypt app passwords at rest and never log secrets. Keep D1 migrations additive.
@@ -94,6 +94,6 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - posse/ISC-26 — pass for matching and mismatched remote records after a lost response.
 - posse/ISC-27 — pass: [probe fix](https://github.com/luther-io/micropub-cms/pull/152) tested; an article reached Bluesky in production.
 - posse/ISC-28–29 — pass with mocked Meta responses in [Threads connection](https://github.com/luther-io/micropub-cms/pull/155).
-- posse/ISC-30 — blocked: Meta displayed “Service Unavailable” before callback. [Live verification](https://github.com/luther-io/micropub-cms/issues/160) pending.
+- posse/ISC-30 — partial: owner reported a successful connection after the [exchange fix](https://github.com/luther-io/micropub-cms/pull/166). [Saved-account verification](https://github.com/luther-io/micropub-cms/issues/160) pending.
 - posse/ISC-31 — pass: [Posts list](https://github.com/luther-io/micropub-cms/pull/157) tested with mixed delivery records.
-- posse/ISC-32 — planned: [Threads publishing](https://github.com/luther-io/micropub-cms/issues/161).
+- posse/ISC-32 — partial: mocked integration tests exercise permission checks, all five formats, account changes, shared readiness, mixed outcomes and retry with the original container. [Live Threads share](https://github.com/luther-io/micropub-cms/issues/161) pending.

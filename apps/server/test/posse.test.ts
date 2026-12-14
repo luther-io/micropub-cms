@@ -322,6 +322,197 @@ describe("Threads connection", () => {
     await a.create();
     expect(jobs).toHaveLength(0);
   });
+
+  async function publishingSite() {
+    const a = await setup("Garden", undefined, worker);
+    const state = await connect(a);
+    const user = { id: "998877", username: "gardener" };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+      .mockResolvedValueOnce(Response.json({ access_token: "long", expires_in: 5184000 }))
+      .mockResolvedValueOnce(Response.json(user));
+    expect((await callback(a.cookieHeader, state)).headers.get("location")).toContain(
+      "threads=verified",
+    );
+    const previousFetch = vi.mocked(fetch).getMockImplementation()!;
+    const containers: Record<string, string>[] = [];
+    const published: string[] = [];
+    const permalink = "https://www.threads.com/@gardener/post/AbC_123";
+    const meta = {
+      user,
+      permission: true,
+      loseResponse: false,
+      owner: user.id,
+      beforePublish: undefined as (() => Promise<void>) | undefined,
+    };
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname !== "graph.threads.com") return previousFetch(input, init);
+      if (new Headers(init?.headers).get("Authorization") !== "Bearer long")
+        return new Response(null, { status: 401 });
+      const fields = new URLSearchParams(String(init?.body));
+      switch (url.pathname) {
+        case "/v1.0/me":
+          return Response.json(meta.user);
+        case "/debug_token":
+          return Response.json({
+            data: {
+              is_valid: true,
+              scopes: meta.permission
+                ? ["threads_basic", "threads_content_publish"]
+                : ["threads_basic"],
+            },
+          });
+        case "/v1.0/998877/threads":
+          containers.push(Object.fromEntries(fields));
+          return Response.json({ id: String(containers.length) });
+        case "/v1.0/998877/threads_publish":
+          published.push(fields.get("creation_id")!);
+          if (meta.loseResponse) throw new Error("sensitive-sentinel");
+          return Response.json({ id: "900" });
+        case "/v1.0/900":
+          return Response.json({ id: "900", owner: { id: meta.owner }, permalink });
+        default:
+          if (!/^\/v1\.0\/\d+$/.test(url.pathname)) throw new Error("Unexpected endpoint");
+          await meta.beforePublish?.();
+          return Response.json({
+            status: published.includes(url.pathname.split("/").pop()!) ? "PUBLISHED" : "FINISHED",
+          });
+      }
+    });
+    const save = (enabled = true, revision = 1) =>
+      a.form("threads/", {
+        action: "save",
+        revision: String(revision),
+        ...(enabled ? { enabled: "1" } : {}),
+      });
+    return { ...a, save, meta, containers, published, permalink };
+  }
+
+  it("posse/ISC-32 requires explicit permission and a current revision; disabling works after expiry", async () => {
+    const a = await publishingSite();
+    a.meta.permission = false;
+    expect((await a.save()).headers.get("location")).toContain("failed-permissions");
+    await a.create();
+    expect(jobs).toHaveLength(0);
+    a.meta.permission = true;
+    expect((await a.save()).headers.get("location")).toContain("threads=saved");
+    expect(await a.view()).toContain("Share all new posts on Threads");
+    expect((await a.save(false)).headers.get("location")).toContain("failed-conflict");
+    const post = await a.create();
+    await db.prepare("UPDATE threads_accounts SET expires_at=0").run();
+    ready.add(post.canonicalUrl);
+    await checkPost(worker, jobs[0]!, false);
+    expect((await deliveries(db, post.id))[0]?.error).toContain("Reconnect");
+    expect((await a.save(false, 2)).headers.get("location")).toContain("threads=saved");
+    await a.create();
+    expect(jobs).toHaveLength(1);
+    expect(a.containers).toEqual([]);
+  });
+
+  it("posse/ISC-32 shares all five types with public links and native photos", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const target = "https://example.org/story";
+    const photo = "https://photos.example.org/one.jpg";
+    const article = await a.create({ name: ["Title"], content: [{ html: "<p>Excerpt</p>" }] });
+    const bookmark = await a.create({ "bookmark-of": [target] });
+    const reply = await a.create({ "in-reply-to": [target] });
+    const note = await a.create({ content: ["🌲".repeat(600)] });
+    const single = await a.create({ photo: [{ value: photo, alt: "Tree" }] });
+    const carousel = await a.create({ photo: [photo, "https://photos.example.org/two.jpg"] });
+    for (const post of [article, bookmark, reply, note, single, carousel])
+      ready.add(post.canonicalUrl);
+    for (const job of jobs) await checkPost(worker, job, false);
+    expect(a.published).toEqual(["1", "2", "3", "4", "5", "8"]);
+    expect(a.containers[0]).toEqual({
+      media_type: "TEXT",
+      text: `Title\n\nExcerpt\n${article.canonicalUrl}`,
+    });
+    expect(a.containers[1]?.text).toBe(`Hello\n${target}\n${bookmark.canonicalUrl}`);
+    expect(a.containers[2]?.text).toBe(`Hello\n${target}\n${reply.canonicalUrl}`);
+    expect(a.containers[3]?.text).toContain(`…\n${note.canonicalUrl}`);
+    expect(Array.from(a.containers[3]!.text!)).toHaveLength(500);
+    expect(a.containers[4]).toMatchObject({
+      media_type: "IMAGE",
+      image_url: photo,
+      alt_text: "Tree",
+      text: `Hello\n${single.canonicalUrl}`,
+    });
+    expect(a.containers[5]?.is_carousel_item).toBe("true");
+    expect(a.containers[7]).toMatchObject({
+      media_type: "CAROUSEL",
+      children: "6,7",
+      text: `Hello\n${carousel.canonicalUrl}`,
+    });
+  });
+
+  it("posse/ISC-32 reconciles a lost publish response without duplicating a container, site probe or Bluesky post", async () => {
+    const a = await publishingSite();
+    await a.connect();
+    await a.save();
+    const post = await a.create();
+    a.meta.loseResponse = true;
+    await checkPost(worker, jobs[0]!, false);
+    expect(a.containers).toHaveLength(0);
+    ready.add(post.canonicalUrl);
+    await checkPost(worker, jobs[0]!, false);
+    const details = `posts/note/${post.slug}/`;
+    expect(await a.view(details)).toContain("Retry Threads");
+    expect(await a.view(details)).not.toContain("sensitive-sentinel");
+    const retry = (attempt: string) =>
+      a.form(details + "retry/", { attempt, destination: "threads", post_id: post.id });
+    expect((await retry("1")).status).toBe(303);
+    expect((await retry("1")).status).toBe(409);
+    a.meta.loseResponse = false;
+    a.meta.owner = "11111";
+    await checkPost(worker, jobs[1]!, false);
+    expect((await posts.findById(post.id))?.syndication).not.toContain(a.permalink);
+    a.meta.owner = "998877";
+    expect((await retry("2")).status).toBe(303);
+    await checkPost(worker, jobs[2]!, false);
+    expect(a.containers).toHaveLength(1);
+    expect(a.published).toEqual(["1", "1"]);
+    expect(records).toHaveLength(1);
+    expect(checks).toEqual([post.canonicalUrl, post.canonicalUrl]);
+    expect(await a.view("posts/")).toContain("Threads · Shared");
+    expect(await a.view(details)).toContain(a.permalink);
+    expect(await (await a.micropub(undefined, "?q=source")).text()).toContain(a.permalink);
+  });
+
+  it("posse/ISC-32 never sends a waiting post to a replacement account", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const post = await a.create();
+    const state = await connect(a);
+    a.meta.user = { id: "12345", username: "replacement" };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+      .mockResolvedValueOnce(Response.json({ access_token: "long", expires_in: 5184000 }));
+    expect((await callback(a.cookieHeader, state)).headers.get("location")).toContain(
+      "threads=verified",
+    );
+    expect(await db.prepare("SELECT enabled FROM threads_accounts").first("enabled")).toBe(0);
+    expect((await a.save(true, 3)).headers.get("location")).toContain("threads=saved");
+    ready.add(post.canonicalUrl);
+    await checkPost(worker, jobs[0]!, false);
+    expect((await deliveries(db, post.id))[0]?.error).toContain("changed");
+    expect(a.containers).toHaveLength(0);
+  });
+
+  it("posse/ISC-32 stops before publishing if sharing is disabled during processing", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const post = await a.create();
+    ready.add(post.canonicalUrl);
+    a.meta.beforePublish = async () => {
+      await a.save(false, 2);
+    };
+    await checkPost(worker, jobs[0]!, false);
+    expect(a.containers).toHaveLength(1);
+    expect(a.published).toEqual([]);
+    expect((await deliveries(db, post.id))[0]?.error).toContain("changed");
+  });
 });
 
 describe("Bluesky POSSE", () => {
