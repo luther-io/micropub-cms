@@ -2,6 +2,7 @@ import type { MediaExif } from "../media/exif";
 import type { PublicMediaVariants } from "../media/media-service";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
+import type { DeliverySummary } from "../syndication/dispatch";
 import { AdminDialog, DialogClose, PageShell, renderDocument } from "./components";
 import type { NoticeBanner } from "./notices";
 
@@ -184,10 +185,54 @@ function Pager({
   );
 }
 
-/** Props for the read-only `/admin/sites/:id/posts` list. */
+function destinationLabel(destination: string) {
+  if (destination === "bluesky") return "Bluesky";
+  if (destination === "threads") return "Threads";
+  if (destination === "publication") return "Publication";
+  return destination.charAt(0).toUpperCase() + destination.slice(1);
+}
+
+function SyndicationStatus({ rows, details }: { rows: DeliverySummary[]; details: string }) {
+  return (
+    <section class="tag-row" aria-label="Syndication">
+      {rows.map(({ destination, status, publication, url }) => {
+        const label = destinationLabel(destination);
+        if (status === "published" && url?.startsWith("https://")) {
+          return (
+            <a class="tag tag-success" href={url} rel="noopener noreferrer">
+              {label} · Shared ↗
+            </a>
+          );
+        }
+        const state = status === "pending" && publication !== "ready" ? publication : status;
+        const text = {
+          waiting: "Waiting for site",
+          pending: "Pending",
+          sending: "Sending",
+          failed: "Failed",
+          published: "Shared",
+        }[state];
+        if (state === "failed") {
+          return (
+            <a class="tag tag-danger" href={details}>
+              {label} · {status === "pending" ? "Publication failed" : text}
+            </a>
+          );
+        }
+        return (
+          <span class={state === "published" ? "tag tag-success" : "tag"}>
+            {label} · {text}
+          </span>
+        );
+      })}
+    </section>
+  );
+}
+
 export interface AdminPostsPageProps {
   site: SiteRecord;
   posts: readonly PostRecord[];
+  summaries: ReadonlyMap<string, DeliverySummary[]>;
   paging: ViewerPaging;
   csrfToken: string;
   showSettings?: boolean;
@@ -197,6 +242,7 @@ export interface AdminPostsPageProps {
 export function AdminPostsPage({
   site,
   posts,
+  summaries,
   paging,
   csrfToken,
   showSettings = false,
@@ -225,42 +271,49 @@ export function AdminPostsPage({
           <p class="empty-state">No posts on this site yet.</p>
         ) : (
           <div class="token-list">
-            {posts.map((post) => (
-              <article key={post.id} class="token-item">
-                <div class="token-item-main">
-                  <div class="token-title-row">
-                    <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
-                    <a
-                      class="viewer-title"
-                      href={`${basePath}${post.type}/${encodeURIComponent(post.slug)}/`}
-                    >
-                      {postHeading(post)}
-                    </a>
-                    <PostStatusTag post={post} />
-                  </div>
-                  <div class="token-meta-row">
-                    <span>
-                      Published: <RelativeTime iso={post.publishedAt} />
-                    </span>
-                    {post.photos.length > 0 && (
+            {posts.map((post) => {
+              const details = `${basePath}${post.type}/${encodeURIComponent(post.slug)}/`;
+              const rows = summaries.get(post.id);
+              return (
+                <article key={post.id} class="token-item">
+                  <div class="token-item-main">
+                    <div class="token-title-row">
+                      <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
+                      <a class="viewer-title" href={details}>
+                        {postHeading(post)}
+                      </a>
+                      <PostStatusTag post={post} />
+                    </div>
+                    <div class="token-meta-row">
                       <span>
-                        {post.photos.length} {post.photos.length === 1 ? "photo" : "photos"}
+                        Published: <RelativeTime iso={post.publishedAt} />
                       </span>
-                    )}
+                      {rows ? (
+                        <SyndicationStatus rows={rows} details={details} />
+                      ) : (
+                        post.status === "published" &&
+                        !post.deletedAt && <span class="muted">Not syndicated</span>
+                      )}
+                      {post.photos.length > 0 && (
+                        <span>
+                          {post.photos.length} {post.photos.length === 1 ? "photo" : "photos"}
+                        </span>
+                      )}
+                    </div>
+                    <div class="token-meta-row muted">
+                      <a
+                        class="viewer-url"
+                        href={post.canonicalUrl}
+                        rel="noopener noreferrer"
+                        translate="no"
+                      >
+                        {post.canonicalUrl}
+                      </a>
+                    </div>
                   </div>
-                  <div class="token-meta-row muted">
-                    <a
-                      class="viewer-url"
-                      href={post.canonicalUrl}
-                      rel="noopener noreferrer"
-                      translate="no"
-                    >
-                      {post.canonicalUrl}
-                    </a>
-                  </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
         {paging.total > 0 && <Pager paging={paging} basePath={basePath} noun="posts" />}
@@ -330,12 +383,7 @@ export function AdminPostDetailPage({
 
       {publication &&
         [{ ...publication, destination: "publication", url: null }, ...deliveries].map((result) => {
-          const label =
-            result.destination === "publication"
-              ? "Publication"
-              : result.destination === "bluesky"
-                ? "Bluesky"
-                : result.destination;
+          const label = destinationLabel(result.destination);
           return (
             <section class="panel" aria-label={label}>
               <div class="panel-header">
