@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.19](https://github.com/luther-io/micropub-cms/compare/v0.0.18...v0.0.19) (2026-12-15)
+
+
+### Bug Fixes
+
+* **health:** keep configuration details out of logs and document security review priorities ([756560a](https://github.com/luther-io/micropub-cms/commit/756560a4cd90911a31adc81da95afa82e29084de))
+* **health:** keep configuration details out of logs and prioritize security in reviews ([989ae1c](https://github.com/luther-io/micropub-cms/commit/989ae1c7e1712314693b0ec2f89540512a3b48e3))
+
 ## [0.0.18](https://github.com/luther-io/micropub-cms/compare/v0.0.17...v0.0.18) (2026-12-15)
 
 
