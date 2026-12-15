@@ -51,7 +51,8 @@ jobs:
           ANTHROPIC__KEY: ${{ secrets.CLAUDE_PR_AGENT_KEY }}
           CONFIG__MODEL: anthropic/claude-haiku-5-5
           CONFIG__FALLBACK_MODELS: "[]"
-          CONFIG__MAX_MODEL_TOKENS: "26000"
+          # PR-Agent reserves output inside this total, leaving 21,904 tokens for input.
+          CONFIG__MAX_MODEL_TOKENS: "38288"
           CONFIG__MAX_OUTPUT_TOKENS: "16384"
           CONFIG__NUM_RETRIES: "1"
           CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: "false"
