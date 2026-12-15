@@ -137,13 +137,14 @@ describe("cicd/ISC-27: render-wrangler-config --out in another directory", () =>
 });
 
 describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and security boundaries", () => {
-  it("pins every GitHub Action in .github/workflows to a 40-char commit SHA", () => {
+  it("pins GitHub Actions by commit SHA and Docker actions by image digest", () => {
     const workflowFiles = fs
       .readdirSync(workflowsDir)
       .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"));
     assert.ok(workflowFiles.length >= 2);
 
     const shaPinnedRe = /@[0-9a-f]{40}["']?(?:\s|$|#)/;
+    const digestPinnedRe = /@sha256:[0-9a-f]{64}["']?(?:\s|$|#)/;
     for (const file of workflowFiles) {
       const content = fs.readFileSync(path.join(workflowsDir, file), "utf8");
       const usesLines = content
@@ -152,9 +153,28 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
         .filter((line) => /^(?:-\s*)?uses:\s*/.test(line));
       assert.ok(usesLines.length > 0, `${file} should declare at least one uses: step`);
       for (const line of usesLines) {
-        assert.match(line, shaPinnedRe, `Unpinned action in ${file}: ${line}`);
+        const pin = /uses:\s*["']?docker:\/\//.test(line) ? digestPinnedRe : shaPinnedRe;
+        assert.match(line, pin, `Unpinned action in ${file}: ${line}`);
       }
     }
+  });
+
+  it("cicd/ISC-38 isolates privileged reviews from PR code and deployment credentials", () => {
+    const review = readUtf8(".github/workflows/pr-agent.yml");
+    assert.match(review, /github\.actor == vars\.PR_AGENT_USER/);
+    assert.match(
+      review,
+      /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/,
+    );
+    assert.match(review, /github\.event\.comment\.body == '\/review'/);
+    assert.match(review, /\.head\.repo\.full_name == env\.GITHUB_REPOSITORY/);
+    assert.match(review, /steps\.manual\.outputs\.allowed == 'true'/);
+    assert.match(review, /environment:\n      name: pr-review/);
+    assert.deepEqual(review.match(/secrets\.\w+/g), ["secrets.WORKERS_AI_TOKEN"]);
+    assert.doesNotMatch(review, /actions\/checkout|contents: write|write-all|git (clone|fetch)/);
+    assert.match(review, /CONFIG__USE_REPO_SETTINGS_FILE: "false"/);
+    assert.match(review, /CONFIG__FALLBACK_MODELS: "\[\]"/);
+    assert.match(review, /PR_REVIEWER__INLINE_KEY_ISSUES: "false"/);
   });
 
   it("cicd/ISC-35 cicd/ISC-36 separates release and production with fork gating, least privilege, non-cancelling concurrency and Cloudflare-only runtime secrets", () => {

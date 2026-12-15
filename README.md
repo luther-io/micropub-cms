@@ -61,10 +61,19 @@ Publish a new post and check **Post Details**. Each [verified production deploym
 
 Set the repository variable `DEPLOY_ENABLED=true` to enable release automation and production deployments. Configure the `release` and `production` GitHub environments as described below. Keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets.
 
-- **Before merge:** Require `tests_before_deploy` and resolve all review conversations. Copilot review is optional.
+- **Before merge:** Require `tests_before_deploy` and resolve all review conversations. AI review is optional.
 - **On merge:** [CI](./.github/workflows/ci.yml) runs `pnpm check` and a Worker dry run. [Release Please](./.github/workflows/release-please.yml) updates the release PR or publishes a release when that PR merges.
 - **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers [Deploy Production](./.github/workflows/deploy-production.yml). It verifies the release commit, waits for reviewer approval, renders the Wrangler config, applies D1 migrations, deploys that commit and runs `pnpm smoke:check`.
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
+
+### Optional PR reviews
+
+[PR-Agent](./.github/workflows/pr-agent.yml) sends PR context and diffs to Qwen Coder on Cloudflare Workers AI. It uses the [code review rules](./AGENTS.md#code-reviews) from `main` and posts a summary comment. To enable it:
+
+1. Create a `pr-review` GitHub environment restricted to the `main` branch. Set its `WORKERS_AI_ACCOUNT_ID` variable and `WORKERS_AI_TOKEN` secret. Use a [dedicated token](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) with only Workers AI Read and Edit for that account.
+2. Set the **repository** variable `PR_AGENT_USER` to your GitHub login. Remove it to disable reviews.
+
+PR-Agent reviews your same-repository PRs targeting `main` when you open or reopen a ready PR or mark a draft ready. Comment `/review` on the PR to request another review, including on a draft. [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) includes 10,000 neurons per account per day. Workers Paid bills overages.
 
 ### Production release setup
 
