@@ -1348,19 +1348,33 @@ describe("Bluesky POSSE", () => {
     expect(records).toHaveLength(1);
   });
 
-  it("posse/ISC-27 identifies HTML probes to sites that reject incomplete requests, including redirects", async () => {
-    const a = await setup();
-    await a.connect();
-    const post = await a.create();
+  it("posse/ISC-27 keeps deployment credentials out of HTML probes and redirects", async () => {
+    const { post } = await eventSite(workerSource);
+    const { createdAt, stoppedAt } = succeeded.payload;
+    await db
+      .prepare("UPDATE publication_waits SET started_at=? WHERE post_id=?")
+      .bind(createdAt, post.id)
+      .run();
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(stoppedAt) + 1000);
     const page = post.canonicalUrl.replace(/\/$/, "") + ".html";
-    const site = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      if (!headers.get("User-Agent") || !headers.get("Accept")?.includes("text/html"))
-        return new Response(null, { status: 403 });
-      return String(input) === page ? new Response("Live") : Response.redirect(page);
-    };
-    vi.mocked(fetch).mockImplementationOnce(site).mockImplementationOnce(site);
-    await checkPost(testEnv, jobs[0]!, false);
+    const requests = vi.mocked(fetch).mockClear();
+    requests
+      .mockResolvedValueOnce(Response.json(proof.deployments))
+      .mockResolvedValueOnce(Response.json(proof.versions))
+      .mockResolvedValueOnce(Response.redirect(page))
+      .mockResolvedValueOnce(new Response("Live"));
+    await consumeBuilds(buildBatch(succeeded), buildsEnv);
+    const probes = requests.mock.calls.slice(2, 4).map(([url, init]) => new Request(url, init));
+    expect(probes.map((request) => request.url)).toEqual([post.canonicalUrl, page]);
+    for (const request of probes) {
+      expect(request.method).toBe("GET");
+      expect(request.body).toBeNull();
+      expect(request.redirect).toBe("manual");
+      expect(Object.fromEntries(request.headers)).toEqual({
+        accept: "text/html",
+        "user-agent": "Micropub-CMS/1.0",
+      });
+    }
     expect(records).toHaveLength(1);
   });
 

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings } from "../src/env";
 import { parseConfig } from "../src/env";
@@ -19,21 +19,22 @@ describe("server/ISC-20: local Worker harness and config portability", () => {
     expect(await res.json()).toEqual({ status: "ok" });
   });
 
-  it("GET /health returns generic error without leaking configuration details", async () => {
+  it("GET /health keeps binding names and values out of error responses and logs", async () => {
     const app = createApp();
-    const res = await app.fetch(new Request("http://localhost:8787/health"), {
-      ...(env as unknown as Bindings),
-      SESSION_SECRET: "short",
-      GITHUB_CLIENT_ID: "",
-      ALLOWED_GITHUB_USERS: "",
-    });
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { status: string; message: string };
-    expect(body).toEqual({ status: "error", message: "Invalid configuration" });
-    const text = JSON.stringify(body);
-    expect(text).not.toContain("SESSION_SECRET");
-    expect(text).not.toContain("GITHUB_CLIENT_ID");
-    expect(text).not.toContain("ALLOWED_GITHUB_USERS");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await app.fetch(new Request("http://localhost:8787/health"), {
+        ...(env as unknown as Bindings),
+        SESSION_SECRET: "short-sentinel",
+        GITHUB_CLIENT_ID: "",
+        ALLOWED_GITHUB_USERS: "",
+      });
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ status: "error", message: "Invalid configuration" });
+      expect(log.mock.calls).toEqual([["Health check failed: invalid configuration"]]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("parseConfig rejects missing secrets and invalid URLs cleanly", () => {

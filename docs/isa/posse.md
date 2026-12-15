@@ -70,7 +70,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 
 ### Production probes, Threads and admin visibility
 
-- **posse/ISC-27** — Permalink requests and redirects identify `Micropub-CMS/1.0` and accept `text/html`. A final HTTP 403 is visible in the failure reason and prevents sharing. — eval: test both headers on every hop and a blocked final probe.
+- **posse/ISC-27** — Permalink probes and redirects send anonymous GET requests with `Micropub-CMS/1.0` and `text/html`. Worker configuration, cookies and credentials stay out of the requests. A final HTTP 403 is visible in the failure reason and prevents sharing. — eval: verify the exact URLs, headers and empty bodies after authenticated build lookups, including a redirect. Test a blocked final probe.
 - **posse/ISC-28** — Threads authorization requires a CSRF-protected start and single-use state bound to the initiating session and Site. — eval: reject invalid CSRF, another session, expired state and replay after denial or success.
 - **posse/ISC-29** — Connecting stores a Site-specific encrypted token. Verification checks the saved identity; failed reconnection preserves the prior account. Connection alone schedules no sharing. — eval: mock Meta, inspect storage, two Site editors, verification requests and scheduled jobs.
 - **posse/ISC-30** — A real Threads tester can authorize, reload the expected username and expiry, and verify the saved account. — eval: complete the live HTTPS callback and verify again from Edit Site.
@@ -93,7 +93,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - posse/ISC-23–24 — pass for independent dispatch, replay and changes during readiness or upload. The first event-driven article reached [Bluesky](https://bsky.app/profile/did:plc:xbkcm5wxhquvqw6nabz4ruvh/post/3n4oxpuilokls) in 76 seconds and [Threads](https://www.threads.com/@vidluther/post/Dg9iQsrmwNW) in 115 seconds, each on its first attempt.
 - posse/ISC-25 — [populated legacy migration test waived](https://github.com/luther-io/micropub-cms/issues/162) by the owner on 2026-12-14.
 - posse/ISC-26 — pass for matching and mismatched remote records after a lost response.
-- posse/ISC-27 — pass: [probe fix](https://github.com/luther-io/micropub-cms/pull/152) tested; an article reached Bluesky in production.
+- posse/ISC-27 — pass: [probe fix](https://github.com/luther-io/micropub-cms/pull/152) tested; an article reached Bluesky in production. Local [integration tests](../../apps/server/test/posse.test.ts) verify that the authenticated build lookup is followed by anonymous requests on both permalink hops.
 - posse/ISC-28–29 — pass with mocked Meta responses in [Threads connection](https://github.com/luther-io/micropub-cms/pull/155).
 - posse/ISC-30 — pass (2026-12-14 @ [b55e42c](https://github.com/luther-io/micropub-cms/commit/b55e42ccf0d7bf32cfc2e07ac6c284d0f2391b57)): the owner confirmed authorization, expected username and expiry after reload, and [successful saved-account verification](https://github.com/luther-io/micropub-cms/issues/160). Sharing remained off until explicitly enabled.
 - posse/ISC-31 — pass: [Posts list](https://github.com/luther-io/micropub-cms/pull/157) tested with mixed delivery records.
