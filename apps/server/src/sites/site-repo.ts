@@ -18,6 +18,7 @@ export interface SiteRecord {
   siteUrl: string;
   mediaBaseUrl: string | null;
   deployWebhookUrl: string | null;
+  locationLookup: boolean;
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
@@ -34,6 +35,7 @@ export interface CreateSiteInput {
 }
 
 export interface UpdateSiteInput {
+  locationLookup?: boolean;
   name?: string;
   slug?: string;
   siteUrl?: string;
@@ -82,6 +84,7 @@ interface SiteRow {
   site_url: string;
   media_base_url: string | null;
   deploy_webhook_url: string | null;
+  location_lookup: number;
   is_default: number;
   created_at: string;
   updated_at: string;
@@ -98,6 +101,7 @@ function mapSiteRow(row: SiteRow): SiteRecord {
     siteUrl: row.site_url,
     mediaBaseUrl: row.media_base_url,
     deployWebhookUrl: row.deploy_webhook_url,
+    locationLookup: row.location_lookup === 1,
     isDefault: row.is_default === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -122,7 +126,7 @@ function normalizePublishedSiteUrl(raw: string): string {
   return normalized;
 }
 
-const SITE_COLS = `id, user_id, slug, auth_revision, edit_revision, name, site_url, media_base_url, deploy_webhook_url, is_default, created_at, updated_at`;
+const SITE_COLS = `id, user_id, slug, auth_revision, edit_revision, name, site_url, media_base_url, deploy_webhook_url, location_lookup, is_default, created_at, updated_at`;
 
 function rethrowSiteWriteError(error: unknown, handle: string): never {
   if (error instanceof Error) {
@@ -246,6 +250,7 @@ export class D1SiteRepository implements SiteRepository {
       slug,
       authRevision: 0,
       editRevision: 0,
+      locationLookup: false,
       name,
       siteUrl,
       mediaBaseUrl,
@@ -317,6 +322,8 @@ export class D1SiteRepository implements SiteRepository {
           ? undefined
           : normalizeOptionalHttpUrl(patch.mediaBaseUrl, true),
       deploy_webhook_url: deployWebhookUrl,
+      location_lookup:
+        patch.locationLookup === undefined ? undefined : Number(patch.locationLookup),
       slug: renaming ? requestedHandle : undefined,
       is_default: patch.isDefault === true ? 1 : undefined,
       updated_at: now,

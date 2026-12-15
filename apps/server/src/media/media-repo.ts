@@ -1,6 +1,7 @@
 import { randomHex } from "../crypto";
 import type { MediaExif } from "./exif";
 import type { DisplayVariantTier } from "./image-processor";
+import { parseLocation, type MediaLocation } from "./location";
 
 export interface StoredMediaVariant {
   r2Key: string;
@@ -27,6 +28,7 @@ export interface MediaAssetRecord {
   height: number | null;
   variants: MediaVariantsRecord;
   exif: MediaExif | null;
+  location: MediaLocation | null;
 }
 
 export interface CreateMediaAssetInput {
@@ -87,6 +89,7 @@ interface MediaAssetRow {
   height: number | null;
   variants_json: string | null;
   exif_json: string | null;
+  location_json: string | null;
 }
 
 function parseVariantsJson(raw: string | null): MediaVariantsRecord {
@@ -150,11 +153,12 @@ function mapMediaAssetRow(row: MediaAssetRow): MediaAssetRecord {
     height: row.height === null || row.height === undefined ? null : Number(row.height),
     variants: parseVariantsJson(row.variants_json),
     exif: parseExifJson(row.exif_json),
+    location: parseLocation(row.location_json),
   };
 }
 
 const MEDIA_COLS = `id, site_id, sha256, r2_key, filename, content_type, size_bytes, created_at,
-  original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json`;
+  original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json, location_json`;
 
 export class D1MediaRepository implements MediaRepository {
   constructor(private readonly db: D1Database) {}
@@ -182,7 +186,7 @@ export class D1MediaRepository implements MediaRepository {
     await this.db
       .prepare(
         `INSERT INTO media_assets (${MEDIA_COLS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       )
       .bind(
         id,
@@ -219,6 +223,7 @@ export class D1MediaRepository implements MediaRepository {
       height,
       variants,
       exif,
+      location: null,
     };
   }
 

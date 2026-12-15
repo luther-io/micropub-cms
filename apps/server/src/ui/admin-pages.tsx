@@ -23,6 +23,7 @@ export type TokenStatusFilter = "all" | "active" | "revoked";
 
 /** Submitted site form values preserved across validation re-renders. */
 export interface SiteFormValues {
+  locationLookup?: boolean;
   name: string;
   handle?: string;
   siteUrl: string;
@@ -287,6 +288,7 @@ export function siteEditPath(handle: string): string {
 }
 
 export interface AdminSiteEditPageProps {
+  mapsConfigured: boolean;
   threads?: import("../syndication/threads").ThreadsConnection | null;
   threadsNotice?: string;
   bluesky?: import("../syndication/account").Connection | null;
@@ -329,6 +331,7 @@ function threadsFailure(notice?: string) {
 }
 
 export function renderAdminSiteEditPage({
+  mapsConfigured,
   threads,
   threadsNotice,
   bluesky,
@@ -400,6 +403,27 @@ export function renderAdminSiteEditPage({
               <span>Make default site</span>
             </label>
           )}
+          <div>
+            <input type="hidden" name="location_lookup_present" value="true" />
+            <label class="checkbox-row">
+              <input
+                type="checkbox"
+                name="location_lookup"
+                value="true"
+                checked={values.locationLookup ?? site.locationLookup}
+                disabled={!mapsConfigured && !site.locationLookup}
+                aria-describedby="location-help"
+              />
+              <span>Look up photo locations with Maps.co</span>
+            </label>
+            <p class="muted" id="location-help">
+              {!mapsConfigured && (
+                <strong>Lookups paused: the Worker has no Maps.co API key. </strong>
+              )}
+              Sends GPS coordinates from new uploads to Maps.co to find the city, region and
+              country. Turning this off keeps previously saved locations.
+            </p>
+          </div>
         </div>
         <div class="panel-footer actions">
           <a href="/admin/sites" class="btn btn-secondary">

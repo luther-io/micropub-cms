@@ -13,6 +13,7 @@ import {
 import type { DeployHookEvent } from "../deploy/deploy-hook";
 import { startWait as schedule } from "../syndication/publication";
 import type { SiteRecord } from "../sites/site-repo";
+import { createLocationLookup } from "../media/location";
 import {
   buildMediaUrl,
   MediaError,
@@ -388,6 +389,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         }
 
         // Indexes ascend, so each insert lands the photo at its original position.
+        const lookupLocation = createLocationLookup(c, resolved.site);
         for (const { upload, index, alt } of prepared) {
           const asset = await storePreparedMediaAsset({
             mediaRepo,
@@ -395,6 +397,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
             originalsStore,
             imageProcessor,
             site: resolved.site,
+            lookupLocation,
             upload,
           });
           const value = buildMediaUrl(resolved.site, defaultMediaBaseUrl, asset.r2Key);

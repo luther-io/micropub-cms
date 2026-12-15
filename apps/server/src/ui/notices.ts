@@ -37,6 +37,26 @@ const NOTICE_MAP = {
     tone: "error",
     text: "Some media assets could not be backfilled. Check server logs and try again.",
   },
+  locations_complete: {
+    tone: "success",
+    text: "Location backfill complete. Photos without GPS were skipped.",
+  },
+  locations_more: {
+    tone: "info",
+    text: "Batch finished. Continue the location backfill to check more photos.",
+  },
+  locations_throttled: {
+    tone: "info",
+    text: "Maps.co rate limit reached. Progress saved. Wait a while and try again.",
+  },
+  locations_disabled: {
+    tone: "info",
+    text: "Location backfill stopped because lookups were turned off.",
+  },
+  locations_partial: {
+    tone: "error",
+    text: "Some locations could not be resolved. Run the backfill again to retry. Saved locations will be skipped.",
+  },
 } as const satisfies Record<string, NoticeBanner>;
 
 export type NoticeKey = keyof typeof NOTICE_MAP;
