@@ -15,6 +15,7 @@ export function threadsApp(env: Bindings) {
 
 type App = NonNullable<ReturnType<typeof threadsApp>>;
 export interface ThreadsConnection {
+  instagram_stories: number;
   enabled: number;
   username: string;
   expires_at: number;
@@ -24,13 +25,21 @@ export interface ThreadsConnection {
 export async function threadsConnection(env: Bindings, siteId: string) {
   if (!threadsApp(env)) return undefined;
   return env.DB.prepare(
-    "SELECT username,expires_at,revision,enabled FROM threads_accounts WHERE site_id=?",
+    "SELECT username,expires_at,revision,enabled,instagram_stories FROM threads_accounts WHERE site_id=?",
   )
     .bind(siteId)
     .first<ThreadsConnection>();
 }
 
-export async function authorizeThreads(env: Bindings, app: App, siteId: string, session: string) {
+const storyScope = "threads_share_to_instagram";
+
+export async function authorizeThreads(
+  env: Bindings,
+  app: App,
+  siteId: string,
+  session: string,
+  stories: boolean,
+) {
   const state = randomBase64Url();
   await env.DB.prepare(`INSERT INTO threads_authorizations(site_id,state_hash,revision,expires_at)
     VALUES(?,?,COALESCE((SELECT revision FROM threads_accounts WHERE site_id=?),0),?)
@@ -40,7 +49,7 @@ export async function authorizeThreads(env: Bindings, app: App, siteId: string, 
   const params = new URLSearchParams({
     client_id: app.clientId,
     redirect_uri: app.redirectUri,
-    scope: "threads_basic,threads_content_publish",
+    scope: ["threads_basic", "threads_content_publish", ...(stories ? [storyScope] : [])].join(","),
     response_type: "code",
     state,
   });
@@ -74,6 +83,7 @@ export class ThreadsRequestError extends Error {
     readonly status?: number,
     code?: number,
     subcode?: number,
+    readonly transient = false,
   ) {
     const parts = ["failed", stage];
     for (const value of [status, code, subcode]) {
@@ -94,7 +104,7 @@ export async function request<T>(stage: Stage, path: string, init: RequestInit) 
     throw new ThreadsRequestError(stage);
   });
   const data = await response
-    .json<{ error?: { code?: number; error_subcode?: number } }>()
+    .json<{ error?: { code?: number; error_subcode?: number; is_transient?: boolean } }>()
     .catch(() => null);
   if (!response.ok || !data || data.error)
     throw new ThreadsRequestError(
@@ -102,6 +112,7 @@ export async function request<T>(stage: Stage, path: string, init: RequestInit) 
       response.status,
       data?.error?.code,
       data?.error?.error_subcode,
+      data?.error?.is_transient,
     );
   return data as T;
 }
@@ -167,6 +178,7 @@ export async function connectThreads(
     await env.DB.prepare(`INSERT INTO threads_accounts(site_id,account_id,username,encrypted_token,expires_at)
     VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET account_id=excluded.account_id,username=excluded.username,
     enabled=CASE WHEN account_id=excluded.account_id THEN enabled ELSE 0 END,
+    instagram_stories=0,
     encrypted_token=excluded.encrypted_token,expires_at=excluded.expires_at,revision=revision+1 WHERE revision=?`)
       .bind(siteId, user.id, user.username, stored, Date.now() + token.expires_in * 1000, revision)
       .run();
@@ -176,10 +188,15 @@ export async function connectThreads(
 export async function threadsSession(env: Bindings, siteId: string, revision?: number) {
   if (!threadsApp(env)) return null;
   const account =
-    await env.DB.prepare(`SELECT account_id,encrypted_token,revision FROM threads_accounts
+    await env.DB.prepare(`SELECT account_id,encrypted_token,revision,instagram_stories FROM threads_accounts
     WHERE site_id=? AND expires_at>? AND ((? IS NULL AND enabled=1) OR revision=?)`)
       .bind(siteId, Date.now(), revision ?? null, revision ?? null)
-      .first<{ account_id: string; encrypted_token: string; revision: number }>();
+      .first<{
+        account_id: string;
+        encrypted_token: string;
+        revision: number;
+        instagram_stories: number;
+      }>();
   if (!account) return null;
   const data = Uint8Array.from(atob(account.encrypted_token), (c) => c.charCodeAt(0));
   const token = await crypto.subtle.decrypt(
@@ -190,7 +207,12 @@ export async function threadsSession(env: Bindings, siteId: string, revision?: n
   const accessToken = new TextDecoder().decode(token);
   const user = await profile(accessToken);
   if (user.id !== account.account_id) return null;
-  return { ...user, token: accessToken, revision: account.revision };
+  return {
+    ...user,
+    token: accessToken,
+    revision: account.revision,
+    stories: Boolean(account.instagram_stories),
+  };
 }
 
 export async function setThreadsEnabled(
@@ -198,7 +220,17 @@ export async function setThreadsEnabled(
   siteId: string,
   revision: number,
   enabled: boolean,
+  stories: boolean,
 ) {
+  // Revoking just Story sharing must work even when Graph is unavailable.
+  if (enabled && !stories) {
+    const disabled = await env.DB.prepare(`UPDATE threads_accounts
+      SET instagram_stories=0,revision=revision+1
+      WHERE site_id=? AND revision=? AND enabled=1 AND instagram_stories=1`)
+      .bind(siteId, revision)
+      .run();
+    if (disabled.meta.changes) return "saved";
+  }
   if (enabled) {
     const session = await threadsSession(env, siteId, revision);
     const app = threadsApp(env);
@@ -216,11 +248,20 @@ export async function setThreadsEnabled(
       !data.scopes.includes("threads_content_publish")
     )
       return "failed-permissions";
+    if (stories && !data.scopes.includes(storyScope)) return "failed-stories";
   }
-  const result = await env.DB.prepare(`UPDATE threads_accounts SET enabled=?,revision=revision+1
+  const result =
+    await env.DB.prepare(`UPDATE threads_accounts SET enabled=?,instagram_stories=?,revision=revision+1
     WHERE site_id=? AND revision=? AND (?=0 OR expires_at>?)`)
-    .bind(Number(enabled), siteId, revision, Number(enabled), Date.now())
-    .run();
+      .bind(
+        Number(enabled),
+        Number(enabled && stories),
+        siteId,
+        revision,
+        Number(enabled),
+        Date.now(),
+      )
+      .run();
   return result.meta.changes ? "saved" : "failed-conflict";
 }
 

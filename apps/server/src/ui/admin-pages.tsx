@@ -303,6 +303,8 @@ export interface AdminSiteEditPageProps {
 }
 
 function threadsFailure(notice?: string) {
+  if (notice === "failed-stories")
+    return "Check Instagram Stories and select Reconnect Threads to grant permission. Then check it again and save.";
   if (notice === "failed-permissions")
     return "Reconnect Threads and allow the CMS to publish posts.";
   if (!notice?.startsWith("failed")) return;
@@ -538,7 +540,9 @@ export function renderAdminSiteEditPage({
               <StatusBanner
                 notice={{
                   tone: "success",
-                  text: `Threads sharing ${threads.enabled ? "enabled" : "disabled"}.`,
+                  text: threads.instagram_stories
+                    ? "Threads sharing and Instagram Stories for photos enabled."
+                    : `Threads sharing ${threads.enabled ? "enabled" : "disabled"}.`,
                 }}
               />
             )}
@@ -553,6 +557,19 @@ export function renderAdminSiteEditPage({
                 <span>Share all new posts on Threads</span>
               </label>
             )}
+            <label class="checkbox-row">
+              <input
+                type="checkbox"
+                name="instagram_stories"
+                value="1"
+                checked={Boolean(threads?.instagram_stories)}
+              />
+              <span>Also share Photo posts to Instagram Stories</span>
+            </label>
+            <p class="field-hint">
+              Uses the Instagram account linked to Threads. To grant access, check this option
+              before connecting or reconnecting. After connecting, select both options and save.
+            </p>
             <p class="field-hint">
               {threads
                 ? "New posts are shared once their public links work. Check Post Details for results and retries."

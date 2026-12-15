@@ -748,14 +748,19 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const client = threadsApp(c.env);
     const session = getCookie(c, SESSION_COOKIE_NAME);
     if (!client || !site || body.site_id !== site.id || !session) return c.notFound();
+    const stories = body.instagram_stories === "1";
     if (body.action === "connect")
-      return c.redirect(await authorizeThreads(c.env, client, site.id, session), 303);
+      return c.redirect(await authorizeThreads(c.env, client, site.id, session, stories), 303);
     if (body.action === "save") {
       const revision = Number(body.revision);
       if (!Number.isSafeInteger(revision) || revision < 1) return c.text("Invalid revision", 400);
-      const notice = await setThreadsEnabled(c.env, site.id, revision, body.enabled === "1").catch(
-        () => "failed",
-      );
+      const notice = await setThreadsEnabled(
+        c.env,
+        site.id,
+        revision,
+        body.enabled === "1",
+        stories,
+      ).catch(() => "failed");
       return c.redirect(`${siteViewerPath(site.slug)}edit/?threads=${notice}#threads`, 303);
     }
     if (body.action !== "verify") return c.text("Invalid action", 400);

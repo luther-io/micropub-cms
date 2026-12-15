@@ -6,10 +6,23 @@ import type { Delivery } from "./dispatch";
 import { request, threadsSession, ThreadsRequestError } from "./threads";
 
 interface Write {
+  story_eligible: number;
+  story_status: Delivery["story_status"];
   processing_id: string | null;
   container_id: string | null;
   post_version: string | null;
   media_id: string | null;
+}
+
+function rejectedPublish({ stage, status, code, transient }: ThreadsRequestError) {
+  if (stage !== "publish" || transient) return false;
+  if (status === 401 || status === 403) return true;
+  // Graph parameter, session and permission errors. Unknown failures may have committed.
+  return (
+    status === 400 &&
+    code !== undefined &&
+    ([3, 10, 100, 102, 190].includes(code) || (code >= 200 && code < 300))
+  );
 }
 
 function requireId(id: unknown) {
@@ -28,11 +41,13 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
   const { id, token, revision } = session;
   const headers = { Authorization: `Bearer ${token}` };
   const saved = await env.DB.prepare(
-    "SELECT container_id,processing_id,post_version,media_id FROM threads_writes WHERE post_id=? AND account_id=?",
+    "SELECT container_id,processing_id,post_version,media_id,story_status,story_eligible FROM threads_writes WHERE post_id=? AND account_id=?",
   )
     .bind(post.id, id)
     .first<Write>();
   if (!saved) throw new DeliveryError(changed);
+  const requestedStory = saved.story_status !== null;
+  const shareStory = post.type === "photo" && session.stories && saved.story_eligible === 1;
 
   // Persist the single-use container before publishing. Reusing it after a lost
   // response returns the existing media ID rather than creating a second post.
@@ -40,9 +55,10 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     container: string | null,
     version: string | null = post.updatedAt,
     processing: string | null = null,
+    story: Write["story_status"] = shareStory ? "pending" : null,
   ) {
     const result =
-      await env.DB.prepare(`UPDATE threads_writes SET container_id=?, post_version=?, processing_id=?
+      await env.DB.prepare(`UPDATE threads_writes SET container_id=?, post_version=?, processing_id=?, story_status=?
       WHERE post_id=? AND account_id=? AND EXISTS (
         SELECT 1 FROM posts p JOIN threads_accounts a ON a.site_id=p.site_id
         JOIN destination_deliveries d ON d.post_id=p.id AND d.destination='threads'
@@ -53,6 +69,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
           container,
           version,
           processing,
+          story,
           post.id,
           id,
           post.updatedAt,
@@ -80,10 +97,11 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     if (post.type !== "photo") return create({ media_type: "TEXT", text });
     const photos = await threadsPhotos(env, post);
     if (!photos.length) throw new DeliveryError("No photos available for Threads.");
-    if (photos.length === 1) return create({ ...photos[0]!, text });
+    const story: Record<string, string> = shareStory ? { crossreshare_to_ig: "true" } : {};
+    if (photos.length === 1) return create({ ...photos[0]!, text, ...story });
     const children = [];
     for (const photo of photos) children.push(await create({ ...photo, is_carousel_item: "true" }));
-    return create({ media_type: "CAROUSEL", children: children.join(","), text });
+    return create({ media_type: "CAROUSEL", children: children.join(","), text, ...story });
   }
 
   async function status(container: string) {
@@ -93,22 +111,27 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     return result.status;
   }
 
+  let firstSubmission: string | undefined;
   try {
     let media = saved.media_id;
     if (!media) {
       let container = saved.container_id ?? saved.processing_id;
       let version = saved.post_version;
+      let containerStory = requestedStory;
       let eligibility = container ? await status(container) : null;
       // FINISHED can race a timed-out publish. Only replace a stale parent
-      // when we know we have never attempted to publish it.
+      // when it was never submitted or Meta definitively rejected it.
       if (
         !container ||
         eligibility === "EXPIRED" ||
         eligibility === "ERROR" ||
-        (eligibility === "FINISHED" && !saved.container_id && version !== post.updatedAt)
+        (eligibility === "FINISHED" &&
+          !saved.container_id &&
+          (version !== post.updatedAt || containerStory !== shareStory))
       ) {
         container = await prepare();
         version = post.updatedAt;
+        containerStory = shareStory;
         // Save only the parent, before the first fallible status lookup.
         await guard(null, version, container);
         eligibility = await status(container);
@@ -123,21 +146,36 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         );
       // A previously processing container may have finished during the wait.
       // Only PUBLISHED can recover an older version without sending stale content.
-      if (eligibility !== "PUBLISHED" && version !== post.updatedAt)
+      if (
+        eligibility !== "PUBLISHED" &&
+        (version !== post.updatedAt || containerStory !== shareStory)
+      )
         throw new DeliveryError(
           "The previous Threads publish is unconfirmed. Check Threads and retry later.",
         );
-      await guard(container, version);
-      const published = await request<{ id: string }>("publish", `/v1.0/${id}/threads_publish`, {
-        method: "POST",
-        headers,
-        body: new URLSearchParams({ creation_id: container }),
-      });
+      await guard(container, version, null, containerStory ? "unconfirmed" : null);
+      if (eligibility === "FINISHED" && container !== saved.container_id)
+        firstSubmission = container;
+      const published = await request<{ id: string; crossreshare_to_ig_status?: string }>(
+        "publish",
+        `/v1.0/${id}/threads_publish`,
+        {
+          method: "POST",
+          headers,
+          body: new URLSearchParams({ creation_id: container }),
+        },
+      );
       media = requireId(published.id);
+      const storyStatus =
+        published.crossreshare_to_ig_status === "SUCCESS"
+          ? "shared"
+          : published.crossreshare_to_ig_status === "FAILED"
+            ? "failed"
+            : "unconfirmed";
       await env.DB.prepare(
-        "UPDATE threads_writes SET media_id=? WHERE post_id=? AND container_id=?",
+        "UPDATE threads_writes SET media_id=?,story_status=? WHERE post_id=? AND container_id=?",
       )
-        .bind(media, post.id, container)
+        .bind(media, containerStory ? storyStatus : null, post.id, container)
         .run();
     }
     const result = await request<{ id: string; permalink: string; owner: { id: string } }>(
@@ -154,9 +192,23 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     return result.permalink;
   } catch (error) {
     if (!(error instanceof ThreadsRequestError)) throw error;
+    // A rejected retry cannot rule out success of an earlier timed-out request.
+    if (firstSubmission && rejectedPublish(error)) {
+      await env.DB.prepare(`UPDATE threads_writes SET processing_id=container_id,container_id=NULL,
+        story_status=CASE WHEN story_status IS NOT NULL THEN 'pending' END
+        WHERE post_id=? AND account_id=? AND container_id=? AND media_id IS NULL
+        AND EXISTS (SELECT 1 FROM destination_deliveries WHERE post_id=threads_writes.post_id
+          AND destination='threads' AND status='sending' AND attempt=?)`)
+        .bind(post.id, id, firstSubmission, state.attempt)
+        .run();
+    }
     const { stage, status: http, code } = error;
     if (http === 401 || code === 190) throw new DeliveryError(reconnect);
     const detail = http ? ` (HTTP ${http}${code ? `, Meta ${code}` : ""})` : "";
+    if (shareStory && stage === "create")
+      throw new DeliveryError(
+        `Threads container creation failed${detail}. Check the photo and linked Instagram account, or disable Stories before retrying.`,
+      );
     throw new DeliveryError(`Threads ${stage} failed${detail}. Check Threads before retrying.`);
   }
 }

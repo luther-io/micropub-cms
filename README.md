@@ -14,6 +14,14 @@ Sharing starts off, including for existing connections. Check **Share all new po
 
 Notes, articles, bookmarks, replies and photos share the same public permalink check as Bluesky. Threads gets a link back and up to four public HTTPS images on photo posts. The CMS creates public JPEGs from its WebP display variants. For external photos, supply JPEG or PNG URLs. **Retry Threads** in Post Details resumes processing or recovers an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
 
+### Instagram Stories for Photo posts
+
+Link Instagram to your Threads account and add `threads_share_to_instagram` to the Meta app. In **Edit Site → Threads**, check **Also share Photo posts to Instagram Stories** before connecting or reconnecting. Grant access, then select both sharing options and save. Reconnecting resets Story sharing until you save again.
+
+New Photo posts request one [Instagram Story](https://developers.facebook.com/documentation/threads/create-posts/share-to-ig-stories), including for a carousel. Stories expire after 24 hours. An unlinked account can cause Meta to reject the Threads container. If the Threads post succeeds, **Posts** and **Post Details** show the Story as Shared, Failed or Unconfirmed based on Meta's response. A failed Story does not trigger another Threads post.
+
+Turning Stories off works even if Meta is unavailable. Turning them off or reconnecting cancels Story sharing for queued photos, even if you turn Stories back on. If Meta rejects a publish, turn off Stories and select **Retry Threads** to share the photo on Threads alone. If the outcome is uncertain, the CMS checks the original container before allowing a replacement.
+
 ## Bluesky syndication
 
 This release supports accounts hosted by Bluesky (`bsky.social`), including custom handles. Accounts on independent personal data servers require server discovery and are outside this release.

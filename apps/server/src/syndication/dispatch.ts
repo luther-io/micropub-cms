@@ -8,6 +8,7 @@ import { DeliveryError } from "./content";
 import { sendThreads } from "./threads-publish";
 
 export interface Delivery {
+  story_status: "pending" | "shared" | "failed" | "unconfirmed" | null;
   destination: string;
   status: "pending" | "sending" | "failed" | "published";
   updated_at: string;
@@ -23,7 +24,7 @@ export const adapters: ReadonlyMap<string, Adapter> = new Map([
   ["threads", sendThreads],
 ]);
 
-export type DeliverySummary = Pick<Delivery, "destination" | "status" | "url"> & {
+export type DeliverySummary = Pick<Delivery, "destination" | "status" | "url" | "story_status"> & {
   publication: "waiting" | "ready" | "failed";
 };
 
@@ -32,8 +33,9 @@ export async function deliverySummaries(db: D1Database, postIds: string[]) {
   if (!postIds.length) return summaries;
   const { results } = await db
     .prepare(`
-    SELECT d.post_id, d.destination, d.status, d.url, w.status AS publication
+    SELECT d.post_id, d.destination, d.status, d.url, w.status AS publication, t.story_status
     FROM destination_deliveries d JOIN publication_waits w ON w.post_id=d.post_id
+    LEFT JOIN threads_writes t ON t.post_id=d.post_id AND d.destination='threads'
     WHERE d.post_id IN (SELECT value FROM json_each(?)) AND w.status!='skipped'
     ORDER BY d.post_id, d.destination`)
     .bind(JSON.stringify(postIds))
@@ -49,7 +51,9 @@ export async function deliverySummaries(db: D1Database, postIds: string[]) {
 export async function deliveries(db: D1Database, postId: string) {
   return (
     await db
-      .prepare("SELECT * FROM destination_deliveries WHERE post_id=? ORDER BY destination")
+      .prepare(`SELECT d.*,t.story_status FROM destination_deliveries d
+        LEFT JOIN threads_writes t ON t.post_id=d.post_id AND d.destination='threads'
+        WHERE d.post_id=? ORDER BY d.destination`)
       .bind(postId)
       .all<Delivery>()
   ).results;
