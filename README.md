@@ -61,7 +61,7 @@ Publish a new post and check **Post Details**. Each [verified production deploym
 
 Set the repository variable `DEPLOY_ENABLED=true` to enable release automation and production deployments. Configure the `release` and `production` GitHub environments as described below. Keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets.
 
-- **Before merge:** Require `tests_before_deploy`, `copilot_review`, and resolved conversations. Enable Copilot review on new pushes. For a PR without automatic review (including release bots), request `@copilot` and rerun a timed-out check.
+- **Before merge:** Require `tests_before_deploy` and resolve all review conversations. Copilot review is optional.
 - **On merge:** [CI](./.github/workflows/ci.yml) runs `pnpm check` and a Worker dry run. [Release Please](./.github/workflows/release-please.yml) updates the release PR or publishes a release when that PR merges.
 - **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers [Deploy Production](./.github/workflows/deploy-production.yml). It verifies the release commit, waits for reviewer approval, renders the Wrangler config, applies D1 migrations, deploys that commit and runs `pnpm smoke:check`.
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
