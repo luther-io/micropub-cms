@@ -3,6 +3,8 @@ import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
 import type { Deployment } from "./syndication/publication";
 
 export interface Bindings {
+  CF_VERSION_METADATA?: WorkerVersionMetadata;
+  CMS_BUILD?: { repository: string; revision: string };
   BLUESKY: Workflow<
     | { postId: string; attempt: number; manual?: boolean; destination?: string }
     | { deployment: Deployment }

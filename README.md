@@ -72,6 +72,7 @@ Set the repository variable `DEPLOY_ENABLED=true` to enable release automation a
 - **Before merge:** Require `tests_before_deploy` and resolve all review conversations. AI review is optional.
 - **On merge:** [CI](./.github/workflows/ci.yml) runs `pnpm check` and a Worker dry run. [Release Please](./.github/workflows/release-please.yml) updates the release PR or publishes a release when that PR merges.
 - **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers [Deploy Production](./.github/workflows/deploy-production.yml). It verifies the release commit, waits for reviewer approval, renders the Wrangler config, applies D1 migrations, deploys that commit and runs `pnpm smoke:check`.
+- **Running version:** The signed-in admin footer links to the CMS release. Manual deployments also show the deployed commit. **Deployed** shows when Cloudflare uploaded the Worker version serving the page, in your browser's time zone. A rollback shows the restored version's original timestamp.
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
 
 ### Optional PR reviews

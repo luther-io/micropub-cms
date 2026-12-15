@@ -148,6 +148,13 @@ function isValidRoute(route) {
 export function buildWranglerConfig(env, baseConfig = {}) {
   const errors = [];
 
+  const repository = readTrimmed(env, "CMS_REPOSITORY");
+  const revision = readTrimmed(env, "CMS_REVISION");
+  if (repository || revision) {
+    if (!/^[\w-]+\/[\w.-]+$/.test(repository)) errors.push("Invalid CMS_REPOSITORY");
+    if (!/^(?:v[^/]+|[0-9a-f]{40})$/.test(revision)) errors.push("Invalid CMS_REVISION");
+  }
+
   const workerName = readTrimmed(env, "WORKER_NAME");
   if (!workerName) {
     errors.push("WORKER_NAME is required");
@@ -256,6 +263,7 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     $schema: "node_modules/wrangler/config-schema.json",
     name: workerName,
     main: baseConfig?.main ?? "src/index.ts",
+    ...(revision ? { version_metadata: { binding: "CF_VERSION_METADATA" } } : {}),
     triggers: { crons: ["*/5 * * * *"] },
     ...(queue
       ? {
@@ -294,6 +302,7 @@ export function buildWranglerConfig(env, baseConfig = {}) {
       binding: baseConfig?.images?.binding ?? "IMAGES",
     },
     vars: {
+      ...(revision ? { CMS_BUILD: { repository, revision } } : {}),
       ...(queue ? { BUILDS_QUEUE: queue } : {}),
       SERVER_BASE_URL: serverBaseUrl,
       MEDIA_BASE_URL: mediaBaseUrl,

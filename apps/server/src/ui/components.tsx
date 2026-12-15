@@ -1,6 +1,9 @@
+import { env } from "cloudflare:workers";
 import type { Child } from "hono/jsx";
 import { raw } from "hono/html";
+import { version } from "../../package.json";
 import { TOKEN_SCOPES, TOKEN_SCOPE_VALUES } from "../auth/token-repo";
+import type { Bindings } from "../env";
 import { signInAddress } from "../sites/handle";
 import type { NoticeBanner } from "./notices";
 import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
@@ -202,6 +205,10 @@ const UI_RUNTIME_SCRIPT = [
   "  });",
   '  var rtf=typeof Intl!=="undefined"&&typeof Intl.RelativeTimeFormat==="function"?new Intl.RelativeTimeFormat(undefined,{numeric:"auto"}):null;',
   '  var dtf=typeof Intl!=="undefined"&&typeof Intl.DateTimeFormat==="function"?new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"}):null;',
+  '  var deployed=document.querySelector("time[data-deployed]");',
+  "  if(deployed&&dtf){",
+  '    deployed.textContent=new Date(deployed.dateTime).toLocaleString(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});',
+  "  }",
   "  function formatRelativeTime(iso){",
   "    var d=new Date(iso);",
   "    if(Number.isNaN(d.getTime())||!dtf){return iso;}",
@@ -740,6 +747,46 @@ export function AccessPicker({
   );
 }
 
+function DeploymentInfo() {
+  const { CMS_BUILD: build, CF_VERSION_METADATA: metadata } = env as Pick<
+    Bindings,
+    "CMS_BUILD" | "CF_VERSION_METADATA"
+  >;
+  if (!build) return null;
+  const repo = `https://github.com/${build.repository}`;
+  const manual = !build.revision.startsWith("v");
+  const tag = manual ? `v${version}` : build.revision;
+  const timestamp = metadata?.timestamp;
+  return (
+    <>
+      {" "}
+      <a
+        href={`${repo}/releases/tag/${encodeURIComponent(tag)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {tag}
+      </a>
+      {manual && (
+        <>
+          {" · "}
+          <a href={`${repo}/commit/${build.revision}`} target="_blank" rel="noopener noreferrer">
+            {build.revision.slice(0, 7)}
+          </a>
+        </>
+      )}
+      {timestamp && Number.isFinite(Date.parse(timestamp)) && (
+        <span class="deployment-time">
+          Deployed{" "}
+          <time data-deployed="" datetime={timestamp} title={timestamp}>
+            {new Date(timestamp).toUTCString()}
+          </time>
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Full HTML document wrapper with skip link, sticky Liquid Glass header bar, theme toggle, and main container. */
 export function PageShell({
   title,
@@ -839,7 +886,7 @@ export function PageShell({
         </main>
         <footer class="site-footer">
           <div class="site-footer-inner">
-            <span class="muted">Micropub CMS</span>
+            <span class="muted">Micropub CMS{hasNav && csrfToken && <DeploymentInfo />}</span>
             <button
               type="button"
               class="theme-toggle"

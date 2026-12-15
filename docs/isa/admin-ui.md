@@ -44,10 +44,11 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 - **admin-ui/ISC-12** — Any signed-in User can sign out of the current session or every Admin Session from the shared signed-in header. Signing out everywhere leaves Access Tokens usable. — eval: test: `pnpm test -t 'admin-ui/ISC-12\b'`
 - **admin-ui/ISC-13** — The key admin flows are usable with a keyboard at desktop and phone widths in light and dark modes. — eval: question set on a local test Site at `1280 × 800` and `390 × 844` in both themes. Are the Site row actions reachable without horizontal page scrolling? Can a keyboard user open, cancel, and submit the Site, token, and Reserved Handle forms or dialogs as applicable? Can they dismiss a Media preview and resume from its thumbnail? Is focus visible throughout?
 - **admin-ui/ISC-14** — Posts distinguishes waiting for the Site, publication failure and individual destination outcomes. Confirmed shares link to the remote post, failures to Post Details. Published, non-deleted Posts without deliveries show “Not syndicated.” — eval: render a waiting bookmark, a timeout, a skipped Post and mixed destination results.
+- **admin-ui/ISC-15** — The signed-in admin footer links to the running CMS release and shows the Worker version's upload time in the browser's time zone. Manual deployments also link to the verified commit by short SHA. — eval: test signed-in and public pages, release and manual builds, and the UTC fallback.
 
 ## Status
 
-Complete — 2026-12-14. The owner confirmed browser verification for the remaining flows.
+2026-12-15 — The owner confirmed browser verification for the original admin flows on 2026-12-14.
 
 - admin-ui/ISC-1 — pass (test eval)
 - admin-ui/ISC-2 — pass (tests and owner browser check)
@@ -63,3 +64,4 @@ Complete — 2026-12-14. The owner confirmed browser verification for the remain
 - admin-ui/ISC-12 — pass (test eval)
 - admin-ui/ISC-13 — pass (owner browser verification)
 - admin-ui/ISC-14 — pass ([Posts list tests](../../apps/server/test/posse.test.ts), [PR #157](https://github.com/luther-io/micropub-cms/pull/157))
+- admin-ui/ISC-15 — [admin footer tests](../../apps/server/test/shared-utils-and-ui.test.tsx) cover release and manual builds, UTC fallback, and public-page isolation. [Deployment tests](../../scripts/cicd.test.mjs) verify the rendered production configuration.

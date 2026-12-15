@@ -1,5 +1,6 @@
-import { env } from "cloudflare:workers";
+import { env, withEnv } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { version } from "../package.json";
 import { createApp } from "../src/app";
 import type { GitHubOAuthClient } from "../src/auth/github";
 import { sha256Base64Url } from "../src/crypto";
@@ -132,6 +133,55 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     const ignoredNoticeHtml = await ignoredNoticeRes.text();
     expect(ignoredNoticeHtml).not.toContain("injected<script>");
     expect(ignoredNoticeHtml).not.toContain('banner-info"');
+  });
+
+  it("admin-ui/ISC-15 shows the running release and upload time only in the signed-in admin footer", async () => {
+    const app = createApp({
+      githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
+    });
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    const timestamp = "2026-12-15T12:00:00.000Z";
+    await withEnv(
+      {
+        ...testEnv,
+        CMS_BUILD: { repository: "example/cms", revision: "v1.2.3" },
+        CF_VERSION_METADATA: { timestamp, id: "internal-version-id", tag: "" },
+      },
+      async () => {
+        const page = async (path: string, cookie = "") => {
+          const response = await app.fetch(
+            new Request(`http://localhost:8787${path}`, { headers: { Cookie: cookie } }),
+            testEnv,
+          );
+          expect(response.status).toBe(200);
+          return response.text();
+        };
+        const html = await page("/admin/sites", cookieHeader);
+        const footer = html.split('<footer class="site-footer">')[1]?.split("</footer>")[0];
+        expect(footer).toContain('href="https://github.com/example/cms/releases/tag/v1.2.3"');
+        expect(footer).toContain(">v1.2.3</a>");
+        expect(footer).toContain(`datetime="${timestamp}"`);
+        expect(footer).toContain("15 Dec 2026 12:00:00 GMT");
+        expect(footer).not.toContain("/commit/");
+        expect(html).not.toContain("internal-version-id");
+        for (const path of ["/", "/login", "/health"]) {
+          const body = await page(path);
+          expect(body).not.toContain("example/cms");
+          expect(body).not.toContain(timestamp);
+        }
+      },
+    );
+  });
+
+  it("admin-ui/ISC-15 identifies manual deployments by package version and verified commit", () => {
+    const revision = "abc1234" + "0".repeat(33);
+    withEnv({ CMS_BUILD: { repository: "example/cms", revision } }, () => {
+      const html = renderDocument(<PageShell title="Posts" showNav csrfToken="csrf-123" />);
+      expect(html).toContain(`href="https://github.com/example/cms/releases/tag/v${version}"`);
+      expect(html).toContain(`href="https://github.com/example/cms/commit/${revision}"`);
+      expect(html).toContain(">abc1234</a>");
+      expect(html).not.toContain("<time data-deployed");
+    });
   });
 
   it("renders friendly HTML recovery pages for OAuth errors and browser form errors while keeping JSON for API callers", async () => {

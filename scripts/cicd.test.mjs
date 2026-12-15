@@ -43,6 +43,8 @@ describe("cicd/ISC-27: render-wrangler-config CLI + wrangler deploy --dry-run", 
           env: {
             ...process.env,
             WORKER_NAME: "micropub-cms-ci-test",
+            CMS_REPOSITORY: "example/cms",
+            CMS_REVISION: "v1.2.3",
             D1_DATABASE_NAME: "micropub-cms-ci-test",
             D1_DATABASE_ID: "11111111-2222-4333-8444-555555555555",
             R2_BUCKET_NAME: "micropub-cms-media-ci-test",
@@ -62,6 +64,9 @@ describe("cicd/ISC-27: render-wrangler-config CLI + wrangler deploy --dry-run", 
         `render-wrangler-config failed:\nstdout: ${renderResult.stdout}\nstderr: ${renderResult.stderr}`,
       );
       assert.ok(fs.existsSync(outPath), "Rendered config file should exist");
+      const config = JSON.parse(fs.readFileSync(outPath, "utf8"));
+      assert.deepEqual(config.version_metadata, { binding: "CF_VERSION_METADATA" });
+      assert.deepEqual(config.vars.CMS_BUILD, { repository: "example/cms", revision: "v1.2.3" });
 
       const wranglerBin = path.join(
         serverDir,
@@ -226,6 +231,10 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
       assert.doesNotMatch(content, /SESSION_SECRET|GITHUB_CLIENT_SECRET|THREADS_APP_SECRET/);
       if (!deployJob) continue;
       assert.match(content, /GITHUB_CLIENT_ID: \$\{\{ vars\.OAUTH_CLIENT_ID \}\}/);
+      assert.match(
+        content,
+        /CMS_REVISION: \$\{\{ github\.event\.release\.tag_name \|\| needs\.verify\.outputs\.resolved_sha \}\}/,
+      );
 
       // Verify enforces origin/main ancestry, pre-automation guards, and immutable resolved_sha.
       assert.match(content, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/main/);
