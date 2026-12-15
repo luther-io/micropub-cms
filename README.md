@@ -77,7 +77,7 @@ Set the repository variable `DEPLOY_ENABLED=true` to enable release automation a
 
 ### Optional PR reviews
 
-[PR-Agent](./.github/workflows/pr-agent.yml) sends PR context and diffs to Claude Haiku 5.5 through the [Anthropic API](https://platform.claude.com/docs/en/about-claude/pricing). It uses the [code review rules](./AGENTS.md#code-reviews) from `main` and posts a summary comment. To enable it:
+[PR-Agent](./.github/workflows/pr-agent.yml) sends PR context and diffs to Claude Haiku 5.5 through the [Anthropic API](https://platform.claude.com/docs/en/about-claude/pricing). It reads the [code review rules](./AGENTS.md#code-reviews) and [security review guidelines](./SECURITY.md) from `main` and posts a summary comment. To enable it:
 
 1. Create a `pr-review` GitHub environment restricted to the `main` branch. Store a dedicated Anthropic API key there as the `CLAUDE_PR_AGENT_KEY` secret.
 2. On public repositories, create an active [Actions policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution) targeting only `.github/workflows/pr-agent.yml`. Allow only your GitHub account and the `pull_request_target` and `issue_comment` events. GitHub blocks `pull_request_target` by default.

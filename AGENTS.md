@@ -11,11 +11,7 @@ This is a personal CMS. Assume one person edits and publishes at a time. Report 
 
 ### Security first
 
-One editor does not mean one caller. Treat public requests, redirects, and callbacks as untrusted. Flag authorization bypasses, cross-Site access, and disclosure of private posts, media, or credentials even if they require deliberate misuse.
-
-- Check that `/health` exposes no binding names, configuration values, or secrets in responses or logs, including on failure.
-- Keep permalink probes anonymous on every hop. Never forward Worker environment values, cookies, authorization headers, or webhook secrets. Send deployment credentials only to the Cloudflare API. Keep raw provider errors and response bodies out of logs and user-facing errors.
-- Use synthetic values to demonstrate a leak. Never paste real secrets into a review, test, or fixture.
+Apply the [security review guidelines](./SECURITY.md). Flag authorization bypasses, cross-Site access, and disclosure of private posts, media, or credentials even if they require deliberate misuse.
 
 Also prioritize lost posts or media, broken publishing or recovery, duplicate or unintended social posts, and migrations that damage existing data.
 
