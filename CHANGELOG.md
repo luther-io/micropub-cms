@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.20](https://github.com/luther-io/micropub-cms/compare/v0.0.19...v0.0.20) (2026-12-15)
+
+
+### Features
+
+* **admin:** show the running CMS version and deployment time in the footer ([950d962](https://github.com/luther-io/micropub-cms/commit/950d962dd36c48a845fea734c999bd18fbbc369a))
+* **admin:** show the running CMS version and deployment time in the footer ([0ff95ab](https://github.com/luther-io/micropub-cms/commit/0ff95ab75ab33a66e5cb4e00da441a19839e52a0))
+* **threads:** let site owners share new photo posts to Instagram Stories ([7212304](https://github.com/luther-io/micropub-cms/commit/7212304d96e29c8962694b1212f6e41e93d714ee))
+* **threads:** share new photo posts to Instagram Stories on opt-in ([0d766ee](https://github.com/luther-io/micropub-cms/commit/0d766ee33a8c965b346307dcfbdc5fd188d9af47))
+
+
+### Bug Fixes
+
+* **admin:** link manual builds to their commit and show the version on consent ([294d672](https://github.com/luther-io/micropub-cms/commit/294d672831b6908083f229fab73f58520f660278))
+* **threads:** revoke queued Stories and recover rejected publishes safely ([0fb7e4d](https://github.com/luther-io/micropub-cms/commit/0fb7e4d21e81eb693404435189683bd34b735069))
+
 ## [0.0.19](https://github.com/luther-io/micropub-cms/compare/v0.0.18...v0.0.19) (2026-12-15)
 
 
