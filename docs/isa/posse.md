@@ -86,11 +86,11 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - posse/ISC-8–11 — pass for all five formats, Unicode, native photos and repeat publication protection.
 - posse/ISC-12–15 — pass for owner retry, Post Details and confirmed API links.
 - posse/ISC-16 — interrupted scheduling passed; the owner [waived the forced rollback test](https://github.com/luther-io/micropub-cms/issues/162) on 2026-12-14.
-- posse/ISC-17 — pass locally: Workflow timeout without polling; both adapters reject late events.
+- posse/ISC-17 — pass: local timeout and late-event tests. After the [production Queue deployment](https://github.com/luther-io/micropub-cms/actions/runs/49486384995) on 2026-12-15, the first live article’s Workflow went directly from `publication` to `notification deadline` with no periodic checks.
 - posse/ISC-18–19 — pass locally: [Pages callback](https://github.com/luther-io/micropub-cms/issues/147) tests cover per-Site authentication, real success, preview, failure and test payloads, and stored permalink checks.
-- posse/ISC-20 — pass locally: [Queue consumer](https://github.com/luther-io/micropub-cms/issues/146) tests replay [captured events](https://github.com/luther-io/micropub-cms/issues/143) with mocked Cloudflare REST responses, including mismatched version, split traffic and build-only rejection.
-- posse/ISC-21–22 — pass locally: concurrent Pages replay, reordered Queue batches, partial readiness, stale events and expiry. Production stays on polling until configured.
-- posse/ISC-23–24 — pass for independent dispatch, replay and changes during readiness or upload.
+- posse/ISC-20 — pass: [Queue consumer](https://github.com/luther-io/micropub-cms/issues/146) tests replay [captured events](https://github.com/luther-io/micropub-cms/issues/143) including mismatched version, split traffic and build-only rejection. On 2026-12-15 the existing hook started a `main` build 362 ms after publication. The CMS claimed the matching build UUID once and marked the permalink ready 3.9 seconds after build success. The active version served 100% of traffic.
+- posse/ISC-21–22 — pass locally: concurrent Pages replay, reordered Queue batches, partial readiness, stale events and expiry.
+- posse/ISC-23–24 — pass for independent dispatch, replay and changes during readiness or upload. The first event-driven article reached [Bluesky](https://bsky.app/profile/did:plc:xbkcm5wxhquvqw6nabz4ruvh/post/3n4oxpuilokls) in 76 seconds and [Threads](https://www.threads.com/@vidluther/post/Dg9iQsrmwNW) in 115 seconds, each on its first attempt.
 - posse/ISC-25 — [populated legacy migration test waived](https://github.com/luther-io/micropub-cms/issues/162) by the owner on 2026-12-14.
 - posse/ISC-26 — pass for matching and mismatched remote records after a lost response.
 - posse/ISC-27 — pass: [probe fix](https://github.com/luther-io/micropub-cms/pull/152) tested; an article reached Bluesky in production.
