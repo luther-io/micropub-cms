@@ -377,6 +377,8 @@ describe("Threads connection", () => {
     const meta = {
       user,
       permission: true,
+      storyPermission: false,
+      storyResult: undefined as string | undefined,
       loseResponse: false,
       owner: user.id,
       beforePublish: undefined as (() => Promise<void>) | undefined,
@@ -400,7 +402,11 @@ describe("Threads connection", () => {
             data: {
               is_valid: true,
               scopes: meta.permission
-                ? ["threads_basic", "threads_content_publish"]
+                ? [
+                    "threads_basic",
+                    "threads_content_publish",
+                    ...(meta.storyPermission ? ["threads_share_to_instagram"] : []),
+                  ]
                 : ["threads_basic"],
             },
           });
@@ -410,7 +416,7 @@ describe("Threads connection", () => {
         case "/v1.0/998877/threads_publish":
           published.push(fields.get("creation_id")!);
           if (meta.loseResponse) throw new Error("sensitive-sentinel");
-          return Response.json({ id: "900" });
+          return Response.json({ id: "900", crossreshare_to_ig_status: meta.storyResult });
         case "/v1.0/900":
           return Response.json({ id: "900", owner: { id: meta.owner }, permalink });
         default:
@@ -425,10 +431,11 @@ describe("Threads connection", () => {
           });
       }
     });
-    const save = (enabled = true, revision = 1) =>
+    const save = (enabled = true, revision = 1, stories = false) =>
       a.form("threads/", {
         action: "save",
         revision: String(revision),
+        ...(stories ? { instagram_stories: "1" } : {}),
         ...(enabled ? { enabled: "1" } : {}),
       });
     return { ...a, save, meta, containers, published, permalink, statuses };
@@ -453,6 +460,137 @@ describe("Threads connection", () => {
     await a.create();
     expect(jobs).toHaveLength(1);
     expect(a.containers).toEqual([]);
+  });
+
+  it("posse/ISC-33 requests Instagram access only on opt-in and checks permission before saving", async () => {
+    const a = await publishingSite();
+    const auth = await a.form("threads/", { action: "connect", instagram_stories: "1" });
+    expect(new URL(auth.headers.get("location")!).searchParams.get("scope")).toBe(
+      "threads_basic,threads_content_publish,threads_share_to_instagram",
+    );
+    expect((await a.save(true, 1, true)).headers.get("location")).toContain("failed-stories");
+    expect(
+      await db.prepare("SELECT instagram_stories FROM threads_accounts").first("instagram_stories"),
+    ).toBe(0);
+  });
+
+  it.each([
+    ["SUCCESS", "Shared"],
+    ["FAILED", "Failed"],
+    [undefined, "Unconfirmed"],
+  ] as const)(
+    "posse/ISC-33 shows Story status %s independently of a confirmed Threads share",
+    async (result, label) => {
+      const a = await publishingSite();
+      a.meta.storyPermission = true;
+      a.meta.storyResult = result;
+      expect((await a.save(true, 1, true)).headers.get("location")).toContain("threads=saved");
+      const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+      ready.add(post.canonicalUrl);
+      await checkPost(worker, jobs[0]!, false);
+      expect(a.containers[0]?.crossreshare_to_ig).toBe("true");
+      const details = await a.view(`posts/photo/${post.slug}/`);
+      expect(details).toContain(`Instagram Story · ${label}`);
+      expect(details).toContain(a.permalink);
+      expect(details).not.toContain("Retry Threads");
+      expect(await a.view("posts/")).toContain(`Instagram Story · ${label}`);
+      expect((await posts.findById(post.id))?.syndication).toEqual([a.permalink]);
+    },
+  );
+
+  it("posse/ISC-33 opts out locally while Meta is unavailable and preserves Threads", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const calls = vi.mocked(fetch).mock.calls.length;
+    vi.mocked(fetch).mockRejectedValue(new Error("offline"));
+    expect((await a.save(true, 2, false)).headers.get("location")).toContain("threads=saved");
+    expect(fetch).toHaveBeenCalledTimes(calls);
+    expect(
+      await db.prepare("SELECT enabled,instagram_stories FROM threads_accounts").first(),
+    ).toEqual({ enabled: 1, instagram_stories: 0 });
+  });
+
+  it.each(["opt out", "reconnect"])(
+    "posse/ISC-33 reconciles a published Story after %s",
+    async (action) => {
+      const a = await publishingSite();
+      a.meta.storyPermission = true;
+      await a.save(true, 1, true);
+      const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+      ready.add(post.canonicalUrl);
+      a.meta.loseResponse = true;
+      await checkPost(worker, jobs[0]!, false);
+      if (action === "opt out") await a.save(true, 2, false);
+      else {
+        const state = await connect(a);
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+          .mockResolvedValueOnce(Response.json({ access_token: "long", expires_in: 5184000 }));
+        expect((await callback(a.cookieHeader, state)).headers.get("location")).toContain(
+          "threads=verified",
+        );
+      }
+      expect(
+        await db
+          .prepare("SELECT instagram_stories FROM threads_accounts")
+          .first("instagram_stories"),
+      ).toBe(0);
+      a.meta.loseResponse = false;
+      expect(await retryDelivery(worker, post, "threads", 1)).toBe(true);
+      await checkPost(worker, jobs[1]!, false);
+      expect(a.containers).toHaveLength(1);
+      expect(a.published).toEqual(["1", "1"]);
+      expect((await deliveries(db, post.id))[0]).toMatchObject({
+        url: a.permalink,
+        story_status: "unconfirmed",
+      });
+    },
+  );
+
+  it("posse/ISC-33 replaces an unpublished Story container with a Threads-only one after opt-out", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+    ready.add(post.canonicalUrl);
+    a.statuses.push(503);
+    await checkPost(worker, jobs[0]!, false);
+    await a.save(true, 2, false);
+    expect(await retryDelivery(worker, post, "threads", 1)).toBe(true);
+    await checkPost(worker, jobs[1]!, false);
+    expect(a.containers.map((c) => c.crossreshare_to_ig)).toEqual(["true", undefined]);
+    expect(a.published).toEqual(["2"]);
+    expect((await deliveries(db, post.id))[0]).toMatchObject({
+      url: a.permalink,
+      story_status: null,
+    });
+  });
+
+  it("posse/ISC-33 only requests Stories on eligible new photo containers", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    const photo = ["https://photos.example.org/one.jpg"];
+    await a.save();
+    const older = await a.create({ photo });
+    await a.save(true, 2, true);
+    const note = await a.create();
+    const album = await a.create({ photo: [...photo, "https://photos.example.org/two.jpg"] });
+    for (const post of [older, note, album]) ready.add(post.canonicalUrl);
+    for (const job of jobs) await checkPost(worker, job, false);
+    expect(a.containers.map((c) => c.crossreshare_to_ig)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "true",
+    ]);
+    const waiting = await a.create({ photo });
+    await a.save(true, 3, false);
+    ready.add(waiting.canonicalUrl);
+    await checkPost(worker, jobs[3]!, false);
+    expect(a.containers[5]?.media_type).toBe("IMAGE");
+    expect(a.containers[5]?.crossreshare_to_ig).toBeUndefined();
   });
 
   it("posse/ISC-32 shares all five types with public links and native photos", async () => {

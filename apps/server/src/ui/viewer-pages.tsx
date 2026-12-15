@@ -192,6 +192,20 @@ function destinationLabel(destination: string) {
   return destination.charAt(0).toUpperCase() + destination.slice(1);
 }
 
+function StoryStatus({ status }: { status: DeliverySummary["story_status"] }) {
+  if (!status || status === "pending") return null;
+  const label = { shared: "Shared", failed: "Failed", unconfirmed: "Unconfirmed" }[status];
+  return (
+    <span
+      class={
+        status === "shared" ? "tag tag-success" : status === "failed" ? "tag tag-danger" : "tag"
+      }
+    >
+      Instagram Story · {label}
+    </span>
+  );
+}
+
 function SyndicationStatus({ rows, details }: { rows: DeliverySummary[]; details: string }) {
   return (
     <section class="tag-row" aria-label="Syndication">
@@ -225,6 +239,9 @@ function SyndicationStatus({ rows, details }: { rows: DeliverySummary[]; details
           </span>
         );
       })}
+      {rows.map((row) => (
+        <StoryStatus status={row.story_status} />
+      ))}
     </section>
   );
 }
@@ -404,6 +421,7 @@ export function AdminPostDetailPage({
                   · <RelativeTime iso={result.updated_at} />
                 </p>
                 {result.url && <ExternalLink href={result.url} />}
+                {"story_status" in result && <StoryStatus status={result.story_status} />}
                 {result.error && <p>{result.error}</p>}
                 {result.status === "failed" && !post.deletedAt && post.status === "published" && (
                   <form
