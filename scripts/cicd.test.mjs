@@ -170,7 +170,9 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     assert.match(review, /\.head\.repo\.full_name == env\.GITHUB_REPOSITORY/);
     assert.match(review, /steps\.manual\.outputs\.allowed == 'true'/);
     assert.match(review, /environment:\n      name: pr-review/);
-    assert.deepEqual(review.match(/secrets\.\w+/g), ["secrets.WORKERS_AI_TOKEN"]);
+    assert.deepEqual(review.match(/secrets\.\w+/g), ["secrets.CLAUDE_PR_AGENT_KEY"]);
+    assert.match(review, /ANTHROPIC__KEY: \$\{\{ secrets\.CLAUDE_PR_AGENT_KEY \}\}/);
+    assert.doesNotMatch(review, /WORKERS_AI_|OPENAI_KEY|API_BASE/);
     assert.doesNotMatch(review, /actions\/checkout|contents: write|write-all|git (clone|fetch)/);
     assert.match(review, /CONFIG__USE_REPO_SETTINGS_FILE: "false"/);
     assert.match(review, /CONFIG__FALLBACK_MODELS: "\[\]"/);

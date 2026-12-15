@@ -68,12 +68,13 @@ Set the repository variable `DEPLOY_ENABLED=true` to enable release automation a
 
 ### Optional PR reviews
 
-[PR-Agent](./.github/workflows/pr-agent.yml) sends PR context and diffs to Qwen Coder on Cloudflare Workers AI. It uses the [code review rules](./AGENTS.md#code-reviews) from `main` and posts a summary comment. To enable it:
+[PR-Agent](./.github/workflows/pr-agent.yml) sends PR context and diffs to Claude Haiku 5.5 through the [Anthropic API](https://platform.claude.com/docs/en/about-claude/pricing). It uses the [code review rules](./AGENTS.md#code-reviews) from `main` and posts a summary comment. To enable it:
 
-1. Create a `pr-review` GitHub environment restricted to the `main` branch. Set its `WORKERS_AI_ACCOUNT_ID` variable and `WORKERS_AI_TOKEN` secret. Use a [dedicated token](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) with only Workers AI Read and Edit for that account.
-2. Set the **repository** variable `PR_AGENT_USER` to your GitHub login. Remove it to disable reviews.
+1. Create a `pr-review` GitHub environment restricted to the `main` branch. Store a dedicated Anthropic API key there as the `CLAUDE_PR_AGENT_KEY` secret.
+2. On public repositories, create an active [Actions policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution) targeting only `.github/workflows/pr-agent.yml`. Allow only your GitHub account and the `pull_request_target` and `issue_comment` events. GitHub blocks `pull_request_target` by default.
+3. Set the **repository** variable `PR_AGENT_USER` to your GitHub login. Remove it to disable reviews.
 
-PR-Agent reviews your same-repository PRs targeting `main` when you open or reopen a ready PR or mark a draft ready. Comment `/review` on the PR to request another review, including on a draft. [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) includes 10,000 neurons per account per day. Workers Paid bills overages.
+PR-Agent reviews your same-repository PRs targeting `main` when you open or reopen a ready PR or mark a draft ready. Comment `/review` on the PR to request another review, including on a draft.
 
 ### Production release setup
 

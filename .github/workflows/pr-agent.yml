@@ -43,16 +43,14 @@ jobs:
           echo "allowed=$allowed" >> "$GITHUB_OUTPUT"
 
       # PR-Agent v0.51.0 github_action image. The upstream wrapper uses a rolling tag.
-      - name: Review with Workers AI
+      - name: Review with Claude Haiku 5.5
         if: github.event_name == 'pull_request_target' || steps.manual.outputs.allowed == 'true'
         uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          OPENAI_KEY: ${{ secrets.WORKERS_AI_TOKEN }}
-          OPENAI__API_BASE: https://api.cloudflare.com/client/v4/accounts/${{ vars.WORKERS_AI_ACCOUNT_ID }}/ai/v1
-          CONFIG__MODEL: openai/@cf/qwen/qwen2.5-coder-32b-instruct
+          ANTHROPIC__KEY: ${{ secrets.CLAUDE_PR_AGENT_KEY }}
+          CONFIG__MODEL: anthropic/claude-haiku-5-5
           CONFIG__FALLBACK_MODELS: "[]"
-          CONFIG__CUSTOM_MODEL_MAX_TOKENS: "32768"
           CONFIG__MAX_MODEL_TOKENS: "26000"
           CONFIG__MAX_OUTPUT_TOKENS: "4096"
           CONFIG__NUM_RETRIES: "1"
@@ -74,5 +72,7 @@ jobs:
           PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY: "false"
           PR_REVIEWER__ENABLE_RISK_CHECKS: "false"
           PR_REVIEWER__INLINE_KEY_ISSUES: "false"
+          # Review the diff independently of earlier model findings.
+          PR_REVIEWER__MAX_PREVIOUS_FINDINGS_CHARS: "0"
           PR_REVIEWER__ENABLE_LARGE_PR_CHUNKING: "true"
           PR_REVIEWER__MAX_NUMBER_OF_CALLS: "3"
