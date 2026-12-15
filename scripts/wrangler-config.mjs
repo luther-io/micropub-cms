@@ -152,7 +152,7 @@ export function buildWranglerConfig(env, baseConfig = {}) {
   const revision = readTrimmed(env, "CMS_REVISION");
   if (repository || revision) {
     if (!/^[\w-]+\/[\w.-]+$/.test(repository)) errors.push("Invalid CMS_REPOSITORY");
-    if (!/^(?:v[^/]+|[0-9a-f]{40})$/.test(revision)) errors.push("Invalid CMS_REVISION");
+    if (!/^(?:v[^/]*|[0-9a-f]{40})$/.test(revision)) errors.push("Invalid CMS_REVISION");
   }
 
   const workerName = readTrimmed(env, "WORKER_NAME");

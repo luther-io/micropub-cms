@@ -20,6 +20,17 @@ const VALID_ENV = {
 };
 
 describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
+  it("accepts the workflow's slash-free v* tags and full manual commit SHAs", () => {
+    const build = (revision: string) =>
+      buildWranglerConfig({ ...VALID_ENV, CMS_REPOSITORY: "example/cms", CMS_REVISION: revision });
+    for (const revision of ["v", "v1.2.3", "a".repeat(40)]) {
+      expect(build(revision).vars.CMS_BUILD?.revision).toBe(revision);
+    }
+    for (const revision of ["v1/test", "main", "abc1234"]) {
+      expect(() => build(revision)).toThrow(/CMS_REVISION/);
+    }
+  });
+
   it("configures the optional Builds consumer without rendering verification secrets", () => {
     const config = buildWranglerConfig({
       ...VALID_ENV,

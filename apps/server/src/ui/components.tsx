@@ -754,27 +754,17 @@ function DeploymentInfo() {
   >;
   if (!build) return null;
   const repo = `https://github.com/${build.repository}`;
-  const manual = !build.revision.startsWith("v");
-  const tag = manual ? `v${version}` : build.revision;
+  const release = build.revision.startsWith("v");
+  const href = release
+    ? `${repo}/releases/tag/${encodeURIComponent(build.revision)}`
+    : `${repo}/commit/${build.revision}`;
   const timestamp = metadata?.timestamp;
   return (
     <>
       {" "}
-      <a
-        href={`${repo}/releases/tag/${encodeURIComponent(tag)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {tag}
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {release ? build.revision : `v${version}+${build.revision.slice(0, 7)}`}
       </a>
-      {manual && (
-        <>
-          {" · "}
-          <a href={`${repo}/commit/${build.revision}`} target="_blank" rel="noopener noreferrer">
-            {build.revision.slice(0, 7)}
-          </a>
-        </>
-      )}
       {timestamp && Number.isFinite(Date.parse(timestamp)) && (
         <span class="deployment-time">
           Deployed{" "}
@@ -886,7 +876,9 @@ export function PageShell({
         </main>
         <footer class="site-footer">
           <div class="site-footer-inner">
-            <span class="muted">Micropub CMS{hasNav && csrfToken && <DeploymentInfo />}</span>
+            <span class="muted">
+              Micropub CMS{(authenticated || (hasNav && csrfToken)) && <DeploymentInfo />}
+            </span>
             <button
               type="button"
               class="theme-toggle"

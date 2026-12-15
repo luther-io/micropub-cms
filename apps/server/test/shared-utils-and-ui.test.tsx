@@ -177,9 +177,9 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     const revision = "abc1234" + "0".repeat(33);
     withEnv({ CMS_BUILD: { repository: "example/cms", revision } }, () => {
       const html = renderDocument(<PageShell title="Posts" showNav csrfToken="csrf-123" />);
-      expect(html).toContain(`href="https://github.com/example/cms/releases/tag/v${version}"`);
+      expect(html).not.toContain("/releases/tag/");
       expect(html).toContain(`href="https://github.com/example/cms/commit/${revision}"`);
-      expect(html).toContain(">abc1234</a>");
+      expect(html).toContain(`>v${version}+abc1234</a>`);
       expect(html).not.toContain("<time data-deployed");
     });
   });
