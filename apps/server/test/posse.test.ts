@@ -379,6 +379,7 @@ describe("Threads connection", () => {
       permission: true,
       storyPermission: false,
       storyResult: undefined as string | undefined,
+      publishError: undefined as Response | undefined,
       loseResponse: false,
       owner: user.id,
       beforePublish: undefined as (() => Promise<void>) | undefined,
@@ -414,6 +415,7 @@ describe("Threads connection", () => {
           containers.push(Object.fromEntries(fields));
           return Response.json({ id: String(containers.length) });
         case "/v1.0/998877/threads_publish":
+          if (meta.publishError) return meta.publishError;
           published.push(fields.get("creation_id")!);
           if (meta.loseResponse) throw new Error("sensitive-sentinel");
           return Response.json({ id: "900", crossreshare_to_ig_status: meta.storyResult });
@@ -438,7 +440,16 @@ describe("Threads connection", () => {
         ...(stories ? { instagram_stories: "1" } : {}),
         ...(enabled ? { enabled: "1" } : {}),
       });
-    return { ...a, save, meta, containers, published, permalink, statuses };
+    const reconnect = async () => {
+      const reconnectState = await connect(a);
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+        .mockResolvedValueOnce(Response.json({ access_token: "long", expires_in: 5184000 }));
+      expect((await callback(a.cookieHeader, reconnectState)).headers.get("location")).toContain(
+        "threads=verified",
+      );
+    };
+    return { ...a, save, reconnect, meta, containers, published, permalink, statuses };
   }
 
   it("posse/ISC-32 requires explicit permission and a current revision; disabling works after expiry", async () => {
@@ -522,15 +533,7 @@ describe("Threads connection", () => {
       a.meta.loseResponse = true;
       await checkPost(worker, jobs[0]!, false);
       if (action === "opt out") await a.save(true, 2, false);
-      else {
-        const state = await connect(a);
-        vi.mocked(fetch)
-          .mockResolvedValueOnce(Response.json({ access_token: "short" }))
-          .mockResolvedValueOnce(Response.json({ access_token: "long", expires_in: 5184000 }));
-        expect((await callback(a.cookieHeader, state)).headers.get("location")).toContain(
-          "threads=verified",
-        );
-      }
+      else await a.reconnect();
       expect(
         await db
           .prepare("SELECT instagram_stories FROM threads_accounts")
@@ -547,6 +550,108 @@ describe("Threads connection", () => {
       });
     },
   );
+
+  it.each(["opt out", "reconnect"])(
+    "posse/ISC-33 only shares new photos after %s and re-enabling Stories",
+    async (action) => {
+      const a = await publishingSite();
+      a.meta.storyPermission = true;
+      await a.save(true, 1, true);
+      const photo = ["https://photos.example.org/one.jpg"];
+      const queued = await a.create({ photo });
+      if (action === "opt out") await a.save(true, 2, false);
+      else await a.reconnect();
+      await a.save(true, 3, true);
+      const fresh = await a.create({ photo });
+      await a.save(true, 4, true);
+      for (const post of [queued, fresh]) ready.add(post.canonicalUrl);
+      for (const job of jobs) await checkPost(worker, job, false);
+      expect(a.containers.map((c) => c.crossreshare_to_ig)).toEqual([undefined, "true"]);
+      expect(a.published).toEqual(["1", "2"]);
+    },
+  );
+
+  it.each([
+    ["opt out", 10],
+    ["reconnect", 190],
+  ] as const)(
+    "posse/ISC-33 retries Threads alone after Meta rejects publishing and we %s",
+    async (action, code) => {
+      const a = await publishingSite();
+      a.meta.storyPermission = true;
+      await a.save(true, 1, true);
+      const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+      ready.add(post.canonicalUrl);
+      a.meta.publishError = Response.json({ error: { code } }, { status: 400 });
+      await checkPost(worker, jobs[0]!, false);
+      expect(a.published).toEqual([]);
+      a.meta.publishError = undefined;
+      if (action === "opt out") await a.save(true, 2, false);
+      else await a.reconnect();
+      expect(await retryDelivery(worker, post, "threads", 1)).toBe(true);
+      await checkPost(worker, jobs[1]!, false);
+      expect(a.containers.map((c) => c.crossreshare_to_ig)).toEqual(["true", undefined]);
+      expect(a.published).toEqual(["2"]);
+      expect((await deliveries(db, post.id))[0]).toMatchObject({
+        url: a.permalink,
+        story_status: null,
+      });
+    },
+  );
+
+  it.each([
+    { status: 503, error: { code: 10 } },
+    { status: 400, error: { code: 10, is_transient: true } },
+    { status: 400, error: { code: 1 } },
+  ])(
+    "posse/ISC-33 keeps the original container after an ambiguous publish ($status, $error)",
+    async ({ status, error }) => {
+      const a = await publishingSite();
+      a.meta.storyPermission = true;
+      await a.save(true, 1, true);
+      const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+      ready.add(post.canonicalUrl);
+      a.meta.publishError = Response.json({ error }, { status });
+      await checkPost(worker, jobs[0]!, false);
+      a.meta.publishError = undefined;
+      await a.save(true, 2, false);
+      expect(await retryDelivery(worker, post, "threads", 1)).toBe(true);
+      await checkPost(worker, jobs[1]!, false);
+      expect(a.containers).toHaveLength(1);
+      expect(a.published).toEqual([]);
+      expect((await deliveries(db, post.id))[0]).toMatchObject({
+        status: "failed",
+        story_status: "unconfirmed",
+      });
+    },
+  );
+
+  it("posse/ISC-33 keeps an uncertain publish even if a later retry is rejected", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+    ready.add(post.canonicalUrl);
+    a.meta.loseResponse = true;
+    await checkPost(worker, jobs[0]!, false);
+    a.meta.loseResponse = false;
+    a.meta.publishError = Response.json({ error: { code: 10 } }, { status: 400 });
+    a.statuses.push("FINISHED", "FINISHED");
+    expect(await retryDelivery(worker, post, "threads", 1)).toBe(true);
+    await checkPost(worker, jobs[1]!, false);
+    a.meta.publishError = undefined;
+    await a.save(true, 2, false);
+    await a.save(true, 3, true);
+    expect(await retryDelivery(worker, post, "threads", 2)).toBe(true);
+    await checkPost(worker, jobs[2]!, false);
+    expect(a.containers).toHaveLength(1);
+    expect(a.published).toEqual(["1"]);
+    expect((await deliveries(db, post.id))[0]?.status).toBe("failed");
+    expect(await retryDelivery(worker, post, "threads", 3)).toBe(true);
+    await checkPost(worker, jobs[3]!, false);
+    expect(a.published).toEqual(["1", "1"]);
+    expect((await deliveries(db, post.id))[0]?.url).toBe(a.permalink);
+  });
 
   it("posse/ISC-33 replaces an unpublished Story container with a Threads-only one after opt-out", async () => {
     const a = await publishingSite();

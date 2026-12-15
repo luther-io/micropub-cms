@@ -83,6 +83,7 @@ export class ThreadsRequestError extends Error {
     readonly status?: number,
     code?: number,
     subcode?: number,
+    readonly transient = false,
   ) {
     const parts = ["failed", stage];
     for (const value of [status, code, subcode]) {
@@ -103,7 +104,7 @@ export async function request<T>(stage: Stage, path: string, init: RequestInit) 
     throw new ThreadsRequestError(stage);
   });
   const data = await response
-    .json<{ error?: { code?: number; error_subcode?: number } }>()
+    .json<{ error?: { code?: number; error_subcode?: number; is_transient?: boolean } }>()
     .catch(() => null);
   if (!response.ok || !data || data.error)
     throw new ThreadsRequestError(
@@ -111,6 +112,7 @@ export async function request<T>(stage: Stage, path: string, init: RequestInit) 
       response.status,
       data?.error?.code,
       data?.error?.error_subcode,
+      data?.error?.is_transient,
     );
   return data as T;
 }

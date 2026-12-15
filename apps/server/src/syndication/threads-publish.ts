@@ -6,11 +6,23 @@ import type { Delivery } from "./dispatch";
 import { request, threadsSession, ThreadsRequestError } from "./threads";
 
 interface Write {
+  story_eligible: number;
   story_status: Delivery["story_status"];
   processing_id: string | null;
   container_id: string | null;
   post_version: string | null;
   media_id: string | null;
+}
+
+function rejectedPublish({ stage, status, code, transient }: ThreadsRequestError) {
+  if (stage !== "publish" || transient) return false;
+  if (status === 401 || status === 403) return true;
+  // Graph parameter, session and permission errors. Unknown failures may have committed.
+  return (
+    status === 400 &&
+    code !== undefined &&
+    ([3, 10, 100, 102, 190].includes(code) || (code >= 200 && code < 300))
+  );
 }
 
 function requireId(id: unknown) {
@@ -29,13 +41,13 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
   const { id, token, revision } = session;
   const headers = { Authorization: `Bearer ${token}` };
   const saved = await env.DB.prepare(
-    "SELECT container_id,processing_id,post_version,media_id,story_status FROM threads_writes WHERE post_id=? AND account_id=?",
+    "SELECT container_id,processing_id,post_version,media_id,story_status,story_eligible FROM threads_writes WHERE post_id=? AND account_id=?",
   )
     .bind(post.id, id)
     .first<Write>();
   if (!saved) throw new DeliveryError(changed);
   const requestedStory = saved.story_status !== null;
-  const shareStory = post.type === "photo" && session.stories && requestedStory;
+  const shareStory = post.type === "photo" && session.stories && saved.story_eligible === 1;
 
   // Persist the single-use container before publishing. Reusing it after a lost
   // response returns the existing media ID rather than creating a second post.
@@ -99,6 +111,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     return result.status;
   }
 
+  let firstSubmission: string | undefined;
   try {
     let media = saved.media_id;
     if (!media) {
@@ -107,7 +120,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
       let containerStory = requestedStory;
       let eligibility = container ? await status(container) : null;
       // FINISHED can race a timed-out publish. Only replace a stale parent
-      // when we know we have never attempted to publish it.
+      // when it was never submitted or Meta definitively rejected it.
       if (
         !container ||
         eligibility === "EXPIRED" ||
@@ -141,6 +154,8 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
           "The previous Threads publish is unconfirmed. Check Threads and retry later.",
         );
       await guard(container, version, null, containerStory ? "unconfirmed" : null);
+      if (eligibility === "FINISHED" && container !== saved.container_id)
+        firstSubmission = container;
       const published = await request<{ id: string; crossreshare_to_ig_status?: string }>(
         "publish",
         `/v1.0/${id}/threads_publish`,
@@ -177,6 +192,16 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     return result.permalink;
   } catch (error) {
     if (!(error instanceof ThreadsRequestError)) throw error;
+    // A rejected retry cannot rule out success of an earlier timed-out request.
+    if (firstSubmission && rejectedPublish(error)) {
+      await env.DB.prepare(`UPDATE threads_writes SET processing_id=container_id,container_id=NULL,
+        story_status=CASE WHEN story_status IS NOT NULL THEN 'pending' END
+        WHERE post_id=? AND account_id=? AND container_id=? AND media_id IS NULL
+        AND EXISTS (SELECT 1 FROM destination_deliveries WHERE post_id=threads_writes.post_id
+          AND destination='threads' AND status='sending' AND attempt=?)`)
+        .bind(post.id, id, firstSubmission, state.attempt)
+        .run();
+    }
     const { stage, status: http, code } = error;
     if (http === 401 || code === 190) throw new DeliveryError(reconnect);
     const detail = http ? ` (HTTP ${http}${code ? `, Meta ${code}` : ""})` : "";
