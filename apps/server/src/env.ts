@@ -24,6 +24,7 @@ export interface Bindings {
   SESSION_SECRET: string;
   THREADS_APP_ID?: string;
   THREADS_APP_SECRET?: string;
+  MAPS_CO_GEOCODE_KEY?: string;
 }
 
 export interface AppConfig {

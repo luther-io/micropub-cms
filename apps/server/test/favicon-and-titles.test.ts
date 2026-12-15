@@ -19,6 +19,7 @@ const now = "2026-12-08T00:00:00.000Z";
 const site: SiteRecord = {
   authRevision: 0,
   editRevision: 0,
+  locationLookup: false,
   id: "site-1",
   userId: "user-1",
   slug: "notes",

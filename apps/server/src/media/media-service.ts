@@ -16,6 +16,7 @@ import type {
   StoredMediaVariant,
 } from "./media-repo";
 import type { MediaStore } from "./media-store";
+import type { LocationLookup } from "./location";
 
 export const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 
@@ -257,6 +258,7 @@ export async function storePreparedMediaAsset(deps: {
   imageProcessor: ImageProcessor;
   site: SiteRecord;
   upload: PreparedMediaUpload;
+  lookupLocation?: LocationLookup;
 }): Promise<MediaAssetRecord> {
   const { mediaRepo, mediaStore, originalsStore, imageProcessor, site, upload } = deps;
   const { bytes, contentType, filename } = upload;
@@ -265,7 +267,7 @@ export async function storePreparedMediaAsset(deps: {
   const existing = await mediaRepo.findBySha256(site.id, sha256);
   if (existing) return existing;
 
-  const parsedExif = extractExifFromBytes(bytes);
+  const parsedExif = extractExifFromBytes(bytes, Boolean(deps.lookupLocation));
 
   let rawDimensions: { width: number; height: number };
   try {
@@ -415,8 +417,9 @@ export async function storePreparedMediaAsset(deps: {
     throw writeError;
   }
 
+  let asset: MediaAssetRecord;
   try {
-    return await mediaRepo.create({
+    asset = await mediaRepo.create({
       siteId: site.id,
       sha256,
       r2Key: defaultVariantKey,
@@ -459,6 +462,8 @@ export async function storePreparedMediaAsset(deps: {
     }
     throw error;
   }
+  if (parsedExif.gps) deps.lookupLocation?.(asset.id, parsedExif.gps);
+  return asset;
 }
 
 /** Validate, deduplicate per Site by SHA-256, generate WebP variants, extract EXIF, and persist. */
@@ -469,16 +474,10 @@ export async function storeMediaAsset(deps: {
   imageProcessor: ImageProcessor;
   site: SiteRecord;
   file: File;
+  lookupLocation?: LocationLookup;
 }): Promise<MediaAssetRecord> {
   const upload = await prepareMediaUpload(deps.file);
-  return storePreparedMediaAsset({
-    mediaRepo: deps.mediaRepo,
-    mediaStore: deps.mediaStore,
-    originalsStore: deps.originalsStore,
-    imageProcessor: deps.imageProcessor,
-    site: deps.site,
-    upload,
-  });
+  return storePreparedMediaAsset({ ...deps, upload });
 }
 
 export interface MediaBackfillSummary {

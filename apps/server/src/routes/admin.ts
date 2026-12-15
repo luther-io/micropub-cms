@@ -35,6 +35,8 @@ import {
   type AppEnv,
 } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
+import { finishLocationOptOut } from "../media/location";
+import { backfillLocations } from "../media/location-backfill";
 import {
   backfillSiteMediaAssets,
   buildMediaUrl,
@@ -93,6 +95,11 @@ function parsePageNumber(raw: string | undefined): number {
     Number.MAX_SAFE_INTEGER / Math.max(VIEWER_POSTS_PER_PAGE, VIEWER_MEDIA_PER_PAGE),
   );
   return Number.isSafeInteger(page) && page > 0 && page <= maxPage ? page : 1;
+}
+
+function locationCursor(value: unknown): number {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 
 async function viewerNotFound(c: Context<AppEnv>, what: string, backHref: string) {
@@ -554,7 +561,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const handleInput = body.handle === undefined ? body.slug : body.handle;
     const rawSiteUrl = body.site_url ?? body.siteUrl;
     const siteUrlInput = rawSiteUrl === undefined ? undefined : String(rawSiteUrl).trim();
+    const mapsConfigured = Boolean(c.env.MAPS_CO_GEOCODE_KEY?.trim());
+    const locationLookup =
+      body.location_lookup_present === "true" ? body.location_lookup === "true" : undefined;
     const editValues: SiteFormValues = {
+      locationLookup,
       name: String(body.name ?? target.name),
       handle: String(handleInput ?? target.slug),
       siteUrl: siteUrlInput ?? target.siteUrl,
@@ -570,16 +581,21 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
       const editRevision = body.site_edit_revision;
       const requiresEditRevision =
+        locationLookup !== undefined ||
         editRevision !== undefined ||
         (!isJsonBody && handleInput !== undefined && handleInput.trim() !== target.slug);
       if (requiresEditRevision && editRevision !== String(target.editRevision)) {
         throw new SiteEditConflictError();
+      }
+      if (locationLookup && !target.locationLookup && !mapsConfigured) {
+        throw new Error("Configure the Maps.co API key on the Worker before enabling lookups.");
       }
       const updated = await siteRepo.update(
         siteId,
         user.id,
         {
           name: body.name === undefined ? undefined : String(body.name),
+          locationLookup,
           slug: handleInput,
           siteUrl: siteUrlInput,
           mediaBaseUrl: hasMediaBaseUrl
@@ -613,6 +629,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           backLabel: "Back to sites",
         });
       }
+      if (target.locationLookup && !updated.locationLookup) {
+        await finishLocationOptOut(c.env.DB, siteId);
+      }
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site: updated }, 200);
       }
@@ -631,6 +650,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       return c.html(
         renderAdminSiteEditPage({
           site: target,
+          mapsConfigured,
           csrfToken,
           serverBaseUrl: config.serverBaseUrl,
           error: conflict
@@ -823,6 +843,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       return c.html(
         renderAdminSiteEditPage({
           site,
+          mapsConfigured: Boolean(c.env.MAPS_CO_GEOCODE_KEY?.trim()),
           csrfToken: await createAdminCsrfToken(user.id, config),
           serverBaseUrl: config.serverBaseUrl,
           showSettings: user.role === "super_admin",
@@ -845,6 +866,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     return c.html(
       renderAdminSiteEditPage({
         site,
+        mapsConfigured: Boolean(c.env.MAPS_CO_GEOCODE_KEY?.trim()),
         bluesky: await connection(c.env.DB, site.id),
         threads: await threadsConnection(c.env, site.id),
         threadsNotice: c.req.query("threads"),
@@ -998,6 +1020,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       height: asset.height,
       variants: buildPublicMediaVariants(site, config.mediaBaseUrl, asset.variants),
       exif: asset.exif,
+      location: asset.location,
     }));
     const paging = {
       page,
@@ -1017,12 +1040,62 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         site,
         assets,
         paging,
+        locationBackfill:
+          site.locationLookup && c.env.MAPS_CO_GEOCODE_KEY?.trim()
+            ? {
+                after: locationCursor(c.req.query("after")),
+                partial: c.req.query("partial") === "1",
+              }
+            : undefined,
         csrfToken,
         notice: resolveNotice(c.req.query("notice")),
         showSettings: user.role === "super_admin",
       }),
     );
   });
+
+  app.post(
+    "/admin/sites/:handle/media/backfill-locations/",
+    requireAdminSession,
+    requireAdminCsrf,
+    async (c) => {
+      const site = await ownedSiteByHandle(c);
+      if (!site) return viewerNotFound(c, "Site", "/admin/sites");
+      const body = (c.req.header("Content-Type") ?? "").toLowerCase().includes("application/json")
+        ? await c.req.json<Record<string, unknown>>()
+        : await c.req.parseBody();
+      const mediaPath = siteViewerPath(site.slug, "media");
+      const key = c.env.MAPS_CO_GEOCODE_KEY?.trim();
+      if (body?.site_id !== site.id || !site.locationLookup || !key) {
+        return adminMutationError(c, {
+          status: 409,
+          error: "conflict",
+          heading: "Location backfill unavailable",
+          message: "Reload Media and check that Maps.co lookups are enabled for this site.",
+          backHref: mediaPath,
+          backLabel: "Back to Media",
+        });
+      }
+
+      const summary = await backfillLocations({
+        db: c.env.DB,
+        siteId: site.id,
+        key,
+        mediaStore: getMediaStore(c),
+        originalsStore: getOriginalsStore(c),
+        after: locationCursor(body.after),
+      });
+      const partial = body.partial === "1" || summary.failed > 0;
+      const notice = summary.status === "complete" && partial ? "partial" : summary.status;
+      const search = new URLSearchParams({ notice: `locations_${notice}` });
+      if (notice === "more" || notice === "throttled") {
+        search.set("after", String(summary.next));
+        if (partial) search.set("partial", "1");
+      }
+      if (wantsJsonResponse(c)) return c.json({ ...summary, partial, search: search.toString() });
+      return c.redirect(`${mediaPath}?${search}`, 303);
+    },
+  );
 
   app.post(
     "/admin/sites/:handle/media/backfill/",

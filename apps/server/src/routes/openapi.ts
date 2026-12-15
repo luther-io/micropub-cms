@@ -431,7 +431,8 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
         get: {
           tags: ["Media"],
           summary: "List a site's uploaded media assets, newest first",
-          description: "Requires the media, read, or create scope.",
+          description:
+            "Requires the media, read, or create scope. Location is null until resolved. Display its attribution with a link to https://www.openstreetmap.org/copyright when showing a place.",
           security: [{ bearerAuth: [] }],
           parameters: [
             {
@@ -486,6 +487,13 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
                           iso: 400,
                           capturedAt: "2026-11-29T09:00:00",
                           tzOffset: "+05:30",
+                        },
+                        location: {
+                          city: "Bengaluru",
+                          region: "Karnataka",
+                          country: "India",
+                          countryCode: "IN",
+                          attribution: "© OpenStreetMap contributors",
                         },
                       },
                     ],

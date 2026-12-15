@@ -19,6 +19,7 @@ import {
   storeMediaAsset,
 } from "../media/media-service";
 import { IMMUTABLE_CACHE_CONTROL } from "../media/media-store";
+import { createLocationLookup } from "../media/location";
 
 export const MEDIA_FILES_PATH = "/media-files";
 
@@ -66,6 +67,7 @@ export function createMediaRoutes(): Hono<AppEnv> {
         height: asset.height,
         variants: buildPublicMediaVariants(resolved.site, config.mediaBaseUrl, asset.variants),
         exif: asset.exif,
+        location: asset.location,
       })),
       paging: { limit, offset, total, hasMore: offset + items.length < total },
     });
@@ -135,6 +137,7 @@ export function createMediaRoutes(): Hono<AppEnv> {
         originalsStore: getOriginalsStore(c),
         imageProcessor: getImageProcessor(c),
         site: resolved.site,
+        lookupLocation: createLocationLookup(c, resolved.site),
         file,
       });
       const url = buildMediaUrl(resolved.site, config.mediaBaseUrl, asset.r2Key);

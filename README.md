@@ -4,6 +4,20 @@ A lightweight, self-hostable headless CMS speaking [W3C Micropub](https://www.w3
 
 Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like [OutPost](https://jimmitchell.dev/outpost/), store private originals alongside upfront WebP Display Variants and camera EXIF, and build your website with any static site generator via `GET /micropub?q=source` and `GET /media?q=source`.
 
+## Photo locations
+
+Set `MAPS_CO_GEOCODE_KEY` as a Cloudflare Worker secret and apply the D1 migrations. Under **Edit site details**, enable **Look up photo locations with Maps.co** for each Site that should use it. The setting defaults to off.
+
+For new geotagged uploads, the Worker sends the photo's GPS coordinates to [Maps.co](https://geocode.maps.co/docs/) in the background. The original stays private. Only the place name and credit are saved as location metadata. Turning lookups off keeps saved locations visible.
+
+Open a photo in **Media** or read `GET /media?q=source`. Each item's `location` is `null` until resolved, then contains `city`, `region` (both nullable), `country`, `countryCode` and `attribution`. Display [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) with the place. Late results appear on the next normal build. A failed lookup leaves the location blank.
+
+For earlier uploads, choose **Media → Backfill Locations** on a Site with lookups enabled. Keep the page open while the CMS checks batches of originals and sends GPS coordinates to Maps.co. It skips photos without GPS or with saved locations. If Maps.co rate-limits the requests, wait and continue from Media. Each saved location survives an interruption. **Backfill WebP & EXIF** runs separately and never contacts Maps.co.
+
+Uploads and backfills across all Sites share one D1 counter. The CMS spaces lookups at least 250 ms apart for the first 25,000 attempts, then 1.1 seconds apart to stay within the [free plan](https://geocode.maps.co/plans/). The counter only tracks this CMS instance. A `429` pauses lookups across all Sites for the provider's `Retry-After` interval, or one minute if unavailable.
+
+Run **Backfill Locations** again to retry missed photos, including uploads made during a pause. For persistent failures, check Worker logs for `Photo location lookup failed`. The reason identifies provider HTTP errors, transport failures, invalid responses, database errors or unreadable originals.
+
 ## Threads syndication
 
 Apply all D1 migrations. In the [Meta app dashboard](https://developers.facebook.com/apps/), configure the Threads API use case and register `https://<CMS host>/admin/threads/callback/` as the exact redirect URI, including the trailing slash. Use an authorized Threads tester while the app is in development.

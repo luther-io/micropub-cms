@@ -1,4 +1,5 @@
 import type { MediaExif } from "../media/exif";
+import type { MediaLocation } from "../media/location";
 import type { PublicMediaVariants } from "../media/media-service";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
@@ -25,6 +26,7 @@ export interface MediaAssetView {
   height: number | null;
   variants: PublicMediaVariants;
   exif: MediaExif | null;
+  location: MediaLocation | null;
 }
 
 const POST_TYPE_LABELS: Record<PostRecord["type"], string> = {
@@ -551,6 +553,7 @@ export function renderAdminPostDetailPage(props: AdminPostDetailPageProps): stri
 /** Props for the read-only `/admin/sites/:id/media` library. */
 export interface AdminMediaPageProps {
   site: SiteRecord;
+  locationBackfill?: { after: number; partial: boolean };
   assets: readonly MediaAssetView[];
   paging: ViewerPaging;
   csrfToken: string;
@@ -589,6 +592,7 @@ function formatCaptureWallClock(exif: MediaExif | null): string | null {
 /** Read-only thumbnail grid of a Site's Media Assets, newest first. */
 export function AdminMediaPage({
   site,
+  locationBackfill,
   assets,
   paging,
   csrfToken,
@@ -616,15 +620,48 @@ export function AdminMediaPage({
         <div class="panel-header">
           <h2 id="media-heading">Media</h2>
           {paging.total > 0 && (
-            <form method="post" action={`${basePath}backfill/`}>
-              <input type="hidden" name="csrf_token" value={csrfToken} />
-              <input type="hidden" name="site_id" value={site.id} />
-              <button type="submit" class="btn btn-sm btn-secondary">
-                Backfill WebP &amp; EXIF
-              </button>
-            </form>
+            <div class="actions">
+              <form method="post" action={`${basePath}backfill/`}>
+                <input type="hidden" name="csrf_token" value={csrfToken} />
+                <input type="hidden" name="site_id" value={site.id} />
+                <button type="submit" class="btn btn-sm btn-secondary">
+                  Backfill WebP &amp; EXIF
+                </button>
+              </form>
+              {locationBackfill && (
+                <form
+                  method="post"
+                  action={`${basePath}backfill-locations/`}
+                  data-location-backfill=""
+                >
+                  <input type="hidden" name="csrf_token" value={csrfToken} />
+                  <input type="hidden" name="site_id" value={site.id} />
+                  <input type="hidden" name="after" value={locationBackfill.after} />
+                  <input
+                    type="hidden"
+                    name="partial"
+                    value={locationBackfill.partial ? "1" : "0"}
+                  />
+                  <button
+                    type="submit"
+                    class="btn btn-sm btn-secondary"
+                    aria-describedby="location-backfill-help"
+                  >
+                    {locationBackfill.after ? "Continue Location Backfill" : "Backfill Locations"}
+                  </button>
+                </form>
+              )}
+            </div>
           )}
         </div>
+        {locationBackfill && paging.total > 0 && (
+          <p class="panel-body muted">
+            <output id="location-backfill-help">
+              Backfill Locations sends GPS coordinates from older photos without a saved location to
+              Maps.co.
+            </output>
+          </p>
+        )}
         {assets.length === 0 ? (
           <p class="empty-state">No images on this site yet.</p>
         ) : (
@@ -694,6 +731,17 @@ export function AdminMediaPage({
                     )}
                     {cameraSummary && <p class="muted">{cameraSummary}</p>}
                     {captureSummary && <p class="muted">{captureSummary}</p>}
+                    {asset.location && (
+                      <p class="muted">
+                        {[asset.location.city, asset.location.region, asset.location.country]
+                          .filter(Boolean)
+                          .join(", ")}
+                        {" · "}
+                        <a href="https://www.openstreetmap.org/copyright" rel="noreferrer">
+                          {asset.location.attribution}
+                        </a>
+                      </p>
+                    )}
                     <div class="actions">
                       <a
                         class="btn btn-secondary"

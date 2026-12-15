@@ -17,6 +17,13 @@ export interface MediaExif {
 export interface ParsedExifResult {
   orientation?: ExifOrientation;
   exif: MediaExif;
+  /** Transient lookup input only. Never part of the stored camera EXIF. */
+  gps?: GpsCoordinates;
+}
+
+export interface GpsCoordinates {
+  lat: number;
+  lon: number;
 }
 
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
@@ -345,8 +352,33 @@ function parseExifOffset(raw: string | undefined): string | undefined {
   return undefined;
 }
 
+function readGps(reader: TiffReader, pointer?: IfdEntry): GpsCoordinates | undefined {
+  if (pointer?.type !== 4 || pointer.count !== 1) return;
+  const tags = readIfdEntries(reader, reader.u32(pointer.valueOffset));
+
+  function coordinate(tag: 2 | 4) {
+    const ref = readAsciiTag(reader, tags.get(tag - 1));
+    const entry = tags.get(tag);
+    if (entry?.type !== 5 || entry.count !== 3) return;
+    const [positive, negative, max] =
+      tag === 2 ? (["N", "S", 90] as const) : (["E", "W", 180] as const);
+    if (ref !== positive && ref !== negative) return;
+    const rational = (offset: number) => reader.u32(offset) / reader.u32(offset + 4);
+    const degrees = rational(entry.valueOffset);
+    const minutes = rational(entry.valueOffset + 8);
+    const seconds = rational(entry.valueOffset + 16);
+    const value = degrees + minutes / 60 + seconds / 3600;
+    if (!Number.isFinite(value) || minutes >= 60 || seconds >= 60 || value > max) return;
+    return ref === negative ? -value : value;
+  }
+
+  const lat = coordinate(2);
+  const lon = coordinate(4);
+  if (lat !== undefined && lon !== undefined) return { lat, lon };
+}
+
 /** Extract post-orientation hint, camera details, and capture-local time from image bytes. */
-export function extractExifFromBytes(bytes: Uint8Array): ParsedExifResult {
+export function extractExifFromBytes(bytes: Uint8Array, includeGps = false): ParsedExifResult {
   const tiff = locateTiffPayload(bytes);
   if (!tiff) return { exif: {} };
   const reader = createTiffReader(tiff);
@@ -430,7 +462,9 @@ export function extractExifFromBytes(bytes: Uint8Array): ParsedExifResult {
     }
   }
 
-  return orientation ? { orientation, exif } : { exif };
+  const result: ParsedExifResult = orientation ? { orientation, exif } : { exif };
+  if (includeGps) result.gps = readGps(reader, ifd0.get(0x8825));
+  return result;
 }
 
 /** Remove any `EXIF` or `XMP ` RIFF chunks from a WebP buffer and clear `VP8X` metadata bits. */

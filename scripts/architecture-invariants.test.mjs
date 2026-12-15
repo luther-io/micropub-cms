@@ -139,7 +139,7 @@ describe("Architecture & security invariants (mechanically enforced)", () => {
       );
       assert.doesNotMatch(
         content,
-        /console\.\w+\([^)]*(?:SESSION_SECRET|GITHUB_CLIENT_SECRET|MAPSCO_API_KEY|plaintext|tokenHash)/,
+        /console\.\w+\([^)]*(?:SESSION_SECRET|GITHUB_CLIENT_SECRET|MAPS_CO_GEOCODE_KEY|plaintext|tokenHash)/,
         `${rel} must not log secrets or token credentials`,
       );
       assert.doesNotMatch(
