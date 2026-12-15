@@ -35,6 +35,7 @@ import {
   type AppEnv,
 } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
+import { finishLocationOptOut } from "../media/location";
 import { backfillLocations } from "../media/location-backfill";
 import {
   backfillSiteMediaAssets,
@@ -628,6 +629,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
           backLabel: "Back to sites",
         });
       }
+      if (target.locationLookup && !updated.locationLookup) {
+        await finishLocationOptOut(c.env.DB, siteId);
+      }
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site: updated }, 200);
       }
@@ -1038,7 +1042,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         paging,
         locationBackfill:
           site.locationLookup && c.env.MAPS_CO_GEOCODE_KEY?.trim()
-            ? { after: locationCursor(c.req.query("after")) }
+            ? {
+                after: locationCursor(c.req.query("after")),
+                partial: c.req.query("partial") === "1",
+              }
             : undefined,
         csrfToken,
         notice: resolveNotice(c.req.query("notice")),
@@ -1054,7 +1061,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     async (c) => {
       const site = await ownedSiteByHandle(c);
       if (!site) return viewerNotFound(c, "Site", "/admin/sites");
-      const body = (c.req.header("Content-Type") ?? "").includes("application/json")
+      const body = (c.req.header("Content-Type") ?? "").toLowerCase().includes("application/json")
         ? await c.req.json<Record<string, unknown>>()
         : await c.req.parseBody();
       const mediaPath = siteViewerPath(site.slug, "media");
@@ -1078,10 +1085,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         originalsStore: getOriginalsStore(c),
         after: locationCursor(body.after),
       });
-      if (wantsJsonResponse(c)) return c.json(summary);
-      const notice = summary.status === "complete" && summary.failed ? "partial" : summary.status;
-      const cursor = notice === "more" || notice === "throttled" ? `&after=${summary.next}` : "";
-      return c.redirect(`${mediaPath}?notice=locations_${notice}${cursor}`, 303);
+      const partial = body.partial === "1" || summary.failed > 0;
+      const notice = summary.status === "complete" && partial ? "partial" : summary.status;
+      const search = new URLSearchParams({ notice: `locations_${notice}` });
+      if (notice === "more" || notice === "throttled") {
+        search.set("after", String(summary.next));
+        if (partial) search.set("partial", "1");
+      }
+      if (wantsJsonResponse(c)) return c.json({ ...summary, partial, search: search.toString() });
+      return c.redirect(`${mediaPath}?${search}`, 303);
     },
   );
 

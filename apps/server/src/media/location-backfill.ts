@@ -1,5 +1,5 @@
 import { extractExifFromBytes } from "./exif";
-import { lookupAndSaveLocation } from "./location";
+import { locationFailure, lookupAndSaveLocation } from "./location";
 import { MAX_MEDIA_BYTES } from "./media-service";
 import type { MediaStore } from "./media-store";
 
@@ -28,7 +28,7 @@ async function checkPhoto(input: BackfillInput, asset: Candidate) {
   const file = await store.get(asset.original_r2_key ?? asset.r2_key);
   if (!file || file.size > MAX_MEDIA_BYTES) {
     await file?.body.cancel();
-    return "failed";
+    return locationFailure("original");
   }
   const bytes = new Uint8Array(await new Response(file.body).arrayBuffer());
   const { gps } = extractExifFromBytes(bytes, true);
@@ -55,7 +55,7 @@ export async function backfillLocations(input: BackfillInput) {
       }
       counts[status]++;
     } catch {
-      // Keep the asset retryable without surfacing provider or storage details.
+      locationFailure("original");
       counts.failed++;
     }
     cursor = asset.cursor;

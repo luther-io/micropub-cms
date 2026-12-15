@@ -302,7 +302,7 @@ describe("Image Handling", () => {
     await resetDb(testEnv.DB);
   });
 
-  async function seedSite(customDeps: Parameters<typeof createApp>[0] = {}) {
+  async function seedSite(customDeps: Parameters<typeof createApp>[0] = {}, handle = "photos") {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -330,8 +330,8 @@ describe("Image Handling", () => {
       "/admin/sites",
       {
         name: "Photo Journal",
-        handle: "photos",
-        site_url: "https://photos.example.com",
+        handle,
+        site_url: `https://${handle}.example.com`,
       },
     );
 
@@ -369,9 +369,14 @@ describe("Image Handling", () => {
 
   describe("Maps.co", () => {
     beforeEach(async () => {
-      await testEnv.DB.prepare("UPDATE mapsco_usage SET requests = 0, next_ms = 0").run();
+      await testEnv.DB.prepare(
+        "UPDATE mapsco_usage SET requests = 0, next_ms = 0, active_site_id = NULL, dispatch_until_ms = 0",
+      ).run();
     });
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
 
     const unconfigured = { ...testEnv, MAPS_CO_GEOCODE_KEY: undefined };
     const configured = { ...testEnv, MAPS_CO_GEOCODE_KEY: "synthetic-maps-key" };
@@ -397,10 +402,10 @@ describe("Image Handling", () => {
         },
       });
 
-    async function setup() {
+    async function setup(handle = "photos") {
       const notify = vi.fn(async () => {});
       const { app, site, cookieHeader, csrfToken, readToken, writeToken, adminJson } =
-        await seedSite({ deployHook: { notify } });
+        await seedSite({ deployHook: { notify } }, handle);
       const path = `/admin/sites/${site.slug}/`;
       const admin = async (page: string, bindings: Bindings = configured) =>
         (
@@ -485,21 +490,26 @@ describe("Image Handling", () => {
           siteId?: string;
           csrf?: string;
           after?: number;
+          partial?: boolean;
+          json?: boolean;
           html?: boolean;
         } = {},
       ) {
+        const fields = {
+          csrf_token: options.csrf ?? csrfToken,
+          site_id: options.siteId ?? site.id,
+          after: String(options.after ?? 0),
+          partial: options.partial ? "1" : "0",
+        };
         return app.fetch(
           new Request(`http://localhost:8787${path}media/backfill-locations/`, {
             method: "POST",
             headers: {
               Cookie: cookieHeader,
               Accept: options.html ? "text/html" : "application/json",
+              ...(options.json ? { "Content-Type": "Application/JSON; charset=utf-8" } : {}),
             },
-            body: new URLSearchParams({
-              csrf_token: options.csrf ?? csrfToken,
-              site_id: options.siteId ?? site.id,
-              after: String(options.after ?? 0),
-            }),
+            body: options.json ? JSON.stringify(fields) : new URLSearchParams(fields),
           }),
           options.bindings ?? configured,
         );
@@ -522,6 +532,8 @@ describe("Image Handling", () => {
       expect((await backfill({ csrf: "" })).status).toBe(403);
       expect((await backfill({ siteId: "replaced-site" })).status).toBe(409);
       expect(request).not.toHaveBeenCalled();
+      expect((await backfill({ json: true })).status).toBe(200);
+      expect(request).toHaveBeenCalledTimes(1);
     });
 
     it("media/ISC-10 backfills only this Site's missing locations from private and legacy originals", async () => {
@@ -595,12 +607,76 @@ describe("Image Handling", () => {
       expect(redirect.searchParams.get("notice")).toBe("locations_throttled");
       expect(request).toHaveBeenCalledTimes(2);
       expect((await list()).map((item) => item.location)).toEqual([null, null, location]);
+      expect(await (await backfill()).json()).toMatchObject({ status: "throttled" });
+      expect(request).toHaveBeenCalledTimes(2);
+      await testEnv.DB.prepare("UPDATE mapsco_usage SET next_ms = 0").run();
       const resumed = await backfill({ after: Number(redirect.searchParams.get("after")) });
       expect(await resumed.json()).toMatchObject({ processed: 2, status: "complete" });
       expect(
         request.mock.calls.map(([input]) => new URL(String(input)).searchParams.get("lon")),
       ).toEqual(["-80.25", "-81.25", "-81.25", "-82.25"]);
       expect((await list()).map((item) => item.location)).toEqual([location, location, location]);
+    });
+
+    it("media/ISC-10 honors Retry-After across Sites and preserves failures through a throttled resume", async () => {
+      const { upload, toggle, backfill, list, path } = await setup();
+      const other = await setup("other");
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response("private provider error", { status: 403 }))
+        .mockResolvedValueOnce(
+          new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+        )
+        .mockImplementation(async () => result());
+      vi.stubGlobal("fetch", request);
+      await upload(80);
+      await upload(81);
+      await toggle(true, 0);
+      await other.toggle(true, 0);
+      const start = Date.now();
+      const paused = await (await backfill()).json<{ search: string }>();
+      const params = new URLSearchParams(paused.search);
+      expect(params.get("notice")).toBe("locations_throttled");
+      expect(params.get("partial")).toBe("1");
+      expect(
+        await testEnv.DB.prepare("SELECT next_ms FROM mapsco_usage").first("next_ms"),
+      ).toBeGreaterThanOrEqual(start + 120_000);
+      await other.upload(82);
+      expect(request).toHaveBeenCalledTimes(2);
+      await testEnv.DB.prepare("UPDATE mapsco_usage SET next_ms = 0").run();
+      const resumed = await backfill({
+        html: true,
+        after: Number(params.get("after")),
+        partial: params.get("partial") === "1",
+      });
+      expect(resumed.headers.get("Location")).toBe(`${path}media/?notice=locations_partial`);
+      expect((await list()).map((item) => item.location)).toEqual([location, null]);
+      expect(await (await backfill()).json()).toMatchObject({ processed: 1, partial: false });
+    });
+
+    it("media/ISC-10 keeps earlier failures across ordinary HTML batch redirects", async () => {
+      const { upload, toggle, backfill, path } = await setup();
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockRejectedValueOnce(new Error("private error"))
+          .mockImplementation(async () => result()),
+      );
+      await upload(80);
+      for (let i = 0; i < 7; i++) await upload(181 + i);
+      await upload(81);
+      await toggle(true, 0);
+      const first = await backfill({ html: true });
+      const params = new URL(first.headers.get("Location")!, "http://localhost:8787").searchParams;
+      expect(params.get("notice")).toBe("locations_more");
+      expect(params.get("partial")).toBe("1");
+      const last = await backfill({
+        html: true,
+        after: Number(params.get("after")),
+        partial: params.get("partial") === "1",
+      });
+      expect(last.headers.get("Location")).toBe(`${path}media/?notice=locations_partial`);
     });
 
     it("media/ISC-10 shares free-plan pacing between uploads and backfills at 25,000 requests", async () => {
@@ -723,6 +799,22 @@ describe("Image Handling", () => {
       expect(await admin("media")).toContain(location.attribution);
     });
 
+    it("media/ISC-6 rechecks consent when opt-out lands between reservation and dispatch", async () => {
+      const { toggle, upload, list } = await setup();
+      const request = vi.fn(async () => result());
+      vi.stubGlobal("fetch", request);
+      await toggle(true, 0);
+      await testEnv.DB.prepare(`CREATE TRIGGER disable_after_claim AFTER UPDATE OF requests ON mapsco_usage
+        BEGIN UPDATE sites SET location_lookup = 0 WHERE id = NEW.active_site_id; END`).run();
+      try {
+        await upload(80);
+        expect(request).not.toHaveBeenCalled();
+        expect((await list())[0]?.location).toBeNull();
+      } finally {
+        await testEnv.DB.prepare("DROP TRIGGER disable_after_claim").run();
+      }
+    });
+
     it("media/ISC-6 drops an in-flight result and skips queued photos after opt-out", async () => {
       const { toggle, startUpload, list } = await setup();
       expect((await toggle(true, 0)).status).toBe(303);
@@ -734,7 +826,11 @@ describe("Image Handling", () => {
       vi.stubGlobal("fetch", request);
       const ctx = await startUpload([80, 81], "micropub");
       await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      const dispatchUntil = await testEnv.DB.prepare(
+        "SELECT dispatch_until_ms FROM mapsco_usage",
+      ).first<number>("dispatch_until_ms");
       expect((await toggle(false, 1)).status).toBe(303);
+      expect(Date.now()).toBeGreaterThanOrEqual(dispatchUntil!);
       resolve(result());
       await waitOnExecutionContext(ctx);
       expect(request).toHaveBeenCalledTimes(1);
@@ -743,20 +839,33 @@ describe("Image Handling", () => {
 
     it("media/ISC-5 keeps uploads and posts successful on throttling, transport and response errors", async () => {
       const { toggle, startUpload, upload, list } = await setup();
+      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
       const request = vi
         .fn<typeof fetch>()
         .mockResolvedValueOnce(new Response(null, { status: 429 }))
-        .mockRejectedValueOnce(new Error("timeout"))
+        .mockRejectedValueOnce(
+          new Error("https://geocode.maps.co/reverse?lat=27.175&lon=-80.25 synthetic-maps-key"),
+        )
         .mockResolvedValueOnce(Response.redirect("https://redirect.example.org/"))
         .mockResolvedValueOnce(Response.json({ address: { street: "Private" } }));
       vi.stubGlobal("fetch", request);
       expect((await toggle(true, 0)).status).toBe(303);
       await waitOnExecutionContext(await startUpload([77, 78], "micropub"));
       expect(request).toHaveBeenCalledTimes(1);
+      await testEnv.DB.prepare("UPDATE mapsco_usage SET next_ms = 0").run();
       await upload(79, "micropub");
       await upload(80);
       await upload(81);
       expect(request).toHaveBeenCalledTimes(4);
+      expect(warnings.mock.calls.map(([, details]) => details)).toEqual([
+        { reason: "provider", status: 429 },
+        { reason: "transport" },
+        { reason: "provider", status: 302 },
+        { reason: "invalid_response" },
+      ]);
+      expect(JSON.stringify(warnings.mock.calls)).not.toMatch(
+        /27\.175|-80\.25|geocode\.maps\.co|Private|synthetic-maps-key/,
+      );
       expect((await list()).map((item) => item.location)).toEqual([null, null, null, null, null]);
     });
   });

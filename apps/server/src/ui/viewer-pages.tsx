@@ -553,7 +553,7 @@ export function renderAdminPostDetailPage(props: AdminPostDetailPageProps): stri
 /** Props for the read-only `/admin/sites/:id/media` library. */
 export interface AdminMediaPageProps {
   site: SiteRecord;
-  locationBackfill?: { after: number };
+  locationBackfill?: { after: number; partial: boolean };
   assets: readonly MediaAssetView[];
   paging: ViewerPaging;
   csrfToken: string;
@@ -637,6 +637,11 @@ export function AdminMediaPage({
                   <input type="hidden" name="csrf_token" value={csrfToken} />
                   <input type="hidden" name="site_id" value={site.id} />
                   <input type="hidden" name="after" value={locationBackfill.after} />
+                  <input
+                    type="hidden"
+                    name="partial"
+                    value={locationBackfill.partial ? "1" : "0"}
+                  />
                   <button
                     type="submit"
                     class="btn btn-sm btn-secondary"

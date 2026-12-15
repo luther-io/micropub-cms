@@ -14,7 +14,9 @@ Open a photo in **Media** or read `GET /media?q=source`. Each item's `location` 
 
 For earlier uploads, choose **Media → Backfill Locations** on a Site with lookups enabled. Keep the page open while the CMS checks batches of originals and sends GPS coordinates to Maps.co. It skips photos without GPS or with saved locations. If Maps.co rate-limits the requests, wait and continue from Media. Each saved location survives an interruption. **Backfill WebP & EXIF** runs separately and never contacts Maps.co.
 
-Uploads and backfills across all Sites share one D1 counter. The CMS spaces lookups 250 ms apart for the first 25,000 attempts, then 1.1 seconds apart to stay within the [free plan](https://geocode.maps.co/plans/). The counter only tracks this CMS instance.
+Uploads and backfills across all Sites share one D1 counter. The CMS spaces lookups at least 250 ms apart for the first 25,000 attempts, then 1.1 seconds apart to stay within the [free plan](https://geocode.maps.co/plans/). The counter only tracks this CMS instance. A `429` pauses lookups across all Sites for the provider's `Retry-After` interval, or one minute if unavailable.
+
+Run **Backfill Locations** again to retry missed photos, including uploads made during a pause. For persistent failures, check Worker logs for `Photo location lookup failed`. The reason identifies provider HTTP errors, transport failures, invalid responses, database errors or unreadable originals.
 
 ## Threads syndication
 
