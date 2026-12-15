@@ -12,6 +12,7 @@ import { healthRoute } from "./routes/health";
 import { createMediaRoutes } from "./routes/media";
 import { createMicropubRoutes } from "./routes/micropub";
 import { openapiRoute } from "./routes/openapi";
+import { pagesRoute } from "./routes/pages";
 
 export interface AppDeps {
   githubClient?: GitHubOAuthClient;
@@ -49,6 +50,7 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
   app.route("/", healthRoute);
   app.route("/", faviconRoute);
   app.route("/", openapiRoute);
+  app.route("/", pagesRoute);
   app.route("/", createIndieAuthRoutes());
   app.route("/", createAdminRoutes({ githubClient }));
   app.route("/", createMicropubRoutes());

@@ -2,6 +2,13 @@ import { env } from "cloudflare:workers";
 import { introspectWorkflowInstance } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import { consumeBuilds } from "../src/deploy/build-events";
+import { sha256Hex } from "../src/crypto";
+import pages from "./fixtures/posse/pages.json";
+import succeeded from "./fixtures/posse/workers-build-succeeded.json";
+import started from "./fixtures/posse/workers-build-started.json";
+import negative from "./fixtures/posse/workers-negative.json";
+import proof from "./fixtures/posse/workers-production.json";
 import { D1UserRepository } from "../src/auth/user-repo";
 import type { Bindings } from "../src/env";
 import { D1PostRepository } from "../src/posts/post-repo";
@@ -17,6 +24,7 @@ import {
   sendOne,
 } from "../src/syndication/dispatch";
 import {
+  type Deployment,
   deploymentSucceeded,
   publication,
   windowMs,
@@ -51,6 +59,8 @@ const jobs: { postId: string; attempt: number }[] = [];
 const testEnv: Bindings = {
   ...bindings,
   BLUESKY: {
+    createBatch: (options: WorkflowBatchCreateOptions<{ deployment: Deployment }>) =>
+      bindings.BLUESKY.createBatch(options),
     create: async ({ params }: { params: (typeof jobs)[number] }) => {
       jobs.push(params);
     },
@@ -923,6 +933,341 @@ describe("Bluesky POSSE", () => {
     expect(await publication(db, post.id)).toMatchObject({ status: "failed" });
   });
 
+  const buildsEnv = {
+    ...testEnv,
+    BUILDS_QUEUE: "builds",
+    DEPLOYMENT_READ_TOKEN: "read-only-sentinel",
+  };
+  function buildBatch(...events: unknown[]) {
+    const messages = events.map((body) => ({
+      id: crypto.randomUUID(),
+      timestamp: new Date(),
+      attempts: 1,
+      body,
+      ack: vi.fn(),
+      retry: vi.fn(),
+    }));
+    return { queue: "builds", messages };
+  }
+  async function eventSite(source: string) {
+    const a = await setup();
+    await a.connect();
+    await db.prepare("INSERT INTO publication_sources VALUES(?,?)").bind(a.site.id, source).run();
+    const post = await a.create();
+    ready.add(post.canonicalUrl);
+    return { ...a, post };
+  }
+  const { accountId, eventSubscriptionId } = succeeded.metadata;
+  const workerSource = `workers:${accountId}:example-site:${eventSubscriptionId}:main`;
+  const pagesSource = `pages:${pages.success.account_id}:${pages.success.data.project_id}`;
+
+  it("posse/ISC-20 rejects unknown sources and non-production builds before probing", async () => {
+    const { post } = await eventSite(workerSource);
+    const event = succeeded;
+    await db
+      .prepare("UPDATE publication_waits SET started_at=? WHERE post_id=?")
+      .bind(event.payload.createdAt, post.id)
+      .run();
+    vi.spyOn(Date, "now").mockReturnValue(
+      Date.parse(negative.failed.metadata.eventTimestamp) + 1000,
+    );
+    const batch = buildBatch(
+      null,
+      {},
+      started,
+      ...Object.values(negative),
+      { ...event, type: "cf.workersBuilds.worker.build.canceled" },
+      { ...event, source: { ...event.source, workerName: "different" } },
+      { ...event, metadata: { ...event.metadata, accountId: "f".repeat(32) } },
+      { ...event, metadata: { ...event.metadata, eventSubscriptionId: "f".repeat(32) } },
+      { ...event, metadata: { ...event.metadata, eventSchemaVersion: 2 } },
+      { ...event, payload: { ...event.payload, buildTriggerMetadata: { branch: "preview" } } },
+      { ...event, payload: { ...event.payload, buildOutcome: "fail" } },
+      { ...event, payload: { ...event.payload, createdAt: "invalid" } },
+      {
+        ...event,
+        metadata: { ...event.metadata, eventTimestamp: new Date(Date.now() + 60000).toISOString() },
+      },
+    );
+    vi.mocked(fetch).mockClear();
+    await consumeBuilds(batch, buildsEnv);
+    await consumeBuilds({ ...buildBatch(event), queue: "wrong" }, buildsEnv);
+    await consumeBuilds(buildBatch(event), testEnv);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(records).toEqual([]);
+  });
+
+  it.each([workerSource, pagesSource])(
+    "posse/ISC-17 posse/ISC-22 never revives an expired wait for %s",
+    async (source) => {
+      const a = await eventSite(source);
+      const expired = new Date(Date.now() - windowMs - 9000).toISOString();
+      await db
+        .prepare("UPDATE publication_waits SET started_at=? WHERE post_id=?")
+        .bind(expired, a.post.id)
+        .run();
+      await expireDeliveries(db);
+      const now = new Date().toISOString();
+      const scheduleBatch = vi.spyOn(testEnv.BLUESKY, "createBatch");
+      vi.mocked(fetch).mockClear();
+      if (source === workerSource) {
+        await consumeBuilds(
+          buildBatch({
+            ...succeeded,
+            metadata: { ...succeeded.metadata, eventTimestamp: now },
+            payload: { ...succeeded.payload, createdAt: now, stoppedAt: now },
+          }),
+          buildsEnv,
+        );
+      } else {
+        await callbackFor(a.site.id)({
+          ...pages.success,
+          data: { ...pages.success.data, timestamp: now },
+        });
+      }
+      expect(fetch).not.toHaveBeenCalled();
+      expect(scheduleBatch).not.toHaveBeenCalled();
+      expect(await publication(db, a.post.id)).toMatchObject({
+        status: "failed",
+        started_at: expired,
+        error: expect.stringContaining("15 minutes"),
+      });
+    },
+  );
+
+  it("posse/ISC-20 requires the current 100% version to map back to this exact successful build", async () => {
+    const { post } = await eventSite(workerSource);
+    const { createdAt, stoppedAt } = succeeded.payload;
+    await db
+      .prepare("UPDATE publication_waits SET started_at=? WHERE post_id=?")
+      .bind(createdAt, post.id)
+      .run();
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(stoppedAt) + 1000);
+    const notify = () => consumeBuilds(buildBatch(succeeded), buildsEnv);
+    const transient = buildBatch(succeeded);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await consumeBuilds(transient, buildsEnv);
+    expect(transient.messages[0]?.retry).toHaveBeenCalled();
+    const split = structuredClone(proof.deployments);
+    split.result.deployments[0]!.versions[0]!.percentage = 50;
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(split));
+    await notify();
+    for (const change of [
+      { build_uuid: crypto.randomUUID() },
+      { created_on: stoppedAt },
+      { build_outcome: "fail" },
+      { build_trigger_metadata: { branch: "preview" } },
+      { status: "running" },
+    ]) {
+      const other = structuredClone(proof.versions);
+      Object.assign(Object.values(other.result.builds)[0]!, change);
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(Response.json(proof.deployments))
+        .mockResolvedValueOnce(Response.json(other));
+      await notify();
+    }
+    expect(checks).toEqual([]);
+    expect(records).toEqual([]);
+    expect((await publication(db, post.id))?.status).toBe("waiting");
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json(proof.deployments))
+      .mockResolvedValueOnce(Response.json(proof.versions));
+    await notify();
+    expect(checks).toEqual([post.canonicalUrl]);
+    expect(records).toHaveLength(1);
+  });
+
+  it("posse/ISC-20 checks another Site in the same batch while the first share is blocked", async () => {
+    const a = await eventSite(workerSource);
+    const b = await setup("Trees");
+    await b.connect();
+    const other = structuredClone(succeeded);
+    other.source.workerName = "_trees_site";
+    other.metadata.eventSubscriptionId = "c".repeat(32);
+    other.payload.buildUuid = crypto.randomUUID();
+    await db
+      .prepare("INSERT INTO publication_sources VALUES(?,?)")
+      .bind(
+        b.site.id,
+        `workers:${accountId}:_trees_site:${other.metadata.eventSubscriptionId}:main`,
+      )
+      .run();
+    const two = await b.create();
+    ready.add(two.canonicalUrl);
+    await db
+      .prepare("UPDATE publication_waits SET started_at=?")
+      .bind(succeeded.payload.createdAt)
+      .run();
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(succeeded.payload.stoppedAt) + 10000);
+    const version = crypto.randomUUID();
+    const live = structuredClone(proof.deployments);
+    live.result.deployments[0]!.versions[0]!.version_id = version;
+    const build = {
+      ...Object.values(proof.versions.result.builds)[0],
+      build_uuid: other.payload.buildUuid,
+    };
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let release!: () => void;
+    const secondChecked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === "api.cloudflare.com") {
+        if (url.pathname.endsWith("/deployments"))
+          return Response.json(url.pathname.includes("/_trees_site/") ? live : proof.deployments);
+        if (url.searchParams.get("version_ids") === version)
+          return Response.json({ success: true, result: { builds: { [version]: build } } });
+        return Response.json(proof.versions);
+      }
+      if (url.href === two.canonicalUrl) release();
+      if (url.pathname.endsWith("createSession")) await secondChecked;
+      return original(input, init);
+    });
+    await consumeBuilds(buildBatch(succeeded, other), buildsEnv);
+    expect(checks.sort()).toEqual([a.post.canonicalUrl, two.canonicalUrl].sort());
+    expect(records).toHaveLength(2);
+  });
+
+  it("posse/ISC-20 posse/ISC-21 deduplicates reordered batches and checks only remaining posts on a later live version", async () => {
+    const a = await eventSite(workerSource);
+    const two = await a.create();
+    await db
+      .prepare("UPDATE publication_waits SET started_at=?")
+      .bind(succeeded.payload.createdAt)
+      .run();
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.parse(succeeded.payload.stoppedAt) + 10000);
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    const live = structuredClone(proof);
+    const api: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname !== "api.cloudflare.com") return original(input, init);
+      api.push(url.pathname + url.search);
+      if (
+        new Headers(init?.headers).get("Authorization") !== "Bearer read-only-sentinel" ||
+        init?.redirect !== "manual"
+      )
+        throw new Error("missing deployment authorization");
+      return Response.json(
+        url.pathname.endsWith("/deployments") ? live.deployments : live.versions,
+      );
+    });
+    const batch = buildBatch(succeeded, started, succeeded);
+    await consumeBuilds(batch, buildsEnv);
+    await consumeBuilds(batch, buildsEnv);
+    expect(api).toEqual([
+      `/client/v4/accounts/${accountId}/workers/scripts/example-site/deployments?per_page=1`,
+      `/client/v4/accounts/${accountId}/builds/builds?version_ids=aaaaaaaa-2222-4333-8444-555555555555`,
+    ]);
+    expect(checks.sort()).toEqual([a.post.canonicalUrl, two.canonicalUrl].sort());
+    expect(records).toHaveLength(1);
+    ready.add(two.canonicalUrl);
+    const next = structuredClone(succeeded);
+    next.payload.createdAt = new Date(Date.parse(next.payload.createdAt) + 1000).toISOString();
+    next.payload.buildUuid = crypto.randomUUID();
+    const version = crypto.randomUUID();
+    live.deployments.result.deployments[0]!.versions[0]!.version_id = version;
+    Object.assign(live.versions.result.builds, {
+      [version]: {
+        ...Object.values(proof.versions.result.builds)[0],
+        build_uuid: next.payload.buildUuid,
+        created_on: next.payload.createdAt,
+      },
+    });
+    await consumeBuilds(buildBatch(next, succeeded), buildsEnv);
+    expect(checks.slice(2)).toEqual([two.canonicalUrl]);
+    expect(records).toHaveLength(2);
+    clock.mockReturnValue(Date.parse(next.payload.createdAt) + windowMs + 1);
+    await consumeBuilds(buildBatch(next), buildsEnv);
+    expect(api).toHaveLength(4);
+  });
+
+  const sentinel = "test-pages-webhook-secret-sentinel";
+  function callbackFor(site: string, other = "other") {
+    const secrets = { [site]: sentinel, [other]: "a-different-pages-secret-sentinel" };
+    return (body: unknown, secret = sentinel) =>
+      app.fetch(
+        new Request(`${origin}/hooks/pages/${site}`, {
+          method: "POST",
+          headers: secret ? { "cf-webhook-auth": secret } : {},
+          body: typeof body === "string" ? body : JSON.stringify(body),
+        }),
+        { ...testEnv, PAGES_WEBHOOK_SECRETS: JSON.stringify(secrets) },
+      );
+  }
+
+  it("posse/ISC-18 authenticates the target Site before accepting Pages notifications", async () => {
+    const a = await eventSite(pagesSource);
+    const b = await setup("Other");
+    const notify = callbackFor(a.site.id, b.site.id);
+    const log = vi.spyOn(console, "error");
+    const create = vi.spyOn(testEnv.BLUESKY, "createBatch");
+    for (const secret of ["", "invalid", "a-different-pages-secret-sentinel"]) {
+      const response = await notify(pages.success, secret);
+      expect(response.status).toBe(403);
+      expect(await response.text()).not.toContain(sentinel);
+    }
+    expect((await notify("a".repeat(65537))).status).toBe(413);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(sentinel);
+    expect(create).not.toHaveBeenCalled();
+    expect(checks).toEqual([]);
+  });
+
+  it("posse/ISC-19 posse/ISC-22 admits only a fresh mapped Pages success and ignores notification URLs", async () => {
+    const a = await eventSite(pagesSource);
+    const notify = callbackFor(a.site.id);
+    const start = Date.parse(pages.success.data.timestamp);
+    await db
+      .prepare("UPDATE publication_waits SET started_at=? WHERE post_id=?")
+      .bind(new Date(start - 500).toISOString(), a.post.id)
+      .run();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start + 1000);
+    const create = vi.spyOn(testEnv.BLUESKY, "createBatch");
+    for (const message of [
+      pages.destinationTest,
+      pages.policyTest,
+      pages.started,
+      pages.preview,
+      pages.failed,
+      "bad-json",
+      {},
+      { ...pages.success, account_id: "f".repeat(32) },
+      { ...pages.success, data: { ...pages.success.data, project_id: crypto.randomUUID() } },
+      { ...pages.success, data: { ...pages.success.data, timestamp: "invalid" } },
+      {
+        ...pages.success,
+        data: { ...pages.success.data, timestamp: new Date(start + 5000).toISOString() },
+      },
+    ]) {
+      expect((await notify(message)).status).toBe(200);
+    }
+    expect(create).not.toHaveBeenCalled();
+    const message = {
+      ...pages.success,
+      data: { ...pages.success.data, preview_url: "https://untrusted.example.org/" },
+    };
+    const id = `pages-${await sha256Hex(`${pagesSource}:${message.data.deployment_id}`)}`;
+    await using instance = await introspectWorkflowInstance(bindings.BLUESKY, id);
+    await instance.modify((m) =>
+      m.mockStepError({ name: "check deployed pages" }, new Error("D1 unavailable"), 1),
+    );
+    const responses = await Promise.all([notify(message), notify(message)]);
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      expect(await response.text()).not.toContain(sentinel);
+    }
+    await instance.waitForStatus("complete");
+    expect(checks).toEqual([a.post.canonicalUrl]);
+    expect(records).toHaveLength(1);
+    create.mockClear();
+    clock.mockReturnValue(start + windowMs + 1);
+    await notify(message);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("posse/ISC-17 waits for an event without polling and expires missing notifications", async () => {
     const a = await setup();
     await a.connect();
@@ -935,6 +1280,25 @@ describe("Bluesky POSSE", () => {
     await instance.waitForStatus("complete");
     expect(checks).toEqual([]);
     expect((await publication(db, post.id))?.status).toBe("failed");
+  });
+
+  it("posse/ISC-21 checks both permalinks before a slow share can exhaust the deadline", async () => {
+    const a = await eventSite(workerSource);
+    const two = await a.create();
+    ready.add(two.canonicalUrl);
+    const start = Date.parse((await publication(db, two.id))!.started_at);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start + windowMs - 10000);
+    const delivered: string[] = [];
+    await deploymentSucceeded(
+      testEnv,
+      { source: workerSource, id: crypto.randomUUID(), startedAt: start },
+      async (_, job) => {
+        delivered.push(job.postId);
+        clock.mockReturnValue(start + windowMs + 20000);
+      },
+    );
+    expect(checks.sort()).toEqual([a.post.canonicalUrl, two.canonicalUrl].sort());
+    expect(delivered.sort()).toEqual([a.post.id, two.id].sort());
   });
 
   it("posse/ISC-21 posse/ISC-22 probes only pending posts for the mapped Site once per distinct deployment", async () => {

@@ -16,6 +16,8 @@ Merging to `main` runs CI and Release Please independently. A stable release or 
 
 ## Status
 
-- cicd/ISC-35 — pass: [merge checks](https://github.com/luther-io/micropub-cms/commit/2d9163572f235c9d980a0c007bff41d3a4ae5058/checks) showed Tests, Package Scanner and Release Please with no staging run.
-- cicd/ISC-36 — pass: [production run](https://github.com/luther-io/micropub-cms/actions/runs/49246698335) verified the release SHA before approval, migration, deployment and smoke checks.
-- cicd/ISC-37 — [CI](../../.github/workflows/ci.yml) checks the head SHA. Require `copilot_review` and conversation resolution in the default branch ruleset.
+Complete — 2026-12-14 @ [b55e42c](https://github.com/luther-io/micropub-cms/commit/b55e42ccf0d7bf32cfc2e07ac6c284d0f2391b57) (v0.0.17). All three criteria pass.
+
+- cicd/ISC-35 — pass: [CI](https://github.com/luther-io/micropub-cms/actions/runs/49258453424) and [Release Please](https://github.com/luther-io/micropub-cms/actions/runs/49258453470) ran independently on `main` without staging. The [release workflow](../../.github/workflows/release-please.yml) uses the GitHub App token and release environment.
+- cicd/ISC-36 — pass: the [production run](https://github.com/luther-io/micropub-cms/actions/runs/49258522214) verified the release SHA before approval, migration, deployment and smoke checks. [Manual dispatch](../../.github/workflows/deploy-production.yml#L7) remains available.
+- cicd/ISC-37 — pass: the [default branch ruleset](https://github.com/luther-io/micropub-cms/rules/28371367) requires `copilot_review` and resolved conversations, with review on new pushes. After the [first review](https://github.com/luther-io/micropub-cms/pull/170#pullrequestreview-6327862349), the [new head check](https://github.com/luther-io/micropub-cms/actions/runs/49256214842/job/151538427721) waited for the [second review](https://github.com/luther-io/micropub-cms/pull/170#pullrequestreview-6328001271), which confirmed both findings resolved.

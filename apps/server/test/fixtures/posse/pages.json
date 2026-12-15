@@ -1,0 +1,63 @@
+{
+  "destinationTest": { "name": "example-policy" },
+  "policyTest": {
+    "alert_type": "pages_event_alert",
+    "account_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "data": {
+      "alert_name": "pages_event_alert",
+      "project_id": "11111111111",
+      "deployment_id": "11111111111",
+      "event": "EVENT_DEPLOYMENT_STARTED",
+      "environment": "ENVIRONMENT_PRODUCTION",
+      "timestamp": "2022-10-27T06:00:22Z"
+    }
+  },
+  "started": {
+    "alert_type": "pages_event_alert",
+    "account_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "data": {
+      "alert_name": "pages_event_alert",
+      "project_id": "11111111-2222-4333-8444-555555555555",
+      "deployment_id": "22222222-2222-4333-8444-555555555555",
+      "event": "EVENT_DEPLOYMENT_STARTED",
+      "environment": "ENVIRONMENT_PRODUCTION",
+      "timestamp": "2026-01-01T00:00:03.468840Z"
+    }
+  },
+  "success": {
+    "alert_type": "pages_event_alert",
+    "account_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "data": {
+      "alert_name": "pages_event_alert",
+      "project_id": "11111111-2222-4333-8444-555555555555",
+      "deployment_id": "22222222-2222-4333-8444-555555555555",
+      "event": "EVENT_DEPLOYMENT_SUCCESS",
+      "environment": "ENVIRONMENT_PRODUCTION",
+      "timestamp": "2026-01-01T00:00:03.468840Z"
+    }
+  },
+  "preview": {
+    "alert_type": "pages_event_alert",
+    "account_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "data": {
+      "alert_name": "pages_event_alert",
+      "project_id": "11111111-2222-4333-8444-555555555555",
+      "deployment_id": "33333333-2222-4333-8444-555555555555",
+      "event": "EVENT_DEPLOYMENT_SUCCESS",
+      "environment": "ENVIRONMENT_PREVIEW",
+      "timestamp": "2026-01-01T00:00:02.981962Z"
+    }
+  },
+  "failed": {
+    "alert_type": "pages_event_alert",
+    "account_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "data": {
+      "alert_name": "pages_event_alert",
+      "project_id": "11111111-2222-4333-8444-555555555555",
+      "deployment_id": "44444444-2222-4333-8444-555555555555",
+      "event": "EVENT_DEPLOYMENT_FAILED",
+      "environment": "ENVIRONMENT_PRODUCTION",
+      "timestamp": "2026-01-01T00:00:56.940186Z"
+    }
+  }
+}

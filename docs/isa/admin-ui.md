@@ -47,17 +47,19 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 
 ## Status
 
+Complete — 2026-12-14. The owner confirmed browser verification for the remaining flows.
+
 - admin-ui/ISC-1 — pass (test eval)
-- admin-ui/ISC-2 — pass (test eval; browser check pending)
-- admin-ui/ISC-3 — pass (test eval; browser check pending)
+- admin-ui/ISC-2 — pass (tests and owner browser check)
+- admin-ui/ISC-3 — pass (tests and owner browser check)
 - admin-ui/ISC-4 — pass (test eval)
 - admin-ui/ISC-5 — pass (test eval)
 - admin-ui/ISC-6 — pass (test eval)
 - admin-ui/ISC-7 — pass (test eval)
-- admin-ui/ISC-8 — pass (test eval; browser check pending)
-- admin-ui/ISC-9 — pass (test eval; browser check pending)
-- admin-ui/ISC-10 — pass (test eval; browser check pending)
-- admin-ui/ISC-11 — pass (test eval; browser check pending)
+- admin-ui/ISC-8 — pass (tests and owner browser check)
+- admin-ui/ISC-9 — pass (tests and owner browser check)
+- admin-ui/ISC-10 — pass (tests and owner browser check)
+- admin-ui/ISC-11 — pass (tests and owner browser check)
 - admin-ui/ISC-12 — pass (test eval)
-- admin-ui/ISC-13 — untested (local keyboard and viewport checks pending)
+- admin-ui/ISC-13 — pass (owner browser verification)
 - admin-ui/ISC-14 — pass ([Posts list tests](../../apps/server/test/posse.test.ts), [PR #157](https://github.com/luther-io/micropub-cms/pull/157))

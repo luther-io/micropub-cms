@@ -18,6 +18,14 @@ export interface RenderedWranglerConfig {
   name: string;
   main: string;
   triggers: { crons: string[] };
+  queues?: {
+    consumers: Array<{
+      queue: string;
+      max_batch_size: number;
+      max_batch_timeout: number;
+      max_retries: number;
+    }>;
+  };
   workflows: Array<{ name: string; binding: "BLUESKY"; class_name: "BlueskyWorkflow" }>;
   compatibility_date: string;
   compatibility_flags: string[];
@@ -36,6 +44,7 @@ export interface RenderedWranglerConfig {
     binding: string;
   };
   vars: {
+    BUILDS_QUEUE?: string;
     SERVER_BASE_URL: string;
     MEDIA_BASE_URL: string;
     GITHUB_CLIENT_ID: string;

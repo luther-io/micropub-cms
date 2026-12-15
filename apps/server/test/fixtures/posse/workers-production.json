@@ -1,0 +1,28 @@
+{
+  "deployments": {
+    "success": true,
+    "result": {
+      "deployments": [
+        {
+          "created_on": "2026-01-01T00:01:46.022944Z",
+          "versions": [{ "version_id": "aaaaaaaa-2222-4333-8444-555555555555", "percentage": 100 }]
+        }
+      ]
+    }
+  },
+  "versions": {
+    "success": true,
+    "result": {
+      "builds": {
+        "aaaaaaaa-2222-4333-8444-555555555555": {
+          "build_uuid": "11111111-2222-4333-8444-555555555555",
+          "created_on": "2026-01-01T00:00:31.247Z",
+          "stopped_on": "2026-01-01T00:01:50.027Z",
+          "status": "stopped",
+          "build_outcome": "success",
+          "build_trigger_metadata": { "branch": "main", "build_trigger_source": "deploy_hook" }
+        }
+      }
+    }
+  }
+}

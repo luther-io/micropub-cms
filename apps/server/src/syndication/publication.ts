@@ -4,6 +4,7 @@ import { D1PostRepository } from "../posts/post-repo";
 import type { PostRecord } from "../posts/types";
 
 export type Job = { postId: string; attempt: number };
+export type Deployment = { source: string; id: string; startedAt: number };
 export type ReadyHandler = (env: Bindings, job: Job) => Promise<void>;
 export const windowMs = 15 * 60_000;
 export const timeoutMessage = "Public permalink was unavailable after 15 minutes.";
@@ -161,11 +162,7 @@ export async function probe(
 
 // Only authenticated production adapters can supply this internal event. Use
 // deployment start time, not callback arrival, to exclude newer publications.
-export async function deploymentSucceeded(
-  env: Bindings,
-  event: { source: string; id: string; startedAt: number },
-  onReady: ReadyHandler,
-) {
+export async function deploymentSucceeded(env: Bindings, event: Deployment, onReady: ReadyHandler) {
   const now = Date.now();
   if (
     !event.source ||
@@ -176,28 +173,36 @@ export async function deploymentSucceeded(
   )
     return;
   const started = new Date(event.startedAt).toISOString();
-  const accepted =
-    await env.DB.prepare(`INSERT OR IGNORE INTO publication_events(source,event_id,received_at)
-    VALUES(?,?,?)`)
-      .bind(event.source, event.id, new Date(now).toISOString())
-      .run();
-  if (!accepted.meta.changes) return;
-  const { results } =
-    await env.DB.prepare(`UPDATE publication_waits SET last_event_at=? WHERE status='waiting'
+  // Claim the event and its waits atomically. A failed claim can be redelivered.
+  const claims = await env.DB.batch<Job>([
+    env.DB.prepare(`UPDATE publication_waits SET last_event_at=? WHERE status='waiting'
     AND source=? AND started_at<=? AND started_at>=? AND (last_event_at IS NULL OR last_event_at<?)
+    AND NOT EXISTS(SELECT 1 FROM publication_events WHERE source=? AND event_id=?)
     AND EXISTS(SELECT 1 FROM posts p JOIN publication_sources s ON p.site_id=s.site_id
       WHERE p.id=publication_waits.post_id AND s.source=publication_waits.source)
-    RETURNING post_id AS postId, attempt`)
-      .bind(started, event.source, started, new Date(now - windowMs).toISOString(), started)
-      .all<Job>();
-  for (const job of results) {
-    try {
-      await probe(env, job, false, onReady, event.source);
-    } catch (error) {
-      console.error("Deployment check failed", {
-        postId: job.postId,
-        error: error instanceof Error ? error.name : "UnknownError",
-      });
-    }
-  }
+    RETURNING post_id AS postId, attempt`).bind(
+      started,
+      event.source,
+      started,
+      new Date(now - windowMs).toISOString(),
+      started,
+      event.source,
+      event.id,
+    ),
+    env.DB.prepare(`INSERT OR IGNORE INTO publication_events(source,event_id,received_at)
+    VALUES(?,?,?)`).bind(event.source, event.id, new Date(now).toISOString()),
+  ]);
+  // Start every permalink check independently of slow uploads or social writes.
+  await Promise.all(
+    claims[0]!.results.map(async (job) => {
+      try {
+        await probe(env, job, false, onReady, event.source);
+      } catch (error) {
+        console.error("Deployment check failed", {
+          postId: job.postId,
+          error: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
+    }),
+  );
 }
