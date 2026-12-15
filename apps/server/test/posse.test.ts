@@ -1082,12 +1082,15 @@ describe("Bluesky POSSE", () => {
     const b = await setup("Trees");
     await b.connect();
     const other = structuredClone(succeeded);
-    other.source.workerName = "trees";
+    other.source.workerName = "_trees_site";
     other.metadata.eventSubscriptionId = "c".repeat(32);
     other.payload.buildUuid = crypto.randomUUID();
     await db
       .prepare("INSERT INTO publication_sources VALUES(?,?)")
-      .bind(b.site.id, `workers:${accountId}:trees:${other.metadata.eventSubscriptionId}:main`)
+      .bind(
+        b.site.id,
+        `workers:${accountId}:_trees_site:${other.metadata.eventSubscriptionId}:main`,
+      )
       .run();
     const two = await b.create();
     ready.add(two.canonicalUrl);
@@ -1112,7 +1115,7 @@ describe("Bluesky POSSE", () => {
       const url = new URL(String(input));
       if (url.hostname === "api.cloudflare.com") {
         if (url.pathname.endsWith("/deployments"))
-          return Response.json(url.pathname.includes("/trees/") ? live : proof.deployments);
+          return Response.json(url.pathname.includes("/_trees_site/") ? live : proof.deployments);
         if (url.searchParams.get("version_ids") === version)
           return Response.json({ success: true, result: { builds: { [version]: build } } });
         return Response.json(proof.versions);

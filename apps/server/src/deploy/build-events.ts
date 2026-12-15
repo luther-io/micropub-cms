@@ -8,7 +8,7 @@ const success = z.object({
   type: z.literal("cf.workersBuilds.worker.build.succeeded"),
   source: z.object({
     type: z.literal("workersBuilds.worker"),
-    workerName: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+    workerName: z.string().regex(/^[a-z0-9_][a-z0-9_-]*$/),
   }),
   metadata: z.object({
     accountId: tag,
