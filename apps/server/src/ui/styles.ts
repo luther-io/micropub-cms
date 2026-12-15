@@ -370,6 +370,10 @@ main {
   flex-wrap: wrap;
 }
 
+.deployment-time::before {
+  content: " · ";
+}
+
 .main-centered {
   max-width: 44rem;
 }
@@ -1508,6 +1512,14 @@ dialog .actions {
 }
 
 @media (max-width: 560px) {
+  .deployment-time {
+    display: block;
+  }
+
+  .deployment-time::before {
+    content: none;
+  }
+
   /* Topbar: brand + sign out on the first row, full-width nav underneath. */
   .topbar-left {
     display: contents;

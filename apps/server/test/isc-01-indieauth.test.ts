@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env, withEnv } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { sha256Base64Url } from "../src/crypto";
@@ -339,6 +339,37 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     expect(tokenRes.status).toBe(200);
     const tokenJson = (await tokenRes.json()) as { me: string };
     expect(tokenJson.me).toBe("http://localhost:8787/sites/real-owner/");
+  });
+
+  it("admin-ui/ISC-15 shows deployment details on signed-in consent without account actions", async () => {
+    const app = createApp({
+      githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
+    });
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv);
+    await createSite(app, cookieHeader, "https://footer.example.com");
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: "https://outpost.example.test/",
+      redirect_uri: "https://outpost.example.test/callback",
+      state: "footer",
+      code_challenge: await sha256Base64Url("pkce-verifier-for-footer-consent-page-test-12345"),
+      code_challenge_method: "S256",
+    });
+    await withEnv(
+      { ...testEnv, CMS_BUILD: { repository: "example/cms", revision: "v1.2.3" } },
+      async () => {
+        const res = await app.fetch(
+          new Request(`http://localhost:8787/sites/footer/auth?${query}`, {
+            headers: { Cookie: cookieHeader },
+          }),
+          testEnv,
+        );
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toContain("example/cms/releases/tag/v1.2.3");
+        expect(html).not.toContain('action="/admin/logout"');
+      },
+    );
   });
 
   it("defaults omitted IndieAuth scope to read and sets no-store headers", async () => {

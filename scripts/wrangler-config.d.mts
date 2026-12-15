@@ -17,6 +17,7 @@ export interface RenderedWranglerConfig {
   $schema: string;
   name: string;
   main: string;
+  version_metadata?: { binding: "CF_VERSION_METADATA" };
   triggers: { crons: string[] };
   queues?: {
     consumers: Array<{
@@ -44,6 +45,7 @@ export interface RenderedWranglerConfig {
     binding: string;
   };
   vars: {
+    CMS_BUILD?: { repository: string; revision: string };
     BUILDS_QUEUE?: string;
     SERVER_BASE_URL: string;
     MEDIA_BASE_URL: string;

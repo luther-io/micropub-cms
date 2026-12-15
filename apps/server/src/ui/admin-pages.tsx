@@ -1035,7 +1035,7 @@ export function IndieAuthConsentPage({
   }
 
   return (
-    <PageShell title={`Authorize ${clientHost} — Micropub CMS`} showNav layout="centered">
+    <PageShell title={`Authorize ${clientHost} — Micropub CMS`} authenticated layout="centered">
       <section class="panel consent-panel" aria-labelledby="consent-heading">
         <div class="panel-header">
           <h2 id="consent-heading">IndieAuth consent</h2>
