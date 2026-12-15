@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.21](https://github.com/luther-io/micropub-cms/compare/v0.0.20...v0.0.21) (2026-12-15)
+
+
+### Features
+
+* **media:** add opt-in Maps.co reverse geocoding and photo backfill ([712220b](https://github.com/luther-io/micropub-cms/commit/712220b3ae3a787746ea0d319912ce7553b111f0))
+* **media:** reverse geocode new and existing photos with Maps.co per Site ([1e852e2](https://github.com/luther-io/micropub-cms/commit/1e852e2906acad8f13dc4edc028ee1641f325427))
+
+
+### Bug Fixes
+
+* **media:** coordinate Maps.co lookups and preserve backfill failures on resume ([8b865a7](https://github.com/luther-io/micropub-cms/commit/8b865a79a0b65253433fb7a3aafa1e602f8145df))
+
 ## [0.0.20](https://github.com/luther-io/micropub-cms/compare/v0.0.19...v0.0.20) (2026-12-15)
 
 
