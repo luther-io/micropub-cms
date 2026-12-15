@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.18](https://github.com/luther-io/micropub-cms/compare/v0.0.17...v0.0.18) (2026-12-15)
+
+
+### Features
+
+* **posse:** check pending posts after verified Cloudflare deployments ([a946ca3](https://github.com/luther-io/micropub-cms/commit/a946ca3cb5df0ec3aa2b5aaee229e52861d151b9))
+* **posse:** verify Workers Builds and Pages deployments before checking permalinks ([6c36ebe](https://github.com/luther-io/micropub-cms/commit/6c36ebe8c845a92b63076074ddc647f218c8ce21))
+
+
+### Bug Fixes
+
+* **posse:** accept Cloudflare Worker names containing underscores ([e708f82](https://github.com/luther-io/micropub-cms/commit/e708f8232251a0f45eabb442c60f35c48495c439))
+* **posse:** process independent build notifications concurrently ([efa0d41](https://github.com/luther-io/micropub-cms/commit/efa0d41cfe14fbac89a7a6463e87455571b49fde))
+* **posse:** retry unclaimed Pages events and start permalink probes independently ([d1f7175](https://github.com/luther-io/micropub-cms/commit/d1f7175bec0355686747c32485ea9d8c67be2ec8))
+
 ## [0.0.17](https://github.com/luther-io/micropub-cms/compare/v0.0.16...v0.0.17) (2026-12-14)
 
 
