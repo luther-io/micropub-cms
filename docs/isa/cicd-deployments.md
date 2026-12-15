@@ -15,11 +15,13 @@ Merging to `main` runs CI and Release Please independently. A stable release or 
 - **cicd/ISC-35** — With deployment enabled, pushes to `main` run CI and Release Please without staging verification, migrations, deployment or smoke checks. Release Please uses the release environment and GitHub App token without Cloudflare credentials. — eval: inspect [workflow tests](../../scripts/cicd.test.mjs) and the merge's Actions runs.
 - **cicd/ISC-36** — A stable release triggers [production](../../.github/workflows/deploy-production.yml) for the verified SHA, with approval, migrations, deploy and smoke checks in order. Manual deployment remains available. — eval: check workflow assertions and observe a release after the split.
 - **cicd/ISC-37** — Require passing tests and resolved review conversations before merging. — eval: inspect effective rules on `main` and verify CI can pass without a Copilot review.
+- **cicd/ISC-38** — Optional [PR-Agent](../../.github/workflows/pr-agent.yml) reviews use the owner's same-repository PRs, default-branch [guidance](../../AGENTS.md#code-reviews) and a dedicated Workers AI token. — eval: check workflow isolation, request `/review` on a draft and verify automatic review when marked ready.
 
 ## Status
 
-Complete — 2026-12-15. All three criteria pass.
+2026-12-15 — Release automation complete. Optional PR review pending live verification.
 
 - cicd/ISC-35 — pass: [CI](https://github.com/luther-io/micropub-cms/actions/runs/49258453424) and [Release Please](https://github.com/luther-io/micropub-cms/actions/runs/49258453470) ran independently on `main` without staging. The [release workflow](../../.github/workflows/release-please.yml) uses the GitHub App token and release environment.
 - cicd/ISC-36 — pass: the [production run](https://github.com/luther-io/micropub-cms/actions/runs/49258522214) verified the release SHA before approval, migration, deployment and smoke checks. [Manual dispatch](../../.github/workflows/deploy-production.yml#L7) remains available.
 - cicd/ISC-37 — pass: the [default branch ruleset](https://github.com/luther-io/micropub-cms/rules/28334056) requires `tests_before_deploy` and resolved conversations. [CI](../../.github/workflows/ci.yml) runs independently of Copilot.
+- cicd/ISC-38 — pending: the `pr-review` environment is configured. Verify both triggers after the workflow reaches `main`.
