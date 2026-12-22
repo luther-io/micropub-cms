@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.22](https://github.com/luther-io/micropub-cms/compare/v0.0.21...v0.0.22) (2026-12-22)
+
+
+### Features
+
+* **admin:** show the Micropub endpoint in connection details ([3736420](https://github.com/luther-io/micropub-cms/commit/37364201a5a59710c39513076a31c94905067334))
+
+
+### Bug Fixes
+
+* **threads:** publish multi-photo posts reliably and show why shares fail ([e4abe54](https://github.com/luther-io/micropub-cms/commit/e4abe54b12bbc6ba6c82ad804f92f43a6b4d392e))
+* **threads:** wait for photos before creating a carousel and keep error details ([ad32974](https://github.com/luther-io/micropub-cms/commit/ad329746ecaab278c75cfbf57d79d2223f706473))
+
 ## [0.0.21](https://github.com/luther-io/micropub-cms/compare/v0.0.20...v0.0.21) (2026-12-15)
 
 
