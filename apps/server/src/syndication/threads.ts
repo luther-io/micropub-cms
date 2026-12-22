@@ -72,12 +72,15 @@ type Stage =
   | "profile"
   | "permissions"
   | "create"
+  | "photo"
+  | "carousel"
   | "status"
   | "publish"
   | "permalink";
 
 export class ThreadsRequestError extends Error {
   readonly code?: number;
+  readonly subcode?: number;
   constructor(
     readonly stage: Stage,
     readonly status?: number,
@@ -92,6 +95,7 @@ export class ThreadsRequestError extends Error {
     }
     super(parts.join("-"));
     if (Number.isSafeInteger(code)) this.code = code;
+    if (Number.isSafeInteger(subcode)) this.subcode = subcode;
   }
 }
 

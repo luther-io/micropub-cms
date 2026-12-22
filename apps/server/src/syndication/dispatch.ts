@@ -178,13 +178,22 @@ export async function sendOne(env: Bindings, job: SendJob, registry = adapters) 
     const url = await adapter(env, current, state);
     await finish(env.DB, job, null, url);
   } catch (error) {
-    await finish(
-      env.DB,
-      job,
+    const message =
       error instanceof DeliveryError
         ? error.message
-        : "Could not confirm delivery. Check the destination before retrying.",
-    );
+        : "Could not confirm delivery. Check the destination before retrying.";
+    // Retrying clears the stored error, so keep each attempt in Worker logs.
+    // Log only our own wording: unexpected errors can contain provider responses.
+    console.error("Syndication failed", {
+      postId: job.postId,
+      destination: job.destination,
+      attempt: job.attempt,
+      error: message,
+      ...(error instanceof DeliveryError
+        ? {}
+        : { type: error instanceof Error ? error.name : "unknown" }),
+    });
+    await finish(env.DB, job, message);
   }
 }
 

@@ -455,10 +455,11 @@ export function CopyButton({
 }
 
 /** Connection address kinds shared by the Sites list, editor, Tokens, and token reveal pages. */
-export type ConnectionKind = "signin" | "media" | "base" | "site";
+export type ConnectionKind = "signin" | "micropub" | "media" | "base" | "site";
 
 const CONNECTION_LABELS: Record<ConnectionKind, { label: string; hint: string }> = {
   signin: { label: "IndieAuth endpoint", hint: "For apps like Outpost" },
+  micropub: { label: "Micropub endpoint", hint: "Use with a manually created access token" },
   media: { label: "Media endpoint", hint: "For images and their metadata" },
   base: { label: "CMS base URL", hint: "MPCMS_URL for the Astro loader" },
   site: { label: "Public URL", hint: "MPCMS_SITE for the Astro loader" },
@@ -524,6 +525,7 @@ export function ConnectionDetails({
 }) {
   const values: Record<ConnectionKind, string> = {
     signin: signInAddress(serverBaseUrl, handle ?? ""),
+    micropub: `${serverBaseUrl}/micropub`,
     media: `${serverBaseUrl}/media?q=source`,
     base: serverBaseUrl,
     site: siteUrl ?? "",

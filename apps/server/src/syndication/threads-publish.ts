@@ -32,12 +32,28 @@ function requireId(id: unknown) {
 }
 
 const changed = "The post or Threads account changed. Review both before retrying.";
-const reconnect =
-  "Threads access could not be verified. Reconnect in Edit Site and check publishing permission.";
+const reconnect = (detail = "") =>
+  `Threads access could not be verified${detail}. Reconnect in Edit Site and check publishing permission.`;
+
+// Only Meta's numeric codes are safe to store and log, never its message or body.
+function errorDetail({ status, code, subcode }: ThreadsRequestError) {
+  if (!status) return " (no response)";
+  const meta = code === undefined ? "" : `, Meta ${code}${subcode ? `/${subcode}` : ""}`;
+  return ` (HTTP ${status}${meta})`;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const invalidChildren = 4279004;
 
 export async function sendThreads(env: Bindings, post: PostRecord, state: Delivery) {
-  const session = await threadsSession(env, post.siteId).catch(() => null);
-  if (!session) throw new DeliveryError(reconnect);
+  const session = await threadsSession(env, post.siteId).catch((error) => {
+    if (!(error instanceof ThreadsRequestError)) return null;
+    const detail = errorDetail(error);
+    if (error.status === 401 || error.status === 403 || error.code === 190)
+      throw new DeliveryError(reconnect(detail));
+    throw new DeliveryError(`Threads ${error.stage} failed${detail}. Retry later.`);
+  });
+  if (!session) throw new DeliveryError(reconnect());
   const { id, token, revision } = session;
   const headers = { Authorization: `Bearer ${token}` };
   const saved = await env.DB.prepare(
@@ -82,9 +98,12 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     if (!result.meta.changes) throw new DeliveryError(changed);
   }
 
-  async function create(fields: Record<string, string>) {
+  async function create(
+    fields: Record<string, string>,
+    stage: "create" | "photo" | "carousel" = "create",
+  ) {
     await guard(null);
-    const response = await request<{ id: string }>("create", `/v1.0/${id}/threads`, {
+    const response = await request<{ id: string }>(stage, `/v1.0/${id}/threads`, {
       method: "POST",
       headers,
       body: new URLSearchParams(fields),
@@ -99,9 +118,49 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     if (!photos.length) throw new DeliveryError("No photos available for Threads.");
     const story: Record<string, string> = shareStory ? { crossreshare_to_ig: "true" } : {};
     if (photos.length === 1) return create({ ...photos[0]!, text, ...story });
-    const children = [];
-    for (const photo of photos) children.push(await create({ ...photo, is_carousel_item: "true" }));
-    return create({ media_type: "CAROUSEL", children: children.join(","), text, ...story });
+    const children: string[] = [];
+    for (const photo of photos)
+      children.push(await create({ ...photo, is_carousel_item: "true" }, "photo"));
+    await photosReady(children);
+    const carousel = { media_type: "CAROUSEL", children: children.join(","), text, ...story };
+    return create(carousel, "carousel").catch(async (error) => {
+      // Meta can lag behind FINISHED. An unpublished container is safe to recreate.
+      if (!(error instanceof ThreadsRequestError) || error.subcode !== invalidChildren) throw error;
+      await wait(10000);
+      return create(carousel, "carousel");
+    });
+  }
+
+  // Meta rejects a carousel whose photos are still processing.
+  async function photosReady(children: string[]) {
+    let pending = children;
+    for (let check = 1; ; check++) {
+      const states = await Promise.all(
+        pending.map((child) =>
+          status(child).catch((error) => {
+            // A failed lookup says nothing about the photo, so check it again.
+            if (
+              error instanceof ThreadsRequestError &&
+              (!error.status || error.status >= 500 || error.status === 429 || error.transient)
+            )
+              return "IN_PROGRESS";
+            throw error;
+          }),
+        ),
+      );
+      const rejected = states.findIndex((result) => result === "ERROR" || result === "EXPIRED");
+      if (rejected >= 0)
+        throw new DeliveryError(
+          `Threads could not process photo ${children.indexOf(pending[rejected]!) + 1} (${states[rejected]}). Check the photo before retrying.`,
+        );
+      pending = pending.filter((_, index) => states[index] !== "FINISHED");
+      if (!pending.length) return;
+      if (check === 10)
+        throw new DeliveryError(
+          `Threads was still processing ${pending.length} of ${children.length} photos. Retry later.`,
+        );
+      await wait(5000);
+    }
   }
 
   async function status(container: string) {
@@ -137,12 +196,12 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         eligibility = await status(container);
       }
       if (eligibility === "IN_PROGRESS") {
-        await new Promise((resolve) => setTimeout(resolve, 30000));
+        await wait(30000);
         eligibility = await status(container);
       }
       if (eligibility !== "FINISHED" && eligibility !== "PUBLISHED")
         throw new DeliveryError(
-          "Threads could not finish processing the post. Check the media and retry later.",
+          `Threads could not finish processing the post${/^[A-Z_]{1,30}$/.test(eligibility ?? "") ? ` (${eligibility})` : ""}. Check the media and retry later.`,
         );
       // A previously processing container may have finished during the wait.
       // Only PUBLISHED can recover an older version without sending stale content.
@@ -203,9 +262,9 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         .run();
     }
     const { stage, status: http, code } = error;
-    if (http === 401 || code === 190) throw new DeliveryError(reconnect);
-    const detail = http ? ` (HTTP ${http}${code ? `, Meta ${code}` : ""})` : "";
-    if (shareStory && stage === "create")
+    const detail = errorDetail(error);
+    if (http === 401 || code === 190) throw new DeliveryError(reconnect(detail));
+    if (shareStory && (stage === "create" || stage === "carousel"))
       throw new DeliveryError(
         `Threads container creation failed${detail}. Check the photo and linked Instagram account, or disable Stories before retrying.`,
       );
