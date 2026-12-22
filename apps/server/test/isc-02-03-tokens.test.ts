@@ -250,6 +250,11 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
     expect(html).toContain('<span class="tip" role="status"></span>');
     expect(html).toContain("navigator.clipboard.writeText");
     expect(html).toContain("Endpoints for this token");
+    expect(html).toContain("Micropub endpoint");
+    expect(html).toContain(
+      '<code id="minted-micropub" class="code-uri" translate="no">http://localhost:8787/micropub</code>',
+    );
+    expect(html).toContain('commandfor="minted-micropub"');
     expect(html).toContain('commandfor="minted-media"');
     expect(html).toContain("http://localhost:8787/media?q=source");
     expect(html).toContain('commandfor="minted-base"');
@@ -269,6 +274,7 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
     );
     expect(pageRes.status).toBe(200);
     const pageHtml = await pageRes.text();
+    expect(pageHtml).toContain(`commandfor="site-${siteId}-micropub"`);
     expect(pageHtml).toContain('<fieldset class="access-picker"');
     expect(pageHtml).toContain("<legend>Access</legend>");
     expect(pageHtml).toContain("IndieWeb connection details");

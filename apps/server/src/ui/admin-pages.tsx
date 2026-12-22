@@ -868,7 +868,7 @@ export function AdminTokensPage({
           handle={site.slug}
           siteUrl={site.siteUrl}
           idPrefix={`site-${site.id}`}
-          kinds={["signin", "site", "base"]}
+          kinds={["signin", "micropub", "site", "base"]}
         />
       </details>
       <AdminDialog id="mint-token" title="New access token" open={Boolean(mintError)}>
@@ -1007,7 +1007,7 @@ export function MintedTokenPage({
             serverBaseUrl={serverBaseUrl}
             siteUrl={siteUrl}
             idPrefix="minted"
-            kinds={["media", "site", "base"]}
+            kinds={["micropub", "media", "site", "base"]}
           />
         </div>
 
