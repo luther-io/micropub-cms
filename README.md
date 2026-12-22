@@ -28,6 +28,8 @@ Sharing starts off, including for existing connections. Check **Share all new po
 
 Notes, articles, bookmarks, replies and photos share the same public permalink check as Bluesky. Threads gets a link back and up to four public HTTPS images on photo posts. The CMS creates public JPEGs from its WebP display variants. For external photos, supply JPEG or PNG URLs. **Retry Threads** in Post Details resumes processing or recovers an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
 
+If a share fails, Post Details shows the failed step with Meta's HTTP status, error code and subcode, such as `Threads carousel failed (HTTP 400, Meta 100/4279004)`. Retrying clears that message, but every failed attempt stays in Worker logs as `Syndication failed` for your plan's log retention period.
+
 ### Instagram Stories for Photo posts
 
 Link Instagram to your Threads account and add `threads_share_to_instagram` to the Meta app. In **Edit Site → Threads**, check **Also share Photo posts to Instagram Stories** before connecting or reconnecting. Grant access, then select both sharing options and save. Reconnecting resets Story sharing until you save again.

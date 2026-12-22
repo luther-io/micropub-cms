@@ -265,6 +265,8 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     main: baseConfig?.main ?? "src/index.ts",
     ...(revision ? { version_metadata: { binding: "CF_VERSION_METADATA" } } : {}),
     triggers: { crons: ["*/5 * * * *"] },
+    // Invocation logs record request URLs, which can contain OAuth codes.
+    observability: { logs: { enabled: true, invocation_logs: false } },
     ...(queue
       ? {
           queues: {

@@ -371,7 +371,7 @@ describe("Threads connection", () => {
     );
     const previousFetch = vi.mocked(fetch).getMockImplementation()!;
     const containers: Record<string, string>[] = [];
-    const statuses: (string | number)[] = [];
+    const statuses: (string | number | Response)[] = [];
     const published: string[] = [];
     const permalink = "https://www.threads.com/@gardener/post/AbC_123";
     const meta = {
@@ -380,6 +380,7 @@ describe("Threads connection", () => {
       storyPermission: false,
       storyResult: undefined as string | undefined,
       publishError: undefined as Response | undefined,
+      carouselErrors: [] as Response[],
       loseResponse: false,
       owner: user.id,
       beforePublish: undefined as (() => Promise<void>) | undefined,
@@ -412,6 +413,8 @@ describe("Threads connection", () => {
             },
           });
         case "/v1.0/998877/threads":
+          if (fields.get("media_type") === "CAROUSEL" && meta.carouselErrors.length)
+            return meta.carouselErrors.shift()!;
           containers.push(Object.fromEntries(fields));
           return Response.json({ id: String(containers.length) });
         case "/v1.0/998877/threads_publish":
@@ -425,6 +428,7 @@ describe("Threads connection", () => {
           if (!/^\/v1\.0\/\d+$/.test(url.pathname)) throw new Error("Unexpected endpoint");
           await meta.beforePublish?.();
           const status = statuses.shift();
+          if (status instanceof Response) return status;
           if (typeof status === "number") return new Response(null, { status });
           return Response.json({
             status:
@@ -793,6 +797,8 @@ describe("Threads connection", () => {
         photo: ["https://photos.example.org/one.jpg", "https://photos.example.org/two.jpg"],
       });
       ready.add(post.canonicalUrl);
+      // Both photos are ready before the carousel itself is checked.
+      a.statuses.push("FINISHED", "FINISHED");
       if (scenario === "slow") {
         a.statuses.push("IN_PROGRESS", "IN_PROGRESS");
         const timer = globalThis.setTimeout;
@@ -810,6 +816,99 @@ describe("Threads connection", () => {
       expect((await deliveries(db, post.id))[0]?.url).toBe(a.permalink);
     },
   );
+
+  // Run the publisher's waits immediately and record their lengths.
+  function skipWaits() {
+    const waits: number[] = [];
+    const timer = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((fn, ms, ...args) => {
+      const skip = ms === 5000 || ms === 10000 || ms === 30000;
+      if (skip) waits.push(ms);
+      return timer(fn, skip ? 0 : ms, ...args);
+    });
+    return waits;
+  }
+  const album = {
+    photo: ["https://photos.example.org/one.jpg", "https://photos.example.org/two.jpg"],
+  };
+  const invalidChildren = () =>
+    Response.json(
+      { error: { code: 100, error_subcode: 4279004, message: "sensitive-sentinel" } },
+      { status: 400 },
+    );
+
+  it.each([
+    ["an outage", 503],
+    ["a rate limit", 429],
+    ["a transient error", Response.json({ error: { is_transient: true } }, { status: 400 })],
+  ])("posse/ISC-32 waits for every photo to finish despite %s", async (_, failure) => {
+    const a = await publishingSite();
+    await a.save();
+    const post = await a.create(album);
+    ready.add(post.canonicalUrl);
+    const waits = skipWaits();
+    const created: number[] = [];
+    a.meta.beforePublish = async () => void created.push(a.containers.length);
+    a.statuses.push("IN_PROGRESS", failure, "FINISHED", "FINISHED");
+    await checkPost(worker, jobs[0]!, false);
+    expect(created).toEqual([2, 2, 2, 2, 3]);
+    expect(waits.filter((ms) => ms === 5000)).toHaveLength(1);
+    expect(a.containers[2]).toMatchObject({ media_type: "CAROUSEL", children: "1,2" });
+    expect(a.published).toEqual(["3"]);
+    expect((await deliveries(db, post.id))[0]?.url).toBe(a.permalink);
+  });
+
+  it.each([
+    [["FINISHED", "ERROR"], "could not process photo 2 (ERROR)"],
+    [Array<string>(20).fill("IN_PROGRESS"), "still processing 2 of 2 photos"],
+  ])("posse/ISC-32 stops before the carousel when photos do not finish", async (states, error) => {
+    const a = await publishingSite();
+    await a.save();
+    const post = await a.create(album);
+    ready.add(post.canonicalUrl);
+    skipWaits();
+    a.statuses.push(...states);
+    await checkPost(worker, jobs[0]!, false);
+    expect(a.containers).toHaveLength(2);
+    expect(a.published).toEqual([]);
+    expect((await deliveries(db, post.id))[0]?.error).toContain(error);
+  });
+
+  it("posse/ISC-32 recreates a rejected carousel once without duplicating photos", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const post = await a.create(album);
+    ready.add(post.canonicalUrl);
+    skipWaits();
+    a.meta.carouselErrors.push(invalidChildren());
+    await checkPost(worker, jobs[0]!, false);
+    expect(a.containers).toHaveLength(3);
+    expect(a.published).toEqual(["3"]);
+    expect((await deliveries(db, post.id))[0]?.url).toBe(a.permalink);
+  });
+
+  it("posse/ISC-32 shows and logs Meta's codes without its message", async () => {
+    const a = await publishingSite();
+    await a.save();
+    const post = await a.create(album);
+    ready.add(post.canonicalUrl);
+    skipWaits();
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    a.meta.carouselErrors.push(invalidChildren(), invalidChildren());
+    await checkPost(worker, jobs[0]!, false);
+    const error = "Threads carousel failed (HTTP 400, Meta 100/4279004)";
+    const details = await a.view(`posts/photo/${post.slug}/`);
+    expect(details).toContain(error);
+    expect(details).not.toContain("sensitive-sentinel");
+    expect(logs).toHaveBeenCalledWith("Syndication failed", {
+      postId: post.id,
+      destination: "threads",
+      attempt: 1,
+      error: expect.stringContaining(error),
+    });
+    expect(JSON.stringify(logs.mock.calls)).not.toContain("sensitive-sentinel");
+    expect(a.published).toEqual([]);
+  });
 
   it("posse/ISC-26 recovers the original Threads permalink after a lost response and edit", async () => {
     const a = await publishingSite();

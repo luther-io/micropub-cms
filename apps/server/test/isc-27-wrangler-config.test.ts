@@ -74,6 +74,7 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
       main: "src/index.ts",
       compatibility_date: "2026-09-01",
       compatibility_flags: ["nodejs_compat"],
+      observability: { logs: { enabled: true, invocation_logs: false } },
       d1_databases: [
         {
           binding: "DB",
