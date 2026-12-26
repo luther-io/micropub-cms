@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.0.24](https://github.com/luther-io/micropub-cms/compare/v0.0.23...v0.0.24) (2026-12-26)
+
+
+### Features
+
+* **admin:** edit an image's copyright and license details ([672627a](https://github.com/luther-io/micropub-cms/commit/672627aab0b7ede6d5520ede705a72f9e8e979cf))
+* **admin:** edit an image's copyright and license details ([5963c17](https://github.com/luther-io/micropub-cms/commit/5963c1745b5732853d6aba668887a6304464fd83))
+* **media:** add a 1200px image size and lower WebP quality to 75 ([51838f7](https://github.com/luther-io/micropub-cms/commit/51838f764223b4fe9ba6e9bd46ef54243a635ae2))
+* **media:** add a 1200px image size and lower WebP quality to 75 ([5cd422b](https://github.com/luther-io/micropub-cms/commit/5cd422bb271ebeb2bdb83b6138b28efd9043512e))
+* **media:** store and list copyright and license details per image ([8af536f](https://github.com/luther-io/micropub-cms/commit/8af536fb0ef1e0ca56547125bd12444e1b7558a7))
+* **media:** store and list copyright and license details per image ([4ac732f](https://github.com/luther-io/micropub-cms/commit/4ac732f6e2b1c1726d1218e50d5ff38897876bca))
+
+
+### Bug Fixes
+
+* **deps:** update vulnerable domutils and axios ([f8cad74](https://github.com/luther-io/micropub-cms/commit/f8cad74678e2f8a6992db5e6fb5628db83a06103))
+* **deps:** update vulnerable domutils and axios ([68272e2](https://github.com/luther-io/micropub-cms/commit/68272e287ca6098baa5608ee910378592bdddfe1))
+* **threads:** keep slow publishes and Meta's error intact ([002856b](https://github.com/luther-io/micropub-cms/commit/002856ba90d29ed1753642d05718ce2af432152e))
+* **threads:** wait for slow Story publishes and explain their results ([49c456a](https://github.com/luther-io/micropub-cms/commit/49c456accb29c2bfcc39f08dc46e7544449a1e05))
+* **threads:** wait for slow Story publishes and explain their results ([8de9bf3](https://github.com/luther-io/micropub-cms/commit/8de9bf337c9928cc1142e4f9bef72a55cbd91225))
+
 ## [0.0.23](https://github.com/luther-io/micropub-cms/compare/v0.0.22...v0.0.23) (2026-12-26)
 
 
