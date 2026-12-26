@@ -637,12 +637,14 @@ describe("Threads connection", () => {
   });
 
   it.each([
-    ["SUCCESS", "Shared"],
-    ["FAILED", "Failed"],
-    [undefined, "Unconfirmed"],
+    ["SUCCESS", "Shared", "Meta confirmed the Story"],
+    ["FAILED", "Failed", "Meta reported that the Story failed"],
+    ["IN_REVIEW", "Unconfirmed", "Meta returned Story status IN_REVIEW"],
+    ["<b>sentinel</b>", "Unconfirmed", "returned no Story result. Check Instagram."],
+    [undefined, "Unconfirmed", "returned no Story result. Check Instagram."],
   ] as const)(
     "posse/ISC-33 shows Story status %s independently of a confirmed Threads share",
-    async (result, label) => {
+    async (result, label, reason) => {
       const a = await publishingSite();
       a.meta.storyPermission = true;
       a.meta.storyResult = result;
@@ -653,12 +655,100 @@ describe("Threads connection", () => {
       expect(a.containers[0]?.crossreshare_to_ig).toBe("true");
       const details = await a.view(`posts/photo/${post.slug}/`);
       expect(details).toContain(`Instagram Story · ${label}`);
+      expect(details).toContain(reason);
+      expect(details).not.toContain("sentinel");
       expect(details).toContain(a.permalink);
       expect(details).not.toContain("Retry Threads");
       expect(await a.view("posts/")).toContain(`Instagram Story · ${label}`);
       expect((await posts.findById(post.id))?.syndication).toEqual([a.permalink]);
     },
   );
+
+  it.each([
+    [new DOMException("sentinel", "TimeoutError"), "no response after 60 seconds"],
+    [new Error("sentinel"), "connection failed"],
+  ])("posse/ISC-33 explains an unanswered publish and recovers it (%s)", async (error, reason) => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+    ready.add(post.canonicalUrl);
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    const timeouts = vi.spyOn(AbortSignal, "timeout");
+    const meta = vi.mocked(fetch).getMockImplementation()!;
+    let publishTimeout: number | undefined;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const response = await meta(input, init);
+      if (!String(input).endsWith("/threads_publish")) return response;
+      publishTimeout = timeouts.mock.lastCall?.[0];
+      throw error;
+    });
+    await checkPost(worker, jobs[0]!, false);
+    expect(publishTimeout).toBe(60_000);
+    let details = await a.view(`posts/photo/${post.slug}/`);
+    expect(details).toContain(`Threads publish failed (${reason}). Check Threads`);
+    expect(details).toContain(
+      `Threads publish failed (${reason}), so the Story result is unknown.`,
+    );
+    expect(details + JSON.stringify(logs.mock.calls)).not.toContain("sentinel");
+    logs.mockRestore();
+    timeouts.mockRestore();
+
+    vi.mocked(fetch).mockImplementation(meta);
+    expect(await retryDelivery(worker, post, "threads", 1)).toBe(true);
+    await checkPost(worker, jobs[1]!, false);
+    details = await a.view(`posts/photo/${post.slug}/`);
+    expect(a.containers).toHaveLength(1);
+    expect(details).toContain(a.permalink);
+    expect(details).toContain("when an earlier publish was checked again");
+  });
+
+  it("posse/ISC-33 keeps a slow publish from being marked as interrupted", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+    ready.add(post.canonicalUrl);
+    a.meta.beforePublish = async () => {
+      await db
+        .prepare("UPDATE destination_deliveries SET updated_at=? WHERE status='sending'")
+        .bind(new Date(Date.now() - 280_000).toISOString())
+        .run();
+    };
+    const meta = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/threads_publish"))
+        await expireDeliveries(db, Date.now() + 60_000);
+      return meta(input, init);
+    });
+    await checkPost(worker, jobs[0]!, false);
+    expect((await deliveries(db, post.id))[0]).toMatchObject({
+      status: "published",
+      url: a.permalink,
+    });
+  });
+
+  it("posse/ISC-33 still releases a rejected publish if its Story reason cannot be saved", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+    ready.add(post.canonicalUrl);
+    a.meta.publishError = Response.json({ error: { code: 100 } }, { status: 400 });
+    await db
+      .prepare(`CREATE TRIGGER fail_story_detail BEFORE UPDATE OF story_detail ON threads_writes
+        BEGIN SELECT RAISE(ABORT, 'unavailable'); END`)
+      .run();
+    try {
+      await checkPost(worker, jobs[0]!, false);
+    } finally {
+      await db.prepare("DROP TRIGGER fail_story_detail").run();
+    }
+    expect((await deliveries(db, post.id))[0]?.error).toContain("HTTP 400, Meta 100");
+    expect(
+      await db.prepare("SELECT container_id,processing_id FROM threads_writes").first(),
+    ).toEqual({ container_id: null, processing_id: "1" });
+  });
 
   it("posse/ISC-33 opts out locally while Meta is unavailable and preserves Threads", async () => {
     const a = await publishingSite();

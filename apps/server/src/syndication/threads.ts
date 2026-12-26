@@ -88,6 +88,8 @@ export class ThreadsRequestError extends Error {
     code?: number,
     subcode?: number,
     readonly transient = false,
+    /** Set when Meta did not answer in time, rather than refusing the connection. */
+    readonly timeoutMs?: number,
   ) {
     const parts = ["failed", stage];
     for (const value of [status, code, subcode]) {
@@ -100,17 +102,34 @@ export class ThreadsRequestError extends Error {
   }
 }
 
-export async function request<T>(stage: Stage, path: string, init: RequestInit) {
+export async function request<T>(
+  stage: Stage,
+  path: string,
+  init: RequestInit,
+  timeoutMs = 10_000,
+) {
+  const timedOut = (error: unknown) => error instanceof Error && error.name === "TimeoutError";
   const response = await fetch(graph + path, {
     ...init,
     redirect: "manual",
-    signal: AbortSignal.timeout(10000),
-  }).catch(() => {
-    throw new ThreadsRequestError(stage);
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch((error) => {
+    throw new ThreadsRequestError(
+      stage,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      timedOut(error) ? timeoutMs : undefined,
+    );
   });
   const data = await response
     .json<{ error?: { code?: number; error_subcode?: number; is_transient?: boolean } }>()
-    .catch(() => null);
+    .catch((error) => {
+      if (timedOut(error))
+        throw new ThreadsRequestError(stage, undefined, undefined, undefined, false, timeoutMs);
+      return null;
+    });
   if (!response.ok || !data || data.error)
     throw new ThreadsRequestError(
       stage,
