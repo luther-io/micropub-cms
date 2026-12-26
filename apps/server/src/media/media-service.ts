@@ -244,13 +244,21 @@ function ownedObjectIds(asset: MediaAssetRecord): Set<string> {
   return ids;
 }
 
-function computeUprightDimensions(
-  rawWidth: number,
-  rawHeight: number,
-  orientation: number | undefined,
-): { width: number; height: number } {
-  const swap = orientation !== undefined && orientation >= 5 && orientation <= 8;
-  return swap ? { width: rawHeight, height: rawWidth } : { width: rawWidth, height: rawHeight };
+type Size = Pick<StoredMediaVariant, "width" | "height">;
+
+/** Whether one image is portrait and the other landscape. Square images match either. */
+function shapesDiffer(a: Size, b: Size): boolean {
+  return (a.width - a.height) * (b.width - b.height) < 0;
+}
+
+/**
+ * The original's size as displayed. The Images binding can report the size before or after
+ * rotation, so the shape comes from a Display Variant, which is always upright.
+ */
+function uprightSize(inspected: Size, variant: Size): Size {
+  return shapesDiffer(inspected, variant)
+    ? { width: inspected.height, height: inspected.width }
+    : { width: inspected.width, height: inspected.height };
 }
 
 /** Deduplicate a validated upload per Site by SHA-256, generate WebP variants, extract EXIF, and persist. */
@@ -272,18 +280,12 @@ export async function storePreparedMediaAsset(deps: {
 
   const parsedExif = extractExifFromBytes(bytes, Boolean(deps.lookupLocation));
 
-  let rawDimensions: { width: number; height: number };
+  let inspected: Size;
   try {
-    rawDimensions = await imageProcessor.inspect(bytes);
+    inspected = await imageProcessor.inspect(bytes);
   } catch {
     throw new MediaError(400, "invalid_request", "Uploaded image could not be decoded");
   }
-
-  const { width: uprightWidth, height: uprightHeight } = computeUprightDimensions(
-    rawDimensions.width,
-    rawDimensions.height,
-    parsedExif.orientation,
-  );
 
   const animated = contentType === "image/gif" || contentType === "image/webp";
 
@@ -301,6 +303,8 @@ export async function storePreparedMediaAsset(deps: {
       "Failed to generate optimized WebP display image",
     );
   }
+
+  const upright = uprightSize(inspected, defaultGenerated);
 
   // Per-attempt unique IDs guarantee concurrent identical uploads never share object keys.
   const attemptId = randomHex(4);
@@ -336,7 +340,7 @@ export async function storePreparedMediaAsset(deps: {
     },
   };
 
-  const optionalTiers = expectedVariantTiers(uprightWidth).filter(
+  const optionalTiers = expectedVariantTiers(upright.width).filter(
     (tier) => tier !== DEFAULT_DISPLAY_VARIANT_TIER,
   );
   if (optionalTiers.length > 0) {
@@ -433,8 +437,7 @@ export async function storePreparedMediaAsset(deps: {
       originalR2Key,
       originalContentType: contentType,
       originalSizeBytes: bytes.length,
-      width: uprightWidth,
-      height: uprightHeight,
+      ...upright,
       variants,
       exif: parsedExif.exif,
     });
@@ -491,13 +494,16 @@ export interface MediaBackfillSummary {
 }
 
 function isAssetFullyBackfilled(asset: MediaAssetRecord): boolean {
-  if (asset.width === null || asset.height === null || asset.exif === null) return false;
-  return expectedVariantTiers(asset.width).every((tier) => Boolean(asset.variants[tier]));
+  const { width, height } = asset;
+  if (width === null || height === null || asset.exif === null) return false;
+  const display = asset.variants[DEFAULT_DISPLAY_VARIANT_TIER];
+  if (display && shapesDiffer({ width, height }, display)) return false;
+  return expectedVariantTiers(width).every((tier) => Boolean(asset.variants[tier]));
 }
 
 /**
- * Generate missing WebP Display Variants and extract camera/capture EXIF for a Site's existing
- * uploads while keeping existing URLs intact and making zero external network calls.
+ * Generate missing WebP Display Variants, correct swapped sizes, and extract camera/capture EXIF
+ * for a Site's existing uploads, keeping existing URLs and making zero external network calls.
  */
 export async function backfillSiteMediaAssets(deps: {
   site: SiteRecord;
@@ -531,18 +537,12 @@ export async function backfillSiteMediaAssets(deps: {
       const bytes = new Uint8Array(await new Response(stored.body).arrayBuffer());
       const detectedType = detectMediaContentType(bytes) ?? (asset.contentType as MediaContentType);
       const parsedExif = extractExifFromBytes(bytes);
-      const rawDimensions = await imageProcessor.inspect(bytes);
-      const { width: uprightWidth, height: uprightHeight } = computeUprightDimensions(
-        rawDimensions.width,
-        rawDimensions.height,
-        parsedExif.orientation,
-      );
-
+      const inspected = await imageProcessor.inspect(bytes);
       const animated = detectedType === "image/gif" || detectedType === "image/webp";
       const nextVariants: MediaVariantsRecord = { ...asset.variants };
-      const neededTiers = expectedVariantTiers(uprightWidth).filter((tier) => !nextVariants[tier]);
-
-      for (const tier of neededTiers) {
+      const ensureVariant = async (tier: DisplayVariantTier): Promise<StoredMediaVariant> => {
+        const saved = nextVariants[tier];
+        if (saved) return saved;
         const out = await imageProcessor.toWebpVariant(bytes, {
           maxWidth: TIER_MAX_WIDTHS[tier],
           animated,
@@ -559,13 +559,16 @@ export async function backfillSiteMediaAssets(deps: {
         };
         await mediaStore.put(variantKey, out.bytes, "image/webp");
         nextVariants[tier] = variantMeta;
-      }
+        return variantMeta;
+      };
+
+      const upright = uprightSize(inspected, await ensureVariant(DEFAULT_DISPLAY_VARIANT_TIER));
+      for (const tier of expectedVariantTiers(upright.width)) await ensureVariant(tier);
 
       await mediaRepo.updateEnrichment(asset.id, {
         originalContentType: asset.originalContentType ?? detectedType,
         originalSizeBytes: asset.originalSizeBytes ?? bytes.length,
-        width: uprightWidth,
-        height: uprightHeight,
+        ...upright,
         variants: nextVariants,
         exif: asset.exif ?? parsedExif.exif,
       });
