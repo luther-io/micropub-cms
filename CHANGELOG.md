@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.23](https://github.com/luther-io/micropub-cms/compare/v0.0.22...v0.0.23) (2026-12-26)
+
+
+### Features
+
+* **threads:** renew Threads access before it expires ([3319488](https://github.com/luther-io/micropub-cms/commit/3319488306709a58f21dfe00226ab56e6f92d9aa))
+* **threads:** renew Threads access before it expires ([85cf59d](https://github.com/luther-io/micropub-cms/commit/85cf59d22130c37429b53b6b013b865d33b28885))
+
+
+### Bug Fixes
+
+* **deps:** override vulnerable parse5 in Bruno's dependencies ([e751bd3](https://github.com/luther-io/micropub-cms/commit/e751bd355743b14a018f1f040ddd54fa78dbaba5))
+* **deps:** override vulnerable parse5 in Bruno's dependencies ([63714d5](https://github.com/luther-io/micropub-cms/commit/63714d5c2806dde8a16f2aa81b259bb0bd9ecc67))
+* **threads:** renew access even if delivery cleanup fails ([0cfe239](https://github.com/luther-io/micropub-cms/commit/0cfe23947635b6f3b17050f3fba31919c567b5e0))
+
 ## [0.0.22](https://github.com/luther-io/micropub-cms/compare/v0.0.21...v0.0.22) (2026-12-22)
 
 
