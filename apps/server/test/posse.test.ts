@@ -703,6 +703,53 @@ describe("Threads connection", () => {
     expect(details).toContain("when an earlier publish was checked again");
   });
 
+  it("posse/ISC-33 keeps a slow publish from being marked as interrupted", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+    ready.add(post.canonicalUrl);
+    a.meta.beforePublish = async () => {
+      await db
+        .prepare("UPDATE destination_deliveries SET updated_at=? WHERE status='sending'")
+        .bind(new Date(Date.now() - 280_000).toISOString())
+        .run();
+    };
+    const meta = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/threads_publish"))
+        await expireDeliveries(db, Date.now() + 60_000);
+      return meta(input, init);
+    });
+    await checkPost(worker, jobs[0]!, false);
+    expect((await deliveries(db, post.id))[0]).toMatchObject({
+      status: "published",
+      url: a.permalink,
+    });
+  });
+
+  it("posse/ISC-33 still releases a rejected publish if its Story reason cannot be saved", async () => {
+    const a = await publishingSite();
+    a.meta.storyPermission = true;
+    await a.save(true, 1, true);
+    const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+    ready.add(post.canonicalUrl);
+    a.meta.publishError = Response.json({ error: { code: 100 } }, { status: 400 });
+    await db
+      .prepare(`CREATE TRIGGER fail_story_detail BEFORE UPDATE OF story_detail ON threads_writes
+        BEGIN SELECT RAISE(ABORT, 'unavailable'); END`)
+      .run();
+    try {
+      await checkPost(worker, jobs[0]!, false);
+    } finally {
+      await db.prepare("DROP TRIGGER fail_story_detail").run();
+    }
+    expect((await deliveries(db, post.id))[0]?.error).toContain("HTTP 400, Meta 100");
+    expect(
+      await db.prepare("SELECT container_id,processing_id FROM threads_writes").first(),
+    ).toEqual({ container_id: null, processing_id: "1" });
+  });
+
   it("posse/ISC-33 opts out locally while Meta is unavailable and preserves Threads", async () => {
     const a = await publishingSite();
     a.meta.storyPermission = true;

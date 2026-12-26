@@ -231,6 +231,11 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         throw new DeliveryError(
           "The previous Threads publish is unconfirmed. Check Threads and retry later.",
         );
+      // Restart the interrupted-send clock: preparing photos can use most of its five minutes.
+      await env.DB.prepare(`UPDATE destination_deliveries SET updated_at=?
+        WHERE post_id=? AND destination='threads' AND status='sending' AND attempt=?`)
+        .bind(new Date().toISOString(), post.id, state.attempt)
+        .run();
       await guard(container, version, null, containerStory ? "unconfirmed" : null);
       if (eligibility === "FINISHED" && container !== saved.container_id)
         firstSubmission = container;
@@ -254,7 +259,9 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
             "UPDATE threads_writes SET story_detail=? WHERE post_id=? AND container_id=?",
           )
             .bind(detail, post.id, container)
-            .run();
+            .run()
+            // Meta's error decides whether a retry is safe, so it must not be replaced.
+            .catch(() => console.error("Could not save the Story result", { postId: post.id }));
         }
         throw error;
       });
