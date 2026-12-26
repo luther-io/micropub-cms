@@ -130,7 +130,7 @@ function deriveVariantKeyFromExistingKey(
   isGeneratedVariantKey: boolean,
 ): string {
   const stem = isGeneratedVariantKey
-    ? existingKey.replace(/-w(?:480|960|1600)\.webp$/, "")
+    ? existingKey.replace(/-w\d+\.webp$/, "")
     : existingKey.replace(/\.[^./]+$/, "");
   return `${stem}-w${tier}.webp`;
 }
@@ -191,6 +191,9 @@ export function expectedVariantTiers(uprightWidth: number): DisplayVariantTier[]
   }
   tiers.push("960");
   if (uprightWidth > TIER_MAX_WIDTHS["960"]) {
+    tiers.push("1200");
+  }
+  if (uprightWidth > TIER_MAX_WIDTHS["1200"]) {
     tiers.push("1600");
   }
   return tiers;

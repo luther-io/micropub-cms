@@ -1,12 +1,13 @@
 import { stripWebpMetadataChunks } from "./exif";
 
-export const DISPLAY_VARIANT_TIERS = ["480", "960", "1600"] as const;
+export const DISPLAY_VARIANT_TIERS = ["480", "960", "1200", "1600"] as const;
 export type DisplayVariantTier = (typeof DISPLAY_VARIANT_TIERS)[number];
 export const DEFAULT_DISPLAY_VARIANT_TIER: DisplayVariantTier = "960";
 
 export const TIER_MAX_WIDTHS: Record<DisplayVariantTier, number> = {
   "480": 480,
   "960": 960,
+  "1200": 1200,
   "1600": 1600,
 };
 
@@ -63,7 +64,7 @@ export class CloudflareImageProcessor implements ImageProcessor {
       .transform({ width: options.maxWidth, fit: "scale-down" })
       .output({
         format: "image/webp",
-        quality: 82,
+        quality: 75,
         ...(options.animated ? { anim: true } : {}),
       });
     const rawWebp = new Uint8Array(await result.response().arrayBuffer());

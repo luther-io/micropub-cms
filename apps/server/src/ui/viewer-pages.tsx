@@ -1,5 +1,6 @@
 import type { MediaExif } from "../media/exif";
 import type { MediaLocation } from "../media/location";
+import { DISPLAY_VARIANT_TIERS } from "../media/image-processor";
 import type { PublicMediaVariants } from "../media/media-service";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
@@ -671,7 +672,7 @@ export function AdminMediaPage({
         ) : (
           <div class="media-grid">
             {assets.map((asset) => {
-              const variantEntries = (["480", "960", "1600"] as const).flatMap((tier) => {
+              const variantEntries = DISPLAY_VARIANT_TIERS.flatMap((tier) => {
                 const variant = asset.variants[tier];
                 return variant ? [{ tier, ...variant }] : [];
               });

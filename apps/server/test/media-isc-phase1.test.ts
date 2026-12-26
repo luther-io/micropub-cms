@@ -16,6 +16,7 @@ import {
 } from "../src/media/exif";
 import { CloudflareImageProcessor, type ImageProcessor } from "../src/media/image-processor";
 import { D1MediaRepository } from "../src/media/media-repo";
+import { expectedVariantTiers } from "../src/media/media-service";
 import { R2MediaStore } from "../src/media/media-store";
 import {
   buildSolidPngBytes,
@@ -870,7 +871,7 @@ describe("Image Handling", () => {
     });
   });
 
-  it("media/ISC-1 & media/ISC-2: generates 480/960/1600 WebP variants up front without upscaling, strips EXIF/GPS, deduplicates by SHA-256, and keeps originals private", async () => {
+  it("media/ISC-1 & media/ISC-2: generates 480/960/1200/1600 WebP variants up front without upscaling, strips EXIF/GPS, deduplicates by SHA-256, and keeps originals private", async () => {
     const { app, site, writeToken, readToken, uploadFile } = await seedSite();
 
     // Coded 2400x1800 with EXIF Orientation=6 (90 CW) + GPS -> upright is 1800x2400!
@@ -912,7 +913,7 @@ describe("Image Handling", () => {
     expect(dupRes.status).toBe(201);
     expect(dupRes.headers.get("location")).toBe(defaultUrl);
 
-    // Check D1 row for private original key and all three WebP variants.
+    // Check D1 row for private original key and all four WebP variants.
     const dbRow = await testEnv.DB.prepare(
       "SELECT r2_key, original_r2_key, width, height, variants_json FROM media_assets WHERE site_id = ?",
     )
@@ -953,7 +954,7 @@ describe("Image Handling", () => {
     );
     expect(encodedPrivateAttempt.status).toBe(404);
 
-    // All three public WebP variants resolve over GET /media-files/*, have upright aspect ratio, and zero EXIF/XMP.
+    // All four public WebP variants resolve over GET /media-files/*, have upright aspect ratio, and zero EXIF/XMP.
     const listRes = await app.fetch(
       new Request("http://localhost:8787/media?q=source", {
         headers: { Authorization: `Bearer ${readToken}` },
@@ -973,9 +974,10 @@ describe("Image Handling", () => {
     expect(item.url).toBe(defaultUrl);
     expect(item.variants["480"]).toMatchObject({ width: 480, height: 640 });
     expect(item.variants["960"]).toMatchObject({ url: defaultUrl, width: 960, height: 1280 });
+    expect(item.variants["1200"]).toMatchObject({ width: 1200, height: 1600 });
     expect(item.variants["1600"]).toMatchObject({ width: 1600, height: 2133 });
 
-    for (const tier of ["480", "960", "1600"] as const) {
+    for (const tier of ["480", "960", "1200", "1600"] as const) {
       const variantRes = await app.fetch(new Request(item.variants[tier]!.url), testEnv);
       expect(variantRes.status).toBe(200);
       expect(variantRes.headers.get("content-type")).toBe("image/webp");
@@ -1012,6 +1014,7 @@ describe("Image Handling", () => {
     expect(mediumItem.height).toBe(600);
     expect(mediumItem.variants["480"]).toMatchObject({ width: 480, height: 360 });
     expect(mediumItem.variants["960"]).toMatchObject({ width: 800, height: 600 });
+    expect(mediumItem.variants["1200"]).toBeUndefined();
     expect(mediumItem.variants["1600"]).toBeUndefined();
 
     // Pre-existing legacy key in R2 continues to resolve over GET /media-files/*.
@@ -1466,6 +1469,7 @@ describe("Image Handling", () => {
     expect(item.height).toBe(2000);
     expect(item.variants["480"]).toMatchObject({ width: 480, height: 640 });
     expect(item.variants["960"]).toMatchObject({ width: 960, height: 1280 });
+    expect(item.variants["1200"]).toMatchObject({ width: 1200, height: 1600 });
     expect(item.variants["1600"]).toMatchObject({ width: 1500, height: 2000 });
     expect(item.exif).toEqual({
       make: "FUJIFILM",
@@ -1513,6 +1517,60 @@ describe("Image Handling", () => {
       failed: 0,
     });
     expect(inspectCalls).toBe(inspectCountBeforeRerun);
+  });
+
+  it.each([
+    [960, ["480", "960"]],
+    [961, ["480", "960", "1200"]],
+    [1200, ["480", "960", "1200"]],
+    [1201, ["480", "960", "1200", "1600"]],
+  ])("a %dpx wide image gets %j", (width, tiers) => {
+    expect(expectedVariantTiers(width)).toEqual(tiers);
+  });
+
+  it("backfill adds only the 1200 variant to an image that predates it", async () => {
+    const { app, site, cookieHeader, csrfToken, readToken, uploadFile } = await seedSite();
+    const png = buildSolidPngBytes({ width: 2000, height: 1500, seed: "before-1200" });
+    await uploadFile(new File([png], "before.png", { type: "image/png" }));
+    const variants = async () => {
+      const res = await app.fetch(
+        new Request("http://localhost:8787/media?q=source", {
+          headers: { Authorization: `Bearer ${readToken}` },
+        }),
+        testEnv,
+      );
+      const { items } = (await res.json()) as {
+        items: { variants: Record<string, { url: string; width: number }> }[];
+      };
+      return items[0]!.variants;
+    };
+    const { "1200": added, ...before } = await variants();
+    await testEnv.DB.prepare(
+      "UPDATE media_assets SET variants_json = json_remove(variants_json, '$.\"1200\"')",
+    ).run();
+    await testEnv.MEDIA.delete(added!.url.split("/media-files/")[1]!);
+    expect(await variants()).toEqual(before);
+
+    const puts = vi.spyOn(R2MediaStore.prototype, "put");
+    const res = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${site.slug}/media/backfill/`, {
+        method: "POST",
+        headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken, Accept: "application/json" },
+      }),
+      testEnv,
+    );
+    expect(await res.json()).toMatchObject({ processed: 1, failed: 0 });
+    expect(puts).toHaveBeenCalledTimes(1);
+    puts.mockRestore();
+    expect(await variants()).toEqual({ ...before, "1200": added });
+    expect((await app.fetch(new Request(added!.url), testEnv)).status).toBe(200);
+    const page = await app.fetch(
+      new Request(`http://localhost:8787/admin/sites/${site.slug}/media/`, {
+        headers: { Cookie: cookieHeader },
+      }),
+      testEnv,
+    );
+    expect(await page.text()).toContain("1200w (1200×900)");
   });
 
   it("media/ISC-11: binds Cloudflare Images (IMAGES) and a separate private MEDIA_ORIGINALS bucket across local and rendered Wrangler configs", () => {
