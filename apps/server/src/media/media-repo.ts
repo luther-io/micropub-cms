@@ -1,6 +1,6 @@
 import { randomHex } from "../crypto";
 import type { MediaExif } from "./exif";
-import type { DisplayVariantTier } from "./image-processor";
+import { DISPLAY_VARIANT_TIERS, type DisplayVariantTier } from "./image-processor";
 import { parseLocation, type MediaLocation } from "./location";
 
 export interface StoredMediaVariant {
@@ -98,7 +98,7 @@ function parseVariantsJson(raw: string | null): MediaVariantsRecord {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: MediaVariantsRecord = {};
-    for (const tier of ["480", "960", "1600"] as const) {
+    for (const tier of DISPLAY_VARIANT_TIERS) {
       const entry = (parsed as Record<string, unknown>)[tier];
       if (
         entry &&

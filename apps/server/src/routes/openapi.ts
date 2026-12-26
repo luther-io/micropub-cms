@@ -471,6 +471,11 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
                             width: 960,
                             height: 1280,
                           },
+                          "1200": {
+                            url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset-w1200.webp",
+                            width: 1200,
+                            height: 1600,
+                          },
                           "1600": {
                             url: "https://media.example.com/3f9a1c/2026/11/0123456789ab-sunset-w1600.webp",
                             width: 1600,
