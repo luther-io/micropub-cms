@@ -1582,8 +1582,8 @@ describe("Image Handling", () => {
       sourceUrl: "https://images.nasa.gov/",
     };
 
-    async function seedImage() {
-      const seeded = await seedSite();
+    async function seedImage(customDeps: Parameters<typeof createApp>[0] = {}) {
+      const seeded = await seedSite(customDeps);
       const file = () =>
         new File([buildSolidPngBytes({ width: 20, height: 20, seed: "grace" })], "grace.png", {
           type: "image/png",
@@ -1612,6 +1612,99 @@ describe("Image Handling", () => {
       expect(await listed()).toEqual([nasa]);
       expect(await repo.setRights(site.id, asset.id, null)).toBe("changed");
       expect(await listed()).toEqual([null]);
+    });
+
+    describe("on the Admin Media page", () => {
+      const form = {
+        creator: "NASA",
+        copyright_notice: "",
+        license_url: nasa.licenseUrl,
+        source_url: nasa.sourceUrl,
+      };
+      async function seedAdmin() {
+        const notify = vi.fn(async (_trigger: unknown) => {});
+        const seeded = await seedImage({ deployHook: { notify } });
+        const { app, site, asset, cookieHeader, csrfToken } = seeded;
+        await testEnv.DB.prepare("UPDATE sites SET deploy_webhook_url = ? WHERE id = ?")
+          .bind("https://deploy.example.com/hook", site.id)
+          .run();
+        const path = `/admin/sites/${site.slug}/media/`;
+        const save = (fields: Record<string, string>, id = asset.id, accept = "text/html") =>
+          app.fetch(
+            new Request(`http://localhost:8787${path}${id}/rights/`, {
+              method: "POST",
+              headers: { Cookie: cookieHeader, Accept: accept },
+              body: new URLSearchParams({
+                csrf_token: csrfToken,
+                site_id: site.id,
+                page: "1",
+                ...fields,
+              }),
+            }),
+            testEnv,
+          );
+        const view = async () =>
+          (
+            await app.fetch(
+              new Request(`http://localhost:8787${path}`, { headers: { Cookie: cookieHeader } }),
+              testEnv,
+            )
+          ).text();
+        return { ...seeded, notify, path, save, view };
+      }
+
+      it("saves, changes and clears details, and deploys only when they change", async () => {
+        const { save, view, listed, notify, path, site } = await seedAdmin();
+        expect(await view()).toContain("Nothing saved. The Site owner&#39;s default applies.");
+        const saved = await save(form);
+        expect(saved.status).toBe(303);
+        expect(saved.headers.get("location")).toBe(`${path}?page=1&notice=media_rights_saved`);
+        expect(await listed()).toEqual([nasa]);
+        expect(await view()).toContain(`value="${nasa.licenseUrl}"`);
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify.mock.calls[0]![0]).toMatchObject({
+          siteId: site.id,
+          event: "media.updated",
+          postUrl: undefined,
+        });
+        await save(form);
+        expect(notify).toHaveBeenCalledTimes(1);
+        await save({ ...form, creator: "NASA/JPL" });
+        expect(await listed()).toEqual([{ ...nasa, creator: "NASA/JPL" }]);
+        await save({ creator: " ", copyright_notice: "", license_url: "", source_url: "" });
+        expect(await listed()).toEqual([null]);
+        expect(notify).toHaveBeenCalledTimes(3);
+      });
+
+      it("reopens the form with the entered values when a URL is invalid", async () => {
+        const { save, listed, notify, asset } = await seedAdmin();
+        const bad = { ...form, creator: "Kept <b>", license_url: "javascript:alert(1)" };
+        const res = await save(bad);
+        expect(res.status).toBe(400);
+        const html = await res.text();
+        expect(html).toMatch(new RegExp(`<dialog id="media-preview-${asset.id}"[^>]* open`));
+        expect(html).toContain('value="Kept &lt;b&gt;"');
+        expect(html).toContain('value="javascript:alert(1)"');
+        expect(html.match(/aria-invalid="true"/g)).toHaveLength(1);
+        expect(html).toMatch(/name="license_url"[^>]* autofocus/);
+        expect(html).toContain("Copyright and license details were not saved.");
+        const json = await save(bad, asset.id, "application/json");
+        expect([json.status, await json.json()]).toEqual([
+          400,
+          { error: "invalid_request", invalid: ["licenseUrl"] },
+        ]);
+        expect(await listed()).toEqual([null]);
+        expect(notify).not.toHaveBeenCalled();
+      });
+
+      it("does not clear details when a field is missing, or save to an unknown image", async () => {
+        const { save, listed, notify } = await seedAdmin();
+        await save(form);
+        expect((await save({ creator: "Someone" })).status).toBe(400);
+        expect((await save(form, "unknown")).status).toBe(404);
+        expect(await listed()).toEqual([nasa]);
+        expect(notify).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("cannot change another Site's asset", async () => {

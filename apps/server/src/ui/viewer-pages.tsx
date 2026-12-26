@@ -2,6 +2,7 @@ import type { MediaExif } from "../media/exif";
 import type { MediaLocation } from "../media/location";
 import { DISPLAY_VARIANT_TIERS } from "../media/image-processor";
 import type { PublicMediaVariants } from "../media/media-service";
+import type { MediaRights, MediaRightsField } from "../media/rights";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
 import type { DeliverySummary } from "../syndication/dispatch";
@@ -28,6 +29,7 @@ export interface MediaAssetView {
   variants: PublicMediaVariants;
   exif: MediaExif | null;
   location: MediaLocation | null;
+  rights: MediaRights | null;
 }
 
 const POST_TYPE_LABELS: Record<PostRecord["type"], string> = {
@@ -555,11 +557,91 @@ export function renderAdminPostDetailPage(props: AdminPostDetailPageProps): stri
   return renderDocument(<AdminPostDetailPage {...props} />);
 }
 
-/** Props for the read-only `/admin/sites/:id/media` library. */
+/** A rejected copyright form, kept so the owner can correct it. */
+export interface MediaRightsForm {
+  assetId: string;
+  values: Record<MediaRightsField, string>;
+  invalid: readonly MediaRightsField[];
+}
+
+const RIGHTS_FIELDS = [
+  { field: "creator", name: "creator", label: "Creator" },
+  { field: "copyrightNotice", name: "copyright_notice", label: "Copyright notice" },
+  { field: "licenseUrl", name: "license_url", label: "License URL", url: true },
+  { field: "sourceUrl", name: "source_url", label: "Source URL", url: true },
+] as const;
+
+function MediaRightsSection({
+  asset,
+  action,
+  siteId,
+  csrfToken,
+  page,
+  form,
+}: {
+  asset: MediaAssetView;
+  action: string;
+  siteId: string;
+  csrfToken: string;
+  page: number;
+  form?: MediaRightsForm;
+}) {
+  return (
+    <form class="stack-sm" method="post" action={action}>
+      <h3>Copyright and license</h3>
+      <p class="field-hint">
+        {asset.rights
+          ? "Clear every field to use the Site owner's default."
+          : "Nothing saved. The Site owner's default applies."}
+      </p>
+      <input type="hidden" name="csrf_token" value={csrfToken} />
+      <input type="hidden" name="site_id" value={siteId} />
+      <input type="hidden" name="page" value={page} />
+      {RIGHTS_FIELDS.map(({ field, name, label, ...rest }) => {
+        const id = `rights-${asset.id}-${name}`;
+        const isUrl = "url" in rest;
+        const invalid = form?.invalid.includes(field);
+        return (
+          <div class="field" key={field}>
+            <label for={id}>{label}</label>
+            <input
+              id={id}
+              name={name}
+              type={isUrl ? "url" : "text"}
+              maxlength={isUrl ? 2048 : 500}
+              value={form ? form.values[field] : (asset.rights?.[field] ?? "")}
+              autocomplete="off"
+              // The reopened dialog starts at the photo, which can push the error out of view.
+              // oxlint-disable-next-line jsx-a11y/no-autofocus
+              autofocus={form?.invalid[0] === field}
+              aria-invalid={invalid ? "true" : undefined}
+              aria-describedby={invalid ? `${id}-error` : undefined}
+            />
+            {invalid && (
+              <p id={`${id}-error`} class="field-error">
+                {isUrl
+                  ? "Enter a full URL starting with http:// or https://."
+                  : "Use 500 characters or fewer."}
+              </p>
+            )}
+          </div>
+        );
+      })}
+      <div class="actions">
+        <button type="submit" class="btn btn-primary">
+          Save details
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Props for the `/admin/sites/:id/media` library. */
 export interface AdminMediaPageProps {
   site: SiteRecord;
   locationBackfill?: { after: number; partial: boolean };
   assets: readonly MediaAssetView[];
+  rightsForm?: MediaRightsForm;
   paging: ViewerPaging;
   csrfToken: string;
   notice?: NoticeBanner | null;
@@ -594,11 +676,12 @@ function formatCaptureWallClock(exif: MediaExif | null): string | null {
   return `Captured: ${display}${suffix}`;
 }
 
-/** Read-only thumbnail grid of a Site's Media Assets, newest first. */
+/** Thumbnail grid of a Site's Media Assets, newest first. */
 export function AdminMediaPage({
   site,
   locationBackfill,
   assets,
+  rightsForm,
   paging,
   csrfToken,
   notice = null,
@@ -681,6 +764,7 @@ export function AdminMediaPage({
               const thumbnail = variantEntries[0]?.url ?? asset.url;
               const preview = asset.variants["960"]?.url ?? variantEntries.at(-1)?.url ?? asset.url;
               const dialogId = `media-preview-${asset.id}`;
+              const rejected = rightsForm?.assetId === asset.id ? rightsForm : undefined;
               const fileInfo = `${asset.contentType} · ${formatBytes(asset.sizeBytes)}`;
               return (
                 <figure key={asset.id} class="media-card">
@@ -705,7 +789,7 @@ export function AdminMediaPage({
                       <RelativeTime iso={asset.createdAt} />
                     </span>
                   </figcaption>
-                  <AdminDialog id={dialogId} title={asset.filename} wide>
+                  <AdminDialog id={dialogId} title={asset.filename} wide open={Boolean(rejected)}>
                     <img
                       class="preview-image"
                       src={preview}
@@ -747,6 +831,14 @@ export function AdminMediaPage({
                         </a>
                       </p>
                     )}
+                    <MediaRightsSection
+                      asset={asset}
+                      action={`${basePath}${asset.id}/rights/`}
+                      siteId={site.id}
+                      csrfToken={csrfToken}
+                      page={paging.page}
+                      form={rejected}
+                    />
                     <div class="actions">
                       <a
                         class="btn btn-secondary"
