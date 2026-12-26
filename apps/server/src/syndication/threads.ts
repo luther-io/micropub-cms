@@ -69,6 +69,7 @@ export function consumeAuthorization(db: D1Database, session: string, state: str
 type Stage =
   | "code"
   | "exchange"
+  | "refresh"
   | "profile"
   | "permissions"
   | "create"
@@ -139,6 +140,35 @@ async function profile(token: string) {
   return user;
 }
 
+async function encryptToken(env: Bindings, siteId: string, accountId: string, token: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: utf8.encode(accountId) },
+    await credentialKey(env, siteId, "threads-access-token-v1"),
+    utf8.encode(token),
+  );
+  return btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+}
+
+async function decryptToken(env: Bindings, siteId: string, accountId: string, stored: string) {
+  const data = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+  const token = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: data.slice(0, 12), additionalData: utf8.encode(accountId) },
+    await credentialKey(env, siteId, "threads-access-token-v1"),
+    data.slice(12),
+  );
+  return new TextDecoder().decode(token);
+}
+
+async function longLivedToken(stage: "exchange" | "refresh", path: string) {
+  const token = await request<{ access_token: string; expires_in: number }>(stage, path, {
+    method: "GET",
+  });
+  if (!token.access_token || !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0)
+    throw new ThreadsRequestError(stage);
+  return { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+}
+
 export async function connectThreads(
   env: Bindings,
   app: App,
@@ -163,30 +193,62 @@ export async function connectThreads(
     client_secret: app.secret,
     access_token: short.access_token,
   });
-  const token = await request<{ access_token: string; expires_in: number }>(
-    "exchange",
-    `/access_token?${query}`,
-    { method: "GET" },
-  );
-  if (!token.access_token || !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0)
-    throw new ThreadsRequestError("exchange");
-  const user = await profile(token.access_token);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: utf8.encode(user.id) },
-    await credentialKey(env, siteId, "threads-access-token-v1"),
-    utf8.encode(token.access_token),
-  );
-  const stored = btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+  const token = await longLivedToken("exchange", `/access_token?${query}`);
+  const user = await profile(token.value);
+  const stored = await encryptToken(env, siteId, user.id, token.value);
   const result =
     await env.DB.prepare(`INSERT INTO threads_accounts(site_id,account_id,username,encrypted_token,expires_at)
     VALUES(?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET account_id=excluded.account_id,username=excluded.username,
     enabled=CASE WHEN account_id=excluded.account_id THEN enabled ELSE 0 END,
     instagram_stories=0,
     encrypted_token=excluded.encrypted_token,expires_at=excluded.expires_at,revision=revision+1 WHERE revision=?`)
-      .bind(siteId, user.id, user.username, stored, Date.now() + token.expires_in * 1000, revision)
+      .bind(siteId, user.id, user.username, stored, token.expiresAt, revision)
       .run();
   return result.meta.changes > 0;
+}
+
+const day = 86_400_000;
+const renewWithin = 30 * day;
+
+// Renewal starts 30 days out, so this close to expiry it has failed for two weeks.
+export function threadsRenewalFailing(expiresAt: number) {
+  return expiresAt <= Date.now() + 14 * day;
+}
+
+/** Runs once a day from the five-minute cron, so a failing account is retried daily. */
+export async function renewThreadsTokens(env: Bindings, scheduledTime: number) {
+  if (scheduledTime % day >= 300_000 || !threadsApp(env)) return;
+  const { results } = await env.DB.prepare(
+    "SELECT site_id,account_id,encrypted_token FROM threads_accounts WHERE expires_at>? AND expires_at<=?",
+  )
+    .bind(Date.now(), Date.now() + renewWithin)
+    .all<{ site_id: string; account_id: string; encrypted_token: string }>();
+  for (const { site_id, account_id, encrypted_token } of results) {
+    try {
+      const query = new URLSearchParams({
+        grant_type: "th_refresh_token",
+        access_token: await decryptToken(env, site_id, account_id, encrypted_token),
+      });
+      const token = await longLivedToken("refresh", `/refresh_access_token?${query}`);
+      // Match the old token so a reconnect wins. Keep the revision: the account
+      // and its settings are unchanged, so queued posts and open forms stay valid.
+      await env.DB.prepare(
+        "UPDATE threads_accounts SET encrypted_token=?,expires_at=? WHERE site_id=? AND encrypted_token=?",
+      )
+        .bind(
+          await encryptToken(env, site_id, account_id, token.value),
+          token.expiresAt,
+          site_id,
+          encrypted_token,
+        )
+        .run();
+    } catch (error) {
+      console.error("Threads renewal failed", {
+        siteId: site_id,
+        reason: error instanceof ThreadsRequestError ? error.message : "failed",
+      });
+    }
+  }
 }
 
 export async function threadsSession(env: Bindings, siteId: string, revision?: number) {
@@ -202,13 +264,7 @@ export async function threadsSession(env: Bindings, siteId: string, revision?: n
         instagram_stories: number;
       }>();
   if (!account) return null;
-  const data = Uint8Array.from(atob(account.encrypted_token), (c) => c.charCodeAt(0));
-  const token = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: data.slice(0, 12), additionalData: utf8.encode(account.account_id) },
-    await credentialKey(env, siteId, "threads-access-token-v1"),
-    data.slice(12),
-  );
-  const accessToken = new TextDecoder().decode(token);
+  const accessToken = await decryptToken(env, siteId, account.account_id, account.encrypted_token);
   const user = await profile(accessToken);
   if (user.id !== account.account_id) return null;
   return {

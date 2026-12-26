@@ -27,6 +27,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - 2026-12-13 — A deployment can omit a recently submitted Post. Verify each waiting permalink once per distinct successful deployment. If absent, wait for a later deployment within the original 15-minute window. Never switch an event-enabled Site to polling on a missed notification.
 - 2026-12-13 — Preserve manual recovery and the existing conservative legacy-draft policy. No migration may cause historical or previously shared Posts to be sent.
 - 2026-12-14 — [Deployment captures](../../apps/server/test/fixtures/posse/README.md) establish that a Workers build can succeed without deploying. Verify the active 100% version against the build UUID. For Pages require a Site-specific secret, matching account and project, production environment and successful deploy. Use creation time for both sources.
+- 2026-12-26 — Renew Threads access automatically, once a day during its last 30 days. Warn in Edit Site when 14 days remain.
 
 ## Ideal State Criteria
 
@@ -77,6 +78,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - **posse/ISC-31** — Posts shows independent delivery outcomes for each recorded destination. — eval: [admin-ui/ISC-14](./admin-ui.md#ideal-state-criteria).
 - **posse/ISC-32** — A Site owner can opt into Threads publishing for all five types with one default-off switch. — eval: test shared readiness, current eligibility, mixed results, confirmed links and manual reconciliation after ambiguous writes; confirm a live share.
 - **posse/ISC-33** — A Site owner may opt into Instagram Stories for new Threads Photo posts. — eval: verify explicit scope consent, one request per photo or carousel, exclusion of other post types and older posts, and distinct successful, failed and unconfirmed Story results. Opt out or reconnect, then re-enable Stories: queued photos must stay Threads-only. Retry a rejected publish without Stories and reconcile an uncertain publish without duplicating it. Confirm a live Story.
+- **posse/ISC-34** — Threads access renews before it expires without changing sharing settings or queued posts. — eval: test the renewal window, a failed account beside a working one, a reconnect during renewal, log contents and the Edit Site warning; confirm a live renewal.
 
 ## Status
 
@@ -100,3 +102,4 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - posse/ISC-31 — pass: [Posts list](https://github.com/luther-io/micropub-cms/pull/157) tested with mixed delivery records.
 - posse/ISC-32 — pass (2026-12-14 @ [b55e42c](https://github.com/luther-io/micropub-cms/commit/b55e42ccf0d7bf32cfc2e07ac6c284d0f2391b57)): a live article and [photo](https://github.com/luther-io/micropub-cms/issues/161#issuecomment-7694903645) reached both destinations. The photo received a confirmed Threads media ID and independent permalinks on the first attempt. [Regression tests](../../apps/server/test/posse.test.ts) cover all five types, JPEG conversion, permissions, mixed results and recovery after uncertain writes.
 - posse/ISC-33 — partial: mocked integration tests cover opt-in, Story results, offline opt-out, queued photos across re-enablement and reconnect, Threads-only retries after rejection, and recovery after a lost response even if a later attempt is rejected. Live confirmation pending.
+- posse/ISC-34 — partial: tested with mocked Meta responses. Live renewal pending.
