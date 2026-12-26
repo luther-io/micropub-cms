@@ -37,6 +37,7 @@ const NOTICE_MAP = {
     tone: "error",
     text: "Some media assets could not be backfilled. Check server logs and try again.",
   },
+  media_rights_saved: { tone: "success", text: "Copyright and license details saved." },
   locations_complete: {
     tone: "success",
     text: "Location backfill complete. Photos without GPS were skipped.",

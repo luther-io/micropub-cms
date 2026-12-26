@@ -34,6 +34,7 @@ import {
   type AppEnv,
 } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
+import { scheduleDeployHook } from "../deploy/schedule-hook";
 import { finishLocationOptOut } from "../media/location";
 import { backfillLocations } from "../media/location-backfill";
 import {
@@ -41,6 +42,7 @@ import {
   buildMediaUrl,
   buildPublicMediaVariants,
 } from "../media/media-service";
+import { normalizeRights } from "../media/rights";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
 import { handleRuleError } from "../sites/handle";
@@ -60,7 +62,7 @@ import {
   type SiteFormValues,
   type TokenStatusFilter,
 } from "../ui";
-import { renderAdminSitePage, siteViewerPath } from "../ui/viewer-pages";
+import { renderAdminSitePage, siteViewerPath, type MediaRightsForm } from "../ui/viewer-pages";
 import { connection, saveConnection, verifyConnection } from "../syndication/account";
 import {
   authorizeThreads,
@@ -825,12 +827,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     );
   });
 
-  app.get("/admin/sites/:handle/media/", async (c) => {
+  /** The Media page, optionally reopening one image's rejected copyright form. */
+  async function mediaPage(c: Context<AppEnv>, page: number, rightsForm?: MediaRightsForm) {
     const config = getAppConfig(c);
     const { media: mediaRepo } = getAppRepos(c);
     const site = c.get("site");
 
-    const page = parsePageNumber(c.req.query("page"));
     const { items, total } = await mediaRepo.list(site.id, {
       limit: VIEWER_MEDIA_PER_PAGE,
       offset: (page - 1) * VIEWER_MEDIA_PER_PAGE,
@@ -847,6 +849,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       variants: buildPublicMediaVariants(site, config.mediaBaseUrl, asset.variants),
       exif: asset.exif,
       location: asset.location,
+      rights: asset.rights,
     }));
     const paging = {
       page,
@@ -873,10 +876,62 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
                 partial: c.req.query("partial") === "1",
               }
             : undefined,
-        notice: resolveNotice(c.req.query("notice")),
+        rightsForm,
+        notice: rightsForm
+          ? { tone: "error", text: "Copyright and license details were not saved." }
+          : resolveNotice(c.req.query("notice")),
         ...pageProps,
       }),
+      rightsForm ? 400 : 200,
     );
+  }
+
+  app.get("/admin/sites/:handle/media/", (c) => mediaPage(c, parsePageNumber(c.req.query("page"))));
+
+  app.post("/admin/sites/:handle/media/:id/rights/", async (c) => {
+    const site = c.get("site");
+    const mediaPath = siteViewerPath(site.slug, "media");
+    const body = await c.req.parseBody();
+    const text = (name: string) => {
+      const value = body[name];
+      return typeof value === "string" ? value : null;
+    };
+    const creator = text("creator");
+    const copyrightNotice = text("copyright_notice");
+    const licenseUrl = text("license_url");
+    const sourceUrl = text("source_url");
+    // A blank field clears its value, so a request that leaves one out must not save.
+    if (creator === null || copyrightNotice === null || licenseUrl === null || sourceUrl === null) {
+      return adminError(c, {
+        status: 400,
+        error: "invalid_request",
+        heading: "Details not saved",
+        message: "Reload Media and try again.",
+        backHref: mediaPath,
+        backLabel: "Back to Media",
+      });
+    }
+    const values = { creator, copyrightNotice, licenseUrl, sourceUrl };
+    const page = parsePageNumber(text("page") ?? undefined);
+    const assetId = c.req.param("id");
+    const { rights, invalid } = normalizeRights(values);
+    if (invalid.length > 0 && wantsJsonResponse(c)) {
+      return c.json({ error: "invalid_request", invalid }, 400);
+    }
+    if (invalid.length > 0) return mediaPage(c, page, { assetId, values, invalid });
+
+    const result = await getAppRepos(c).media.setRights(site.id, assetId, rights);
+    if (result === "missing") {
+      return adminError(c, {
+        status: 404,
+        error: "not_found",
+        heading: "Image not found",
+        backHref: mediaPath,
+        backLabel: "Back to Media",
+      });
+    }
+    if (result === "changed") scheduleDeployHook(c, site, "media.updated");
+    return c.redirect(`${mediaPath}?page=${page}&notice=media_rights_saved`, 303);
   });
 
   app.post("/admin/sites/:handle/media/backfill-locations/", async (c) => {

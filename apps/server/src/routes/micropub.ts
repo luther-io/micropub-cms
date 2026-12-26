@@ -4,15 +4,14 @@ import { assertTokenScopes, hasRequiredScopes, resolveTargetSiteOrError } from "
 import {
   getAppConfig,
   getAppRepos,
-  getDeployHookNotifier,
   getImageProcessor,
   getMediaStore,
   getOriginalsStore,
   type AppEnv,
 } from "../context";
 import type { DeployHookEvent } from "../deploy/deploy-hook";
+import { scheduleDeployHook } from "../deploy/schedule-hook";
 import { startWait as schedule } from "../syndication/publication";
-import type { SiteRecord } from "../sites/site-repo";
 import { createLocationLookup } from "../media/location";
 import {
   buildMediaUrl,
@@ -66,41 +65,6 @@ async function schedulePublication(c: Context<AppEnv>, post: PostRecord) {
       postId: post.id,
       error: error instanceof Error ? error.name : "UnknownError",
     });
-  }
-}
-
-function scheduleDeployHook(
-  c: Context<AppEnv>,
-  site: SiteRecord,
-  event: DeployHookEvent,
-  postUrl: string,
-): void {
-  const deployWebhookUrl = site.deployWebhookUrl;
-  if (!deployWebhookUrl) return;
-
-  const notifier = getDeployHookNotifier(c);
-  const task = Promise.resolve()
-    .then(() =>
-      notifier.notify({
-        siteId: site.id,
-        siteUrl: site.siteUrl,
-        deployWebhookUrl,
-        event,
-        postUrl,
-      }),
-    )
-    .catch((error: unknown) => {
-      console.warn("Deploy hook notifier rejected", {
-        siteId: site.id,
-        event,
-        error: error instanceof Error ? error.name : "UnknownError",
-      });
-    });
-
-  try {
-    c.executionCtx.waitUntil(task);
-  } catch {
-    void task;
   }
 }
 

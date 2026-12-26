@@ -6,14 +6,16 @@ export type DeployHookEvent =
   | "post.published"
   | "post.unpublished"
   | "post.deleted"
-  | "post.undeleted";
+  | "post.undeleted"
+  | "media.updated";
 
 export interface DeployHookTrigger {
   siteId: string;
   siteUrl: string;
   deployWebhookUrl: string;
   event: DeployHookEvent;
-  postUrl: string;
+  /** Absent for events that are not about one Post. */
+  postUrl?: string;
 }
 
 export interface DeployHookNotifier {
