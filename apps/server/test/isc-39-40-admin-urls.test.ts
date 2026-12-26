@@ -232,7 +232,7 @@ describe("server/ISC-39 & server/ISC-40: handle-based admin URLs", () => {
         }),
         testEnv,
       );
-      expect(res.status, path).toBe(404);
+      expect(res.status, path).toBe(409);
     }
 
     const still = await app.fetch(

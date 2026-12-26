@@ -102,7 +102,19 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       return `${row!.type}/${row!.slug}`;
     }
 
-    return { app, siteA, siteB, token, tokenB, micropub, createPost, page, postPathFor };
+    return {
+      app,
+      siteA,
+      siteB,
+      token,
+      tokenB,
+      micropub,
+      createPost,
+      page,
+      postPathFor,
+      cookieHeader,
+      csrfToken,
+    };
   }
 
   it("server/ISC-26: lists a Site's Posts newest first with type, status, and Canonical URL", async () => {
@@ -300,7 +312,8 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
   });
 
   it("server/ISC-26: requires an Admin Session and prevents editing Posts or Media Assets", async () => {
-    const { app, siteA, siteB, createPost, page, postPathFor } = await seed();
+    const { app, siteA, siteB, createPost, page, postPathFor, cookieHeader, csrfToken } =
+      await seed();
     const sitePath = `/admin/sites/${siteA.slug}`;
     const ownUrl = await createPost({ name: ["Mine"], content: ["Body"] });
 
@@ -367,7 +380,11 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       ]);
 
       const write = await app.fetch(
-        new Request(`http://localhost:8787${path}`, { method: "POST" }),
+        new Request(`http://localhost:8787${path}`, {
+          method: "POST",
+          headers: { Cookie: cookieHeader },
+          body: new URLSearchParams({ csrf_token: csrfToken, site_id: siteA.id }),
+        }),
         testEnv,
       );
       expect(write.status).toBe(404);

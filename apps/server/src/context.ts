@@ -13,7 +13,7 @@ import { D1MediaRepository, type MediaRepository } from "./media/media-repo";
 import { CloudflareImageProcessor, type ImageProcessor } from "./media/image-processor";
 import { R2MediaStore, type MediaStore } from "./media/media-store";
 import { D1PostRepository, type PostRepository } from "./posts/post-repo";
-import { D1SiteRepository, type SiteRepository } from "./sites/site-repo";
+import { D1SiteRepository, type SiteRecord, type SiteRepository } from "./sites/site-repo";
 import {
   D1ReservedHandleRepository,
   type ReservedHandleRepository,
@@ -39,6 +39,8 @@ export interface AppRepositories {
 }
 
 export interface AppVariables extends SessionVariables, AuthTokenVariables {
+  /** The Site named by the URL handle; set for `/admin/sites/:handle/*` routes only. */
+  site: SiteRecord;
   config: AppConfig;
   repos: AppRepositories;
   mediaStore: MediaStore;
