@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.25](https://github.com/luther-io/micropub-cms/compare/v0.0.24...v0.0.25) (2026-12-26)
+
+
+### Bug Fixes
+
+* **media:** store the displayed width and height of rotated photos ([22765d5](https://github.com/luther-io/micropub-cms/commit/22765d51a55b6996e4c214beeee0393018df2d03))
+* **media:** store the displayed width and height of rotated photos ([fca9c64](https://github.com/luther-io/micropub-cms/commit/fca9c64637418974daca82bf46865b7a91176a4f))
+
 ## [0.0.24](https://github.com/luther-io/micropub-cms/compare/v0.0.23...v0.0.24) (2026-12-26)
 
 
