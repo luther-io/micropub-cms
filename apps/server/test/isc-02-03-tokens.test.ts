@@ -222,7 +222,7 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
   });
 
   it("renders a copy button and live status region when minting a token from the HTML form", async () => {
-    const { app, cookieHeader, csrfToken, siteSlug } = await setupOwnerAndSites();
+    const { app, cookieHeader, csrfToken, siteId, siteSlug } = await setupOwnerAndSites();
 
     const res = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/`, {
@@ -234,6 +234,7 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
         },
         body: new URLSearchParams({
           csrf_token: csrfToken,
+          site_id: siteId,
           name: "Browser Mint",
           scopes: "create update delete media read draft",
         }).toString(),
@@ -297,6 +298,7 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
 
     const params = new URLSearchParams();
     params.append("csrf_token", csrfToken);
+    params.append("site_id", siteId);
     params.append("name", "Checked Token");
     params.append("scopes", "create");
     params.append("scopes", "read");
@@ -356,6 +358,7 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
         },
         body: new URLSearchParams({
           csrf_token: csrfToken,
+          site_id: siteId,
           name: "Empty Scopes",
         }).toString(),
       }),
@@ -530,6 +533,7 @@ describe("server/ISC-2 & server/ISC-3: scoped access token management and Bearer
         },
         body: new URLSearchParams({
           csrf_token: csrfToken,
+          site_id: siteId,
           name: "Browser Mint",
           scopes: "read",
         }).toString(),
@@ -852,6 +856,7 @@ describe("server/ISC-2: per-site Tokens page", () => {
   it("server/ISC-2: re-renders a custom scope set after an error", async () => {
     const { siteA, postForm } = await setupTwoSites();
     const res = await postForm(`/admin/sites/${siteA.slug}/tokens/`, {
+      site_id: siteA.id,
       name: "",
       scopes: ["create", "media", "read"],
     });

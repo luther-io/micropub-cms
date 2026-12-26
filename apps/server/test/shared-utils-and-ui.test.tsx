@@ -463,7 +463,9 @@ describe("Sites, site editing, tokens, and IndieAuth consent views", () => {
       }),
       testEnv,
     );
-    const siteSlug = ((await siteRes.json()) as { site: { slug: string } }).site.slug;
+    const { id: siteId, slug: siteSlug } = (
+      (await siteRes.json()) as { site: { id: string; slug: string } }
+    ).site;
 
     const badMintRes = await app.fetch(
       new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/`, {
@@ -475,6 +477,7 @@ describe("Sites, site editing, tokens, and IndieAuth consent views", () => {
         },
         body: new URLSearchParams({
           csrf_token: csrfToken,
+          site_id: siteId,
           name: "Preserved Token Name",
           scopes: "bogus",
         }).toString(),
@@ -498,6 +501,7 @@ describe("Sites, site editing, tokens, and IndieAuth consent views", () => {
         },
         body: new URLSearchParams({
           csrf_token: csrfToken,
+          site_id: siteId,
           name: "CLI Consumer",
           scopes: "read",
         }).toString(),
