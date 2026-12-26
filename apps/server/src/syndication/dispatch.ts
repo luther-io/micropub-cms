@@ -9,6 +9,7 @@ import { sendThreads } from "./threads-publish";
 
 export interface Delivery {
   story_status: "pending" | "shared" | "failed" | "unconfirmed" | null;
+  story_detail: string | null;
   destination: string;
   status: "pending" | "sending" | "failed" | "published";
   updated_at: string;
@@ -51,7 +52,7 @@ export async function deliverySummaries(db: D1Database, postIds: string[]) {
 export async function deliveries(db: D1Database, postId: string) {
   return (
     await db
-      .prepare(`SELECT d.*,t.story_status FROM destination_deliveries d
+      .prepare(`SELECT d.*,t.story_status,t.story_detail FROM destination_deliveries d
         LEFT JOIN threads_writes t ON t.post_id=d.post_id AND d.destination='threads'
         WHERE d.post_id=? ORDER BY d.destination`)
       .bind(postId)

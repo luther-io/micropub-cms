@@ -28,6 +28,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - 2026-12-13 — Preserve manual recovery and the existing conservative legacy-draft policy. No migration may cause historical or previously shared Posts to be sent.
 - 2026-12-14 — [Deployment captures](../../apps/server/test/fixtures/posse/README.md) establish that a Workers build can succeed without deploying. Verify the active 100% version against the build UUID. For Pages require a Site-specific secret, matching account and project, production environment and successful deploy. Use creation time for both sources.
 - 2026-12-26 — Renew Threads access automatically, once a day during its last 30 days. Warn in Edit Site when 14 days remain.
+- 2026-12-26 — Wait 60 seconds for Meta to answer a Threads publish. At 10 seconds, all six live Story requests ended without a confirmed result.
 
 ## Ideal State Criteria
 
@@ -101,5 +102,5 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - posse/ISC-30 — pass (2026-12-14 @ [b55e42c](https://github.com/luther-io/micropub-cms/commit/b55e42ccf0d7bf32cfc2e07ac6c284d0f2391b57)): the owner confirmed authorization, expected username and expiry after reload, and [successful saved-account verification](https://github.com/luther-io/micropub-cms/issues/160). Sharing remained off until explicitly enabled.
 - posse/ISC-31 — pass: [Posts list](https://github.com/luther-io/micropub-cms/pull/157) tested with mixed delivery records.
 - posse/ISC-32 — pass (2026-12-14 @ [b55e42c](https://github.com/luther-io/micropub-cms/commit/b55e42ccf0d7bf32cfc2e07ac6c284d0f2391b57)): a live article and [photo](https://github.com/luther-io/micropub-cms/issues/161#issuecomment-7694903645) reached both destinations. The photo received a confirmed Threads media ID and independent permalinks on the first attempt. [Regression tests](../../apps/server/test/posse.test.ts) cover all five types, JPEG conversion, permissions, mixed results and recovery after uncertain writes.
-- posse/ISC-33 — partial: mocked integration tests cover opt-in, Story results, offline opt-out, queued photos across re-enablement and reconnect, Threads-only retries after rejection, and recovery after a lost response even if a later attempt is rejected. Live confirmation pending.
+- posse/ISC-33 — partial: mocked integration tests cover opt-in, Story results, offline opt-out, queued photos across re-enablement and reconnect, Threads-only retries after rejection, and recovery after a lost response even if a later attempt is rejected. On 2026-12-26 a live photo reached Threads after the CMS stopped waiting, but the owner saw no Story. Live confirmation pending with the longer wait.
 - posse/ISC-34 — partial: tested with mocked Meta responses. Live renewal pending.

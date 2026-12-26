@@ -424,6 +424,10 @@ export function AdminPostDetailPage({
                 </p>
                 {result.url && <ExternalLink href={result.url} />}
                 {"story_status" in result && <StoryStatus status={result.story_status} />}
+                {"story_status" in result &&
+                  result.story_status &&
+                  result.story_status !== "pending" &&
+                  result.story_detail && <p>{result.story_detail}</p>}
                 {result.error && <p>{result.error}</p>}
                 {result.status === "failed" && !post.deletedAt && post.status === "published" && (
                   <form

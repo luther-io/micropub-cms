@@ -36,14 +36,33 @@ const reconnect = (detail = "") =>
   `Threads access could not be verified${detail}. Reconnect in Edit Site and check publishing permission.`;
 
 // Only Meta's numeric codes are safe to store and log, never its message or body.
-function errorDetail({ status, code, subcode }: ThreadsRequestError) {
-  if (!status) return " (no response)";
+function errorDetail({ status, code, subcode, timeoutMs }: ThreadsRequestError) {
+  if (!status)
+    return timeoutMs ? ` (no response after ${timeoutMs / 1000} seconds)` : " (connection failed)";
   const meta = code === undefined ? "" : `, Meta ${code}${subcode ? `/${subcode}` : ""}`;
   return ` (HTTP ${status}${meta})`;
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const invalidChildren = 4279004;
+// Meta creates the Instagram Story before it answers, which takes longer than 10 seconds.
+const publishTimeoutMs = 60_000;
+
+function storyOutcome(result: unknown, seconds: number, repeated: boolean) {
+  const took = `after ${seconds} seconds`;
+  if (result === "SUCCESS")
+    return { status: "shared", detail: `Meta confirmed the Story ${took}.` };
+  if (result === "FAILED")
+    return { status: "failed", detail: `Meta reported that the Story failed ${took}.` };
+  if (typeof result === "string" && /^[A-Z_]{1,30}$/.test(result))
+    return { status: "unconfirmed", detail: `Meta returned Story status ${result} ${took}.` };
+  return {
+    status: "unconfirmed",
+    detail: repeated
+      ? "Meta returned no Story result when an earlier publish was checked again. Check Instagram."
+      : `Meta published to Threads ${took} but returned no Story result. Check Instagram.`,
+  };
+}
 
 export async function sendThreads(env: Bindings, post: PostRecord, state: Delivery) {
   const session = await threadsSession(env, post.siteId).catch((error) => {
@@ -215,6 +234,9 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
       await guard(container, version, null, containerStory ? "unconfirmed" : null);
       if (eligibility === "FINISHED" && container !== saved.container_id)
         firstSubmission = container;
+      const started = Date.now();
+      const seconds = () => Math.round((Date.now() - started) / 1000);
+      const log = { postId: post.id, attempt: state.attempt, container, story: containerStory };
       const published = await request<{ id: string; crossreshare_to_ig_status?: string }>(
         "publish",
         `/v1.0/${id}/threads_publish`,
@@ -223,18 +245,35 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
           headers,
           body: new URLSearchParams({ creation_id: container }),
         },
-      );
+        publishTimeoutMs,
+      ).catch(async (error) => {
+        if (error instanceof ThreadsRequestError && containerStory) {
+          const detail = `Threads publish failed${errorDetail(error)}, so the Story result is unknown.`;
+          console.error("Threads publish failed", { ...log, seconds: seconds(), detail });
+          await env.DB.prepare(
+            "UPDATE threads_writes SET story_detail=? WHERE post_id=? AND container_id=?",
+          )
+            .bind(detail, post.id, container)
+            .run();
+        }
+        throw error;
+      });
       media = requireId(published.id);
-      const storyStatus =
-        published.crossreshare_to_ig_status === "SUCCESS"
-          ? "shared"
-          : published.crossreshare_to_ig_status === "FAILED"
-            ? "failed"
-            : "unconfirmed";
+      const repeated = container === saved.container_id;
+      const outcome = containerStory
+        ? storyOutcome(published.crossreshare_to_ig_status, seconds(), repeated)
+        : null;
+      console.log("Threads published", {
+        ...log,
+        media,
+        repeated,
+        seconds: seconds(),
+        detail: outcome?.detail,
+      });
       await env.DB.prepare(
-        "UPDATE threads_writes SET media_id=?,story_status=? WHERE post_id=? AND container_id=?",
+        "UPDATE threads_writes SET media_id=?,story_status=?,story_detail=? WHERE post_id=? AND container_id=?",
       )
-        .bind(media, containerStory ? storyStatus : null, post.id, container)
+        .bind(media, outcome?.status ?? null, outcome?.detail ?? null, post.id, container)
         .run();
     }
     const result = await request<{ id: string; permalink: string; owner: { id: string } }>(
