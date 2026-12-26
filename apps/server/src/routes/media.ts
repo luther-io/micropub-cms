@@ -68,6 +68,7 @@ export function createMediaRoutes(): Hono<AppEnv> {
         variants: buildPublicMediaVariants(resolved.site, config.mediaBaseUrl, asset.variants),
         exif: asset.exif,
         location: asset.location,
+        rights: asset.rights,
       })),
       paging: { limit, offset, total, hasMore: offset + items.length < total },
     });

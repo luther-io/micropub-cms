@@ -447,7 +447,8 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
           ],
           responses: {
             "200": {
-              description: "Media assets for the target site with paging metadata",
+              description:
+                "Media assets for the target site with paging metadata. `rights` holds nullable `creator`, `copyrightNotice`, `licenseUrl` and `sourceUrl` fields; when `rights` is `null`, the Site owner's default applies.",
               content: {
                 "application/json": {
                   example: {
@@ -499,6 +500,12 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
                           country: "India",
                           countryCode: "IN",
                           attribution: "© OpenStreetMap contributors",
+                        },
+                        rights: {
+                          creator: "NASA",
+                          copyrightNotice: null,
+                          licenseUrl: "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+                          sourceUrl: "https://images.nasa.gov/",
                         },
                       },
                     ],
