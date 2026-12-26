@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { introspectWorkflowInstance } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import server from "../src/index";
 import { consumeBuilds } from "../src/deploy/build-events";
 import { sha256Hex } from "../src/crypto";
 import pages from "./fixtures/posse/pages.json";
@@ -563,6 +564,28 @@ describe("Threads connection", () => {
       expect(await a.view()).toContain(warning);
       expect((await account(b.site.id))!.expires_at).toBeGreaterThan(Date.now() + 59 * day);
       expect(await b.view()).not.toContain(warning);
+    });
+
+    it("posse/ISC-34 renews on the daily tick even if delivery cleanup fails", async () => {
+      const a = await publishingSite();
+      await setExpiry(a.site.id, 10);
+      vi.mocked(fetch).mockResolvedValueOnce(renewed());
+      const failingCleanup = {
+        prepare(sql: string) {
+          if (!sql.includes("threads_accounts")) throw new Error("cleanup failed");
+          return db.prepare(sql);
+        },
+        batch() {
+          throw new Error("cleanup failed");
+        },
+      } as unknown as D1Database;
+      await expect(
+        server.scheduled({ scheduledTime: midnight } as ScheduledController, {
+          ...worker,
+          DB: failingCleanup,
+        }),
+      ).rejects.toThrow("cleanup failed");
+      expect((await account(a.site.id))!.expires_at).toBeGreaterThan(Date.now() + 59 * day);
     });
 
     it("posse/ISC-34 keeps a reconnect that finishes during renewal", async () => {

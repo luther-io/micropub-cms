@@ -8,8 +8,12 @@ export { BlueskyWorkflow } from "./syndication/workflow";
 export default {
   queue: consumeBuilds,
   async scheduled(controller: ScheduledController, env: Bindings) {
-    await expireDeliveries(env.DB);
-    await renewThreadsTokens(env, controller.scheduledTime);
+    // Renewal gets one tick a day, so a cleanup failure must not skip it.
+    try {
+      await expireDeliveries(env.DB);
+    } finally {
+      await renewThreadsTokens(env, controller.scheduledTime);
+    }
   },
   fetch(request: Request, env: Bindings, ctx: ExecutionContext): Response | Promise<Response> {
     return createApp().fetch(request, env, ctx);
