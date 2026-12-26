@@ -2,6 +2,7 @@ import { randomHex } from "../crypto";
 import type { MediaExif } from "./exif";
 import { DISPLAY_VARIANT_TIERS, type DisplayVariantTier } from "./image-processor";
 import { parseLocation, type MediaLocation } from "./location";
+import { normalizeRights, parseRights, type MediaRights } from "./rights";
 
 export interface StoredMediaVariant {
   r2Key: string;
@@ -29,6 +30,7 @@ export interface MediaAssetRecord {
   variants: MediaVariantsRecord;
   exif: MediaExif | null;
   location: MediaLocation | null;
+  rights: MediaRights | null;
 }
 
 export interface CreateMediaAssetInput {
@@ -71,6 +73,12 @@ export interface MediaRepository {
   ): Promise<{ items: MediaAssetRecord[]; total: number }>;
   listAllBySite(siteId: string): Promise<MediaAssetRecord[]>;
   updateEnrichment(id: string, input: UpdateMediaEnrichmentInput): Promise<void>;
+  /** Saves an asset's rights, or clears them with `null`. */
+  setRights(
+    siteId: string,
+    id: string,
+    rights: MediaRights | null,
+  ): Promise<"changed" | "unchanged" | "missing">;
 }
 
 interface MediaAssetRow {
@@ -90,6 +98,7 @@ interface MediaAssetRow {
   variants_json: string | null;
   exif_json: string | null;
   location_json: string | null;
+  rights_json: string | null;
 }
 
 function parseVariantsJson(raw: string | null): MediaVariantsRecord {
@@ -154,11 +163,12 @@ function mapMediaAssetRow(row: MediaAssetRow): MediaAssetRecord {
     variants: parseVariantsJson(row.variants_json),
     exif: parseExifJson(row.exif_json),
     location: parseLocation(row.location_json),
+    rights: parseRights(row.rights_json),
   };
 }
 
 const MEDIA_COLS = `id, site_id, sha256, r2_key, filename, content_type, size_bytes, created_at,
-  original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json, location_json`;
+  original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json, location_json, rights_json`;
 
 export class D1MediaRepository implements MediaRepository {
   constructor(private readonly db: D1Database) {}
@@ -186,7 +196,7 @@ export class D1MediaRepository implements MediaRepository {
     await this.db
       .prepare(
         `INSERT INTO media_assets (${MEDIA_COLS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
       )
       .bind(
         id,
@@ -224,6 +234,7 @@ export class D1MediaRepository implements MediaRepository {
       variants,
       exif,
       location: null,
+      rights: null,
     };
   }
 
@@ -280,5 +291,28 @@ export class D1MediaRepository implements MediaRepository {
         id,
       )
       .run();
+  }
+
+  async setRights(
+    siteId: string,
+    id: string,
+    input: MediaRights | null,
+  ): Promise<"changed" | "unchanged" | "missing"> {
+    const { rights, invalid } = normalizeRights(input ?? {});
+    if (invalid.length > 0) throw new Error(`Invalid media rights: ${invalid.join(", ")}`);
+    const json = rights && JSON.stringify(rights);
+    const result = await this.db
+      .prepare(
+        `UPDATE media_assets SET rights_json = ?
+         WHERE site_id = ? AND id = ? AND rights_json IS NOT ?`,
+      )
+      .bind(json, siteId, id, json)
+      .run();
+    if (result.meta.changes > 0) return "changed";
+    const exists = await this.db
+      .prepare("SELECT 1 FROM media_assets WHERE site_id = ? AND id = ?")
+      .bind(siteId, id)
+      .first();
+    return exists ? "unchanged" : "missing";
   }
 }

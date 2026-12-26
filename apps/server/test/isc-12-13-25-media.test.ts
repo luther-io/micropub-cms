@@ -398,6 +398,7 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
             list: (sId, opts) => realMedia.list(sId, opts),
             listAllBySite: (sId) => realMedia.listAllBySite(sId),
             updateEnrichment: (id, patch) => realMedia.updateEnrichment(id, patch),
+            setRights: (siteId, id, rights) => realMedia.setRights(siteId, id, rights),
             create: async (input) => {
               await realMedia.create({
                 ...input,
@@ -520,6 +521,7 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
             list: (sId, opts) => realMedia.list(sId, opts),
             listAllBySite: (sId) => realMedia.listAllBySite(sId),
             updateEnrichment: (id, patch) => realMedia.updateEnrichment(id, patch),
+            setRights: (siteId, id, rights) => realMedia.setRights(siteId, id, rights),
             // The other request saved the row under the same key, then ours fails transiently.
             create: async (input) => {
               await realMedia.create(input);

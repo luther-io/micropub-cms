@@ -1171,6 +1171,7 @@ describe("Image Handling", () => {
             list: (sId, opts) => real.list(sId, opts),
             listAllBySite: (sId) => real.listAllBySite(sId),
             updateEnrichment: (id, patch) => real.updateEnrichment(id, patch),
+            setRights: (siteId, id, rights) => real.setRights(siteId, id, rights),
           },
         };
       },
@@ -1571,6 +1572,69 @@ describe("Image Handling", () => {
       testEnv,
     );
     expect(await page.text()).toContain("1200w (1200×900)");
+  });
+
+  describe("rights", () => {
+    const nasa = {
+      creator: "NASA",
+      copyrightNotice: null,
+      licenseUrl: "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      sourceUrl: "https://images.nasa.gov/",
+    };
+
+    async function seedImage() {
+      const seeded = await seedSite();
+      const file = () =>
+        new File([buildSolidPngBytes({ width: 20, height: 20, seed: "grace" })], "grace.png", {
+          type: "image/png",
+        });
+      expect((await seeded.uploadFile(file())).status).toBe(201);
+      const repo = new D1MediaRepository(testEnv.DB);
+      const [asset] = await repo.listAllBySite(seeded.site.id);
+      const listed = async () => {
+        const res = await seeded.app.fetch(
+          new Request("http://localhost:8787/media?q=source", {
+            headers: { Authorization: `Bearer ${seeded.readToken}` },
+          }),
+          testEnv,
+        );
+        return ((await res.json()) as { items: { rights: unknown }[] }).items.map((i) => i.rights);
+      };
+      return { ...seeded, repo, asset: asset!, listed, file };
+    }
+
+    it("saves, keeps across a repeat upload, and clears an asset's rights", async () => {
+      const { site, repo, asset, listed, file, uploadFile } = await seedImage();
+      expect(await listed()).toEqual([null]);
+      expect(await repo.setRights(site.id, asset.id, nasa)).toBe("changed");
+      expect(await repo.setRights(site.id, asset.id, nasa)).toBe("unchanged");
+      expect((await uploadFile(file())).status).toBe(201);
+      expect(await listed()).toEqual([nasa]);
+      expect(await repo.setRights(site.id, asset.id, null)).toBe("changed");
+      expect(await listed()).toEqual([null]);
+    });
+
+    it("cannot change another Site's asset", async () => {
+      const { repo, asset, listed } = await seedImage();
+      expect(await repo.setRights("another-site", asset.id, nasa)).toBe("missing");
+      expect(await listed()).toEqual([null]);
+    });
+
+    it.each(["javascript:alert(1)", "ftp://example.org/a", "example.org", "https://"])(
+      "rejects %s as a license or source URL and never lists it",
+      async (url) => {
+        const { site, repo, asset, listed } = await seedImage();
+        for (const field of ["licenseUrl", "sourceUrl"] as const)
+          await expect(
+            repo.setRights(site.id, asset.id, { ...nasa, [field]: url }),
+          ).rejects.toThrow(field);
+        expect(await listed()).toEqual([null]);
+        await testEnv.DB.prepare("UPDATE media_assets SET rights_json = ?")
+          .bind(JSON.stringify({ ...nasa, licenseUrl: url }))
+          .run();
+        expect(await listed()).toEqual([{ ...nasa, licenseUrl: null }]);
+      },
+    );
   });
 
   it("media/ISC-11: binds Cloudflare Images (IMAGES) and a separate private MEDIA_ORIGINALS bucket across local and rendered Wrangler configs", () => {
