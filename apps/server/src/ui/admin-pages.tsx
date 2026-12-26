@@ -2,6 +2,7 @@ import type { AccessTokenRecord } from "../auth/token-repo";
 import type { UserWithStats } from "../auth/user-repo";
 import type { ReservedHandle } from "../sites/reserved-handle-repo";
 import type { SiteRecord } from "../sites/site-repo";
+import { threadsRenewalFailing } from "../syndication/threads";
 import {
   ConfirmDialog,
   ConfirmTriggerButton,
@@ -546,6 +547,14 @@ export function renderAdminSiteEditPage({
               </p>
             ) : (
               <p>Not connected</p>
+            )}
+            {threads && threadsRenewalFailing(threads.expires_at) && (
+              <StatusBanner
+                notice={{
+                  tone: "error",
+                  text: "Threads access could not be renewed automatically. Select Reconnect Threads to keep sharing.",
+                }}
+              />
             )}
             {threadsError && (
               <StatusBanner

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { introspectWorkflowInstance } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import server from "../src/index";
 import { consumeBuilds } from "../src/deploy/build-events";
 import { sha256Hex } from "../src/crypto";
 import pages from "./fixtures/posse/pages.json";
@@ -15,6 +16,7 @@ import { D1PostRepository } from "../src/posts/post-repo";
 import { POST_TYPES } from "../src/posts/types";
 import { blueskyText } from "../src/syndication/bluesky";
 import { checkPost } from "../src/syndication/workflow";
+import { renewThreadsTokens } from "../src/syndication/threads";
 import {
   adapters,
   deliveries,
@@ -455,6 +457,151 @@ describe("Threads connection", () => {
     };
     return { ...a, save, reconnect, meta, containers, published, permalink, statuses };
   }
+
+  describe("renewal", () => {
+    const day = 86_400_000;
+    const midnight = Date.UTC(2026, 11, 26);
+    const setExpiry = (siteId: string, days: number) =>
+      db
+        .prepare("UPDATE threads_accounts SET expires_at=? WHERE site_id=?")
+        .bind(Date.now() + days * day, siteId)
+        .run();
+    const account = (siteId: string) =>
+      db.prepare("SELECT * FROM threads_accounts WHERE site_id=?").bind(siteId).first<{
+        encrypted_token: string;
+        expires_at: number;
+        revision: number;
+        enabled: number;
+        instagram_stories: number;
+      }>();
+    const renewed = () => Response.json({ access_token: "renewed", expires_in: 5184000 });
+
+    it("posse/ISC-34 renews during the last 30 days without changing settings or queued posts", async () => {
+      const a = await publishingSite();
+      a.meta.storyPermission = true;
+      await a.save(true, 1, true);
+      const post = await a.create({ photo: ["https://photos.example.org/one.jpg"] });
+      await setExpiry(a.site.id, 29);
+      const before = (await account(a.site.id))!;
+      vi.mocked(fetch).mockClear();
+      vi.mocked(fetch).mockResolvedValueOnce(renewed());
+      await renewThreadsTokens(worker, midnight + 1000);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const url = new URL(String(vi.mocked(fetch).mock.calls[0]![0]));
+      expect(url.origin + url.pathname).toBe("https://graph.threads.com/refresh_access_token");
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        grant_type: "th_refresh_token",
+        access_token: "long",
+      });
+      const after = (await account(a.site.id))!;
+      expect(after.expires_at).toBeGreaterThan(Date.now() + 59 * day);
+      expect(JSON.stringify(after)).not.toContain("renewed");
+      expect(after).toEqual({
+        ...before,
+        encrypted_token: after.encrypted_token,
+        expires_at: after.expires_at,
+      });
+
+      // The queued photo, and its Story, are sent with the renewed token.
+      const meta = vi.mocked(fetch).getMockImplementation()!;
+      const used = new Set<string | null>();
+      vi.mocked(fetch).mockImplementation((input, init) => {
+        if (!String(input).startsWith("https://graph.threads.com")) return meta(input, init);
+        used.add(new Headers(init?.headers).get("Authorization"));
+        return meta(input, { ...init, headers: { Authorization: "Bearer long" } });
+      });
+      ready.add(post.canonicalUrl);
+      await checkPost(worker, jobs[0]!, false);
+      expect([...used]).toEqual(["Bearer renewed"]);
+      expect(a.containers[0]?.crossreshare_to_ig).toBe("true");
+      expect((await posts.findById(post.id))?.syndication).toEqual([a.permalink]);
+    });
+
+    it("posse/ISC-34 skips fresh and expired access and runs once a day", async () => {
+      const a = await publishingSite();
+      vi.mocked(fetch).mockClear();
+      for (const days of [31, -1]) {
+        await setExpiry(a.site.id, days);
+        await renewThreadsTokens(worker, midnight);
+      }
+      await setExpiry(a.site.id, 10);
+      await renewThreadsTokens(worker, midnight + 300_000);
+      await renewThreadsTokens({ ...worker, THREADS_APP_ID: undefined }, midnight);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("posse/ISC-34 isolates a failure, keeps its access, logs no secrets and warns the owner", async () => {
+      const a = await publishingSite();
+      const b = await setup("Trees", undefined, worker);
+      const state = await connect(b);
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+        .mockResolvedValueOnce(Response.json({ access_token: "other", expires_in: 5184000 }))
+        .mockResolvedValueOnce(Response.json({ id: "5544", username: "trees" }));
+      await callback(b.cookieHeader, state);
+      await setExpiry(a.site.id, 13);
+      await setExpiry(b.site.id, 13);
+      const warning = "could not be renewed automatically";
+      expect(await b.view()).toContain(warning);
+      const before = await account(a.site.id);
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const meta = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const url = new URL(String(input));
+        if (url.pathname !== "/refresh_access_token") return meta(input, init);
+        if (url.searchParams.get("access_token") === "other") return renewed();
+        return Response.json(
+          { error: { code: 190, message: "sensitive-sentinel long" } },
+          { status: 400 },
+        );
+      });
+      await renewThreadsTokens(worker, midnight);
+      expect(log.mock.calls).toEqual([
+        ["Threads renewal failed", { siteId: a.site.id, reason: "failed-refresh-400-190" }],
+      ]);
+      log.mockRestore();
+      expect(await account(a.site.id)).toEqual(before);
+      expect(await a.view()).toContain(warning);
+      expect((await account(b.site.id))!.expires_at).toBeGreaterThan(Date.now() + 59 * day);
+      expect(await b.view()).not.toContain(warning);
+    });
+
+    it("posse/ISC-34 renews on the daily tick even if delivery cleanup fails", async () => {
+      const a = await publishingSite();
+      await setExpiry(a.site.id, 10);
+      vi.mocked(fetch).mockResolvedValueOnce(renewed());
+      const failingCleanup = {
+        prepare(sql: string) {
+          if (!sql.includes("threads_accounts")) throw new Error("cleanup failed");
+          return db.prepare(sql);
+        },
+        batch() {
+          throw new Error("cleanup failed");
+        },
+      } as unknown as D1Database;
+      await expect(
+        server.scheduled({ scheduledTime: midnight } as ScheduledController, {
+          ...worker,
+          DB: failingCleanup,
+        }),
+      ).rejects.toThrow("cleanup failed");
+      expect((await account(a.site.id))!.expires_at).toBeGreaterThan(Date.now() + 59 * day);
+    });
+
+    it("posse/ISC-34 keeps a reconnect that finishes during renewal", async () => {
+      const a = await publishingSite();
+      await setExpiry(a.site.id, 10);
+      let reconnected: Awaited<ReturnType<typeof account>> = null;
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        await a.reconnect();
+        reconnected = await account(a.site.id);
+        return renewed();
+      });
+      await renewThreadsTokens(worker, midnight);
+      expect(reconnected).toMatchObject({ revision: 2 });
+      expect(await account(a.site.id)).toEqual(reconnected);
+    });
+  });
 
   it("posse/ISC-32 requires explicit permission and a current revision; disabling works after expiry", async () => {
     const a = await publishingSite();
