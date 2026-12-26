@@ -1048,6 +1048,73 @@ describe("Image Handling", () => {
     expect(hasEmbeddedExifOrXmp(stripped)).toBe(false);
   });
 
+  describe.each(["before", "after"] as const)(
+    "when the Images binding reports sizes %s rotation",
+    (when) => {
+      it.each([
+        { shape: "rotated portrait", coded: [1800, 1350], orientation: 6, shown: [1350, 1800] },
+        { shape: "rotated landscape", coded: [1350, 1800], orientation: 8, shown: [1800, 1350] },
+        { shape: "landscape", coded: [1800, 1350], orientation: 1, shown: [1800, 1350] },
+        { shape: "rotated square", coded: [1300, 1300], orientation: 6, shown: [1300, 1300] },
+      ] as const)(
+        "stores the displayed size of a $shape photo, and backfill corrects a swapped one",
+        async ({ shape, coded, orientation, shown }) => {
+          const original = buildSolidPngBytes({
+            width: coded[0],
+            height: coded[1],
+            exifTiff: buildTestExifTiff({ orientation }),
+            seed: `${when}-${shape}`,
+          });
+          const { app, site, cookieHeader, csrfToken, uploadFile } = await seedSite({
+            createImageProcessor: (images) => {
+              const real = new CloudflareImageProcessor(images);
+              return {
+                inspect: async (bytes) => {
+                  const info = await real.inspect(bytes);
+                  const [width, height] = when === "before" ? coded : shown;
+                  return bytes.length === original.length ? { ...info, width, height } : info;
+                },
+                toWebpVariant: (bytes, options) => real.toWebpVariant(bytes, options),
+              };
+            },
+          });
+          const size = () =>
+            testEnv.DB.prepare("SELECT width, height, variants_json FROM media_assets").first<{
+              width: number;
+              height: number;
+              variants_json: string;
+            }>();
+          expect(
+            (await uploadFile(new File([original], "phone.png", { type: "image/png" }))).status,
+          ).toBe(201);
+          const stored = await size();
+          expect([stored!.width, stored!.height]).toEqual(shown);
+
+          await testEnv.DB.prepare("UPDATE media_assets SET width = height, height = width").run();
+          const backfill = async () => {
+            const res = await app.fetch(
+              new Request(`http://localhost:8787/admin/sites/${site.slug}/media/backfill/`, {
+                method: "POST",
+                headers: { Cookie: cookieHeader, Accept: "application/json" },
+                body: new URLSearchParams({ csrf_token: csrfToken, site_id: site.id }),
+              }),
+              testEnv,
+            );
+            return res.json();
+          };
+          const square = shown[0] === shown[1];
+          expect(await backfill()).toMatchObject({
+            processed: square ? 0 : 1,
+            skipped: square ? 1 : 0,
+            failed: 0,
+          });
+          expect(await size()).toEqual(stored);
+          expect(await backfill()).toMatchObject({ processed: 0, skipped: 1 });
+        },
+      );
+    },
+  );
+
   it("media/ISC-3: fails cleanly without exposing raw original when default 960 px variant fails, and succeeds when 480 or 1600 fails", async () => {
     let failWidths = new Set<number>([960]);
     const { site, readToken, uploadFile, app } = await seedSite({
