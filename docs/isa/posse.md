@@ -29,6 +29,7 @@ In **Posts** I can see which destinations shared each Post. In **Post Details** 
 - 2026-12-14 — [Deployment captures](../../apps/server/test/fixtures/posse/README.md) establish that a Workers build can succeed without deploying. Verify the active 100% version against the build UUID. For Pages require a Site-specific secret, matching account and project, production environment and successful deploy. Use creation time for both sources.
 - 2026-12-26 — Renew Threads access automatically, once a day during its last 30 days. Warn in Edit Site when 14 days remain.
 - 2026-12-26 — Wait 60 seconds for Meta to answer a Threads publish. At 10 seconds, all six live Story requests ended without a confirmed result.
+- 2026-12-27 — Video posts use the same switches and send the video itself. See [Video posts](./video.md).
 
 ## Ideal State Criteria
 

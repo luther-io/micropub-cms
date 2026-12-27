@@ -16,7 +16,7 @@ function textCost(segment: string) {
     : segment.length;
 }
 
-function limitText(text: string, limit: number, countEmojiBytes: boolean) {
+export function limitText(text: string, limit: number, countEmojiBytes: boolean) {
   let end = 0;
   let beforeEllipsis = 0;
   for (const { segment } of segments.segment(text)) {

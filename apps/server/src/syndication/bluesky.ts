@@ -1,6 +1,8 @@
 import { assertSafeDeployWebhookUrl } from "../http-url";
 import type { PostRecord } from "../posts/types";
+import { uploadVideo, type VideoSession } from "./bluesky-video";
 import { DeliveryError, shorten, socialContent } from "./content";
+import type { SharedVideo } from "./video";
 
 const encoder = new TextEncoder();
 
@@ -80,12 +82,11 @@ function recordKey(post: PostRecord) {
 }
 
 const collection = "app.bsky.feed.post";
-type Session = { did: string; accessJwt: string };
 
 // A lost createRecord response is ambiguous. Only RecordNotFound permits a new write.
 export async function confirmedPost(
   post: PostRecord,
-  session: Session,
+  session: VideoSession,
   previousDid: string | null,
 ) {
   const repo = previousDid ?? session.did;
@@ -123,8 +124,9 @@ export async function confirmedPost(
 
 export async function publish(
   post: PostRecord,
-  session: Session,
+  session: VideoSession,
   images: ImagesBinding,
+  video: { file: SharedVideo; media: R2Bucket; keepSending: () => Promise<void> } | null,
   beforeWrite: () => Promise<void>,
 ) {
   async function send(method: string, body: string | ArrayBuffer, type: string) {
@@ -135,14 +137,31 @@ export async function publish(
       redirect: "manual",
       headers: { Authorization: `Bearer ${session.accessJwt}`, "Content-Type": type },
     });
-    if (!response.ok)
+    if (!response.ok) {
+      const { error } = await response.json<{ error?: string }>().catch(() => ({ error: "" }));
+      // Bluesky deletes uploads that no post uses, but can still offer them for a repeated upload.
+      if (error === "BlobNotFound")
+        throw new DeliveryError(
+          "Bluesky deleted its copy of the media before the post was created. Trim or re-export the file, upload it, and update the post before retrying.",
+        );
       throw new DeliveryError(
         `Bluesky rejected the ${method === "uploadBlob" ? "photo" : "post"} (HTTP ${response.status}).`,
       );
+    }
     return response;
   }
-  const uploads = [];
+  let embed: object | undefined;
+  if (video) {
+    const { file, media, keepSending } = video;
+    embed = {
+      $type: "app.bsky.embed.video",
+      video: await uploadVideo(session, file, media, keepSending),
+      aspectRatio: { width: file.width, height: file.height },
+      ...(file.alt ? { alt: file.alt } : {}),
+    };
+  }
   if (post.type === "photo") {
+    const uploads = [];
     for (const photo of post.photos.slice(0, 4)) {
       const bytes = await imageBytes(photo.value, images);
       const response = await send("uploadBlob", bytes, "image/jpeg");
@@ -151,12 +170,13 @@ export async function publish(
       uploads.push({ image: blob, alt: photo.alt ?? "" });
     }
     if (!uploads.length) throw new DeliveryError("No photos were available.");
+    embed = { $type: "app.bsky.embed.images", images: uploads };
   }
   const record = {
     $type: collection,
     ...blueskyText(post),
     createdAt: new Date().toISOString(),
-    ...(uploads.length ? { embed: { $type: "app.bsky.embed.images", images: uploads } } : {}),
+    ...(embed ? { embed } : {}),
   };
   const rkey = recordKey(post);
   const body = JSON.stringify({ repo: session.did, collection, rkey, record });

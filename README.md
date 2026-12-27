@@ -32,6 +32,12 @@ Conversion runs `ffmpeg` in a [Cloudflare Container](https://developers.cloudfla
 
 Without it, the CMS doesn't list Video as a post type and rejects video uploads.
 
+### Sharing videos
+
+Threads and Bluesky get the converted video itself, with your caption, alt text and a link. Threads accepts up to 5 minutes and 1 GB, and Bluesky up to 10 minutes and 300 MB. A longer or larger video, or one hosted elsewhere, is shared there as text and a link.
+
+Each platform gets about four minutes to process a video. If it needs longer, use **Retry Threads** or **Retry Bluesky** in Post Details. Bluesky also requires a verified email address and limits how many videos you can post per day.
+
 ## Threads syndication
 
 Apply all D1 migrations. In the [Meta app dashboard](https://developers.facebook.com/apps/), configure the Threads API use case and register `https://<CMS host>/admin/threads/callback/` as the exact redirect URI, including the trailing slash. Use an authorized Threads tester while the app is in development.
@@ -40,7 +46,7 @@ Set `THREADS_APP_ID` and `THREADS_APP_SECRET` as Worker secrets using the Thread
 
 Sharing starts off, including for existing connections. Check **Share all new posts on Threads** and select **Save Threads settings**. The CMS checks publishing permission before enabling. Connecting a different account turns sharing off again.
 
-Notes, articles, bookmarks, replies and photos share the same public permalink check as Bluesky. Threads gets a link back and up to four public HTTPS images on photo posts. The CMS creates public JPEGs from its WebP display variants. For external photos, supply JPEG or PNG URLs. **Retry Threads** in Post Details resumes processing or recovers an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
+All post types share the same public permalink check as Bluesky. Threads gets a link back, up to four public HTTPS images on photo posts, and the first video on Video posts. The CMS creates public JPEGs from its WebP display variants. For external photos, supply JPEG or PNG URLs. **Retry Threads** in Post Details resumes processing or recovers an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
 
 If a share fails, Post Details shows the failed step with Meta's HTTP status, error code and subcode, such as `Threads carousel failed (HTTP 400, Meta 100/4279004)`. Retrying clears that message, but every failed attempt stays in Worker logs as `Syndication failed` for your plan's log retention period. Meta gets 60 seconds to answer the publish request, and 10 seconds for every other step.
 

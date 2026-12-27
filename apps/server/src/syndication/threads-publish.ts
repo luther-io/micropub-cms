@@ -1,9 +1,10 @@
 import type { Bindings } from "../env";
 import type { PostRecord } from "../posts/types";
 import { DeliveryError } from "./content";
-import { threadsPhotos, threadsText } from "./threads-content";
+import { limitText, threadsPhotos, threadsText } from "./threads-content";
 import type { Delivery } from "./dispatch";
 import { request, threadsSession, ThreadsRequestError } from "./threads";
+import { keepSending, sharedVideo } from "./video";
 
 interface Write {
   story_eligible: number;
@@ -47,6 +48,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const invalidChildren = 4279004;
 // Meta creates the Instagram Story before it answers, which takes longer than 10 seconds.
 const publishTimeoutMs = 60_000;
+const videoLimits = { seconds: 5 * 60, bytes: 1_000_000_000 };
 
 function storyOutcome(result: unknown, seconds: number, repeated: boolean) {
   const took = `after ${seconds} seconds`;
@@ -132,6 +134,16 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
 
   async function prepare() {
     const text = threadsText(post);
+    const video = await sharedVideo(env, post, videoLimits);
+    if (video) {
+      const alt = limitText(video.alt, 1000, false);
+      return create({
+        media_type: "VIDEO",
+        video_url: video.url,
+        text,
+        ...(alt ? { alt_text: alt } : {}),
+      });
+    }
     if (post.type !== "photo") return create({ media_type: "TEXT", text });
     const photos = await threadsPhotos(env, post);
     if (!photos.length) throw new DeliveryError("No photos available for Threads.");
@@ -155,17 +167,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
     let pending = children;
     for (let check = 1; ; check++) {
       const states = await Promise.all(
-        pending.map((child) =>
-          status(child).catch((error) => {
-            // A failed lookup says nothing about the photo, so check it again.
-            if (
-              error instanceof ThreadsRequestError &&
-              (!error.status || error.status >= 500 || error.status === 429 || error.transient)
-            )
-              return "IN_PROGRESS";
-            throw error;
-          }),
-        ),
+        pending.map((child) => status(child).catch(stillProcessing)),
       );
       const rejected = states.findIndex((result) => result === "ERROR" || result === "EXPIRED");
       if (rejected >= 0)
@@ -180,6 +182,16 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         );
       await wait(5000);
     }
+  }
+
+  // A failed lookup says nothing about the media, so check it again.
+  function stillProcessing(error: unknown) {
+    if (
+      error instanceof ThreadsRequestError &&
+      (!error.status || error.status >= 500 || error.status === 429 || error.transient)
+    )
+      return "IN_PROGRESS";
+    throw error;
   }
 
   async function status(container: string) {
@@ -203,7 +215,7 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         !container ||
         eligibility === "EXPIRED" ||
         eligibility === "ERROR" ||
-        (eligibility === "FINISHED" &&
+        ((eligibility === "FINISHED" || eligibility === "IN_PROGRESS") &&
           !saved.container_id &&
           (version !== post.updatedAt || containerStory !== shareStory))
       ) {
@@ -217,6 +229,13 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
       if (eligibility === "IN_PROGRESS") {
         await wait(30000);
         eligibility = await status(container);
+        // Videos can take minutes.
+        for (let check = 0; post.type === "video" && check < 21; check++) {
+          if (eligibility !== "IN_PROGRESS") break;
+          await keepSending(env.DB, post.id, "threads", state.attempt);
+          await wait(10000);
+          eligibility = await status(container).catch(stillProcessing);
+        }
       }
       if (eligibility !== "FINISHED" && eligibility !== "PUBLISHED")
         throw new DeliveryError(
@@ -231,11 +250,8 @@ export async function sendThreads(env: Bindings, post: PostRecord, state: Delive
         throw new DeliveryError(
           "The previous Threads publish is unconfirmed. Check Threads and retry later.",
         );
-      // Restart the interrupted-send clock: preparing photos can use most of its five minutes.
-      await env.DB.prepare(`UPDATE destination_deliveries SET updated_at=?
-        WHERE post_id=? AND destination='threads' AND status='sending' AND attempt=?`)
-        .bind(new Date().toISOString(), post.id, state.attempt)
-        .run();
+      // Preparing media can use most of the five minutes.
+      await keepSending(env.DB, post.id, "threads", state.attempt);
       await guard(container, version, null, containerStory ? "unconfirmed" : null);
       if (eligibility === "FINISHED" && container !== saved.container_id)
         firstSubmission = container;

@@ -1,4 +1,5 @@
 import type { Bindings } from "../env";
+import type { VideoSession } from "./bluesky-video";
 import { credentialKey } from "./credential";
 
 export interface Connection {
@@ -25,7 +26,7 @@ async function login(identifier: string, password: string) {
     body: JSON.stringify({ identifier, password }),
   });
   if (!response.ok) throw new Error("Bluesky login failed");
-  const session = await response.json<{ did: string; accessJwt: string; handle: string }>();
+  const session = await response.json<VideoSession & { handle: string }>();
   if (!session.accessJwt || !session.did?.startsWith("did:") || !session.handle)
     throw new Error("Invalid Bluesky session");
   return session;
