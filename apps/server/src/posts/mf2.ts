@@ -215,7 +215,7 @@ export async function moveEmbeddedVideos(
   for (const [block, attributes, children] of original.matchAll(VIDEO_BLOCK)) {
     const src = SRC.exec(attributes!) ?? SRC.exec(children!);
     const value = (src?.[1] ?? src?.[2])?.trim();
-    if (!value || !(await isUploaded(value))) continue;
+    if (!value || !/^https?:\/\//i.test(value) || !(await isUploaded(value))) continue;
     videos.push({ value });
     content = content.replace(block, "");
   }

@@ -319,6 +319,10 @@ describe("Video posts", () => {
     expect(note).toContain("/notes/");
     expect((await a.source(note)).content).toEqual([foreign]);
 
+    // The storage key alone must not let another URL scheme through.
+    const script = `Bad <video src="javascript:alert(1)//${own}"></video>`;
+    expect((await a.source(await a.create({ content: [script] }))).video).toBeUndefined();
+
     const other = (await a.upload(videoFile("other"))).headers.get("location")!;
     const content = `More <video src='${other}'></video>`;
     await a.micropub({ action: "update", url, replace: { content: [content] } });
