@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.0.27](https://github.com/luther-io/micropub-cms/compare/v0.0.26...v0.0.27) (2026-12-27)
+
+
+### Features
+
+* **video:** accept, convert and publish Video posts ([cd9f000](https://github.com/luther-io/micropub-cms/commit/cd9f000af88f3c0367d27ea323e9579f587c271a))
+* **video:** accept, convert and publish Video posts ([6e1cd0d](https://github.com/luther-io/micropub-cms/commit/6e1cd0db1da0e9d520f3c25c22b1a222b0e137b5))
+* **video:** share videos natively on Threads and Bluesky ([7a229e9](https://github.com/luther-io/micropub-cms/commit/7a229e944f72941e1233b262fdcd1b877dc406bc))
+* **video:** share videos natively on Threads and Bluesky ([7838993](https://github.com/luther-io/micropub-cms/commit/7838993f988e0a493f815150d678e1af254e5edd))
+
+
+### Bug Fixes
+
+* **deps:** update dependency htmlparser2 to v12 ([d0570fd](https://github.com/luther-io/micropub-cms/commit/d0570fdcf97e4e267b562ae86d55e962856df271))
+* **deps:** update dependency htmlparser2 to v12 ([42f064d](https://github.com/luther-io/micropub-cms/commit/42f064dcf433461731416d8ba46b3e3734f1bd03))
+* **video:** accept only web URLs from embedded video tags ([c9e03c2](https://github.com/luther-io/micropub-cms/commit/c9e03c21a856ee591e3c9b7b30567a285d9f1b32))
+
 ## [0.0.26](https://github.com/luther-io/micropub-cms/compare/v0.0.25...v0.0.26) (2026-12-27)
 
 
