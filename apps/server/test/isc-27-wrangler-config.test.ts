@@ -45,6 +45,21 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
       /BUILDS_QUEUE/,
     );
   });
+
+  it("video/ISC-1 adds the converter only when VIDEO_ENABLED is true", () => {
+    const build = (VIDEO_ENABLED?: string) => buildWranglerConfig({ ...VALID_ENV, VIDEO_ENABLED });
+    for (const off of [undefined, "", "false"]) {
+      expect(build(off)).not.toHaveProperty("containers");
+      expect(build(off)).not.toHaveProperty("durable_objects");
+    }
+    expect(build("true")).toMatchObject({
+      containers: [{ class_name: "VideoContainer", image: "./container/Dockerfile" }],
+      durable_objects: { bindings: [{ name: "VIDEO_CONVERTER", class_name: "VideoContainer" }] },
+      migrations: [{ new_sqlite_classes: ["VideoContainer"] }],
+    });
+    expect(() => build("yes")).toThrow(/VIDEO_ENABLED/);
+  });
+
   it("reserves room for the Bluesky Workflow suffix", () => {
     expect(
       buildWranglerConfig({ ...VALID_ENV, WORKER_NAME: "a".repeat(56) }).workflows[0]?.name,

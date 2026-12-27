@@ -1450,6 +1450,7 @@ describe("Bluesky POSSE", () => {
           note: "Hello",
           reply: `Hello\n${target}`,
           bookmark: `Hello\n${target}`,
+          video: "Title\n\nHello",
         }[type] +
           "\n" +
           note.canonicalUrl,

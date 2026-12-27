@@ -384,6 +384,8 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
         return {
           put: (key, bytes, contentType) => inner.put(key, bytes, contentType),
           get: (key) => inner.get(key),
+          putStream: (key, chunks, type) => inner.putStream(key, chunks, type),
+          size: (key) => inner.size(key),
           delete: async (key) => {
             deletedKeys.push(key);
             await inner.delete(key);
@@ -507,6 +509,8 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
         return {
           put: (key, bytes, contentType) => inner.put(key, bytes, contentType),
           get: (key) => inner.get(key),
+          putStream: (key, chunks, type) => inner.putStream(key, chunks, type),
+          size: (key) => inner.size(key),
           delete: async (key) => {
             deletedKeys.push(key);
             await inner.delete(key);

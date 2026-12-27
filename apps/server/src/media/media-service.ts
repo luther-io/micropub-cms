@@ -69,13 +69,13 @@ export function detectMediaContentType(bytes: Uint8Array): MediaContentType | nu
   return null;
 }
 
-function sanitizeMediaName(filename: string): string {
+export function sanitizeMediaName(filename: string): string {
   const base = filename.split(/[\\/]/).pop() ?? "";
   const stem = base.replace(/\.[^.]*$/, "");
   return slugifyText(stem).slice(0, 64).replace(/-+$/g, "") || "image";
 }
 
-function yearMonthPrefix(uploadedAt: Date): string {
+export function yearMonthPrefix(uploadedAt: Date): string {
   const year = uploadedAt.getUTCFullYear();
   const month = String(uploadedAt.getUTCMonth() + 1).padStart(2, "0");
   return `${year}/${month}`;
@@ -136,10 +136,10 @@ function deriveVariantKeyFromExistingKey(
 }
 
 const PUBLIC_MEDIA_KEY_PATTERN = new RegExp(
-  `^(?!originals\\/)[A-Za-z0-9_-]+\\/\\d{4}\\/\\d{2}\\/[0-9a-f]{12}-[a-z0-9-]+\\.(?:${Object.values(MEDIA_TYPE_EXTENSIONS).join("|")})$`,
+  `^(?!originals\\/)[A-Za-z0-9_-]+\\/\\d{4}\\/\\d{2}\\/[0-9a-f]{12}-[a-z0-9-]+\\.(?:${Object.values(MEDIA_TYPE_EXTENSIONS).join("|")}|mp4)$`,
 );
 
-/** Whether a storage key is a publicly servable Display Variant or legacy Media Asset key. */
+/** Whether a storage key is a publicly servable Display Variant, video, or legacy Media Asset key. */
 export function isMediaKey(key: string): boolean {
   if (key.startsWith("originals/")) return false;
   return PUBLIC_MEDIA_KEY_PATTERN.test(key);
@@ -520,7 +520,7 @@ export async function backfillSiteMediaAssets(deps: {
   limit?: number;
 }): Promise<MediaBackfillSummary> {
   const { site, mediaRepo, mediaStore, originalsStore, imageProcessor } = deps;
-  const assets = await mediaRepo.listAllBySite(site.id);
+  const assets = (await mediaRepo.listAllBySite(site.id)).filter((asset) => !asset.video);
 
   let processed = 0;
   let skipped = 0;

@@ -37,6 +37,7 @@ const NOTICE_MAP = {
     tone: "error",
     text: "Some media assets could not be backfilled. Check server logs and try again.",
   },
+  video_retried: { tone: "success", text: "Conversion started. Reload Media to check on it." },
   media_rights_saved: { tone: "success", text: "Copyright and license details saved." },
   locations_complete: {
     tone: "success",

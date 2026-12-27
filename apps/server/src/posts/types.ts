@@ -1,4 +1,4 @@
-export const POST_TYPES = ["article", "note", "photo", "bookmark", "reply"] as const;
+export const POST_TYPES = ["article", "note", "photo", "bookmark", "reply", "video"] as const;
 export type PostType = (typeof POST_TYPES)[number];
 
 export interface PostTypeDefinition {
@@ -13,6 +13,7 @@ export const POST_TYPE_DEFINITIONS: readonly PostTypeDefinition[] = [
   { type: "photo", name: "Photo", pathPrefix: "/photos" },
   { type: "bookmark", name: "Bookmark", pathPrefix: "/bookmarks" },
   { type: "reply", name: "Reply", pathPrefix: "/replies" },
+  { type: "video", name: "Video", pathPrefix: "/videos" },
 ] as const;
 
 export const POST_TYPE_PATH_PREFIXES = Object.fromEntries(
@@ -34,6 +35,9 @@ export interface PhotoItem {
   alt?: string;
 }
 
+/** A video URL, with the same optional alt text as a photo. */
+export type VideoItem = PhotoItem;
+
 export interface PostRecord {
   syndication?: string[];
   id: string;
@@ -47,6 +51,7 @@ export interface PostRecord {
   content: string;
   contentFormat: ContentFormat;
   photos: PhotoItem[];
+  videos: VideoItem[];
   bookmarkOf: string | null;
   inReplyTo: string | null;
   tags: string[];
@@ -67,6 +72,7 @@ export interface CreatePostInput {
   content: string;
   contentFormat: ContentFormat;
   photos: PhotoItem[];
+  videos?: VideoItem[];
   bookmarkOf?: string | null;
   inReplyTo?: string | null;
   tags: string[];
@@ -80,6 +86,7 @@ export interface UpdatePostInput {
   content?: string;
   contentFormat?: ContentFormat;
   photos?: PhotoItem[];
+  videos?: VideoItem[];
   bookmarkOf?: string | null;
   inReplyTo?: string | null;
   tags?: string[];

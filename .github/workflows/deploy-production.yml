@@ -163,6 +163,7 @@ jobs:
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
           ROUTES_JSON: ${{ vars.ROUTES_JSON }}
           BUILDS_QUEUE: ${{ vars.BUILDS_QUEUE }}
+          VIDEO_ENABLED: ${{ vars.VIDEO_ENABLED }}
         run: pnpm wrangler:render -- --out apps/server/wrangler.deploy.jsonc
 
       - name: Apply remote D1 migrations (production)

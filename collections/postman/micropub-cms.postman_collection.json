@@ -275,11 +275,11 @@
                   "pm.test('Status is 200', function () {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Config advertises media-endpoint, 5 post-types, and siteUrl destination', function () {",
+                  "pm.test('Config advertises media-endpoint, post-types, and siteUrl destination', function () {",
                   "  const json = pm.response.json();",
                   "  const siteUrl = pm.collectionVariables.get('siteUrl');",
                   "  pm.expect(json['media-endpoint']).to.be.a('string').and.not.empty;",
-                  "  pm.expect(json['post-types']).to.be.an('array').with.lengthOf(5);",
+                  "  pm.expect(json['post-types']).to.be.an('array').with.length.of.at.least(5);",
                   "  const destinations = (json.destination || []).map(function (d) { return d.uid; });",
                   "  pm.expect(destinations).to.include(siteUrl);",
                   "});"

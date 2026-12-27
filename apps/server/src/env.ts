@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
+import type { VideoJob } from "./media/video";
+import type { VideoContainer } from "./media/video-converter";
 import type { Deployment } from "./syndication/publication";
 
 export interface Bindings {
@@ -8,6 +10,7 @@ export interface Bindings {
   BLUESKY: Workflow<
     | { postId: string; attempt: number; manual?: boolean; destination?: string }
     | { deployment: Deployment }
+    | VideoJob
   >;
   BUILDS_QUEUE?: string;
   DEPLOYMENT_READ_TOKEN?: string;
@@ -16,6 +19,8 @@ export interface Bindings {
   MEDIA: R2Bucket;
   MEDIA_ORIGINALS: R2Bucket;
   IMAGES: ImagesBinding;
+  /** Bound only when VIDEO_ENABLED is set for the deployment. */
+  VIDEO_CONVERTER?: DurableObjectNamespace<VideoContainer>;
   SERVER_BASE_URL: string;
   MEDIA_BASE_URL: string;
   GITHUB_CLIENT_ID: string;

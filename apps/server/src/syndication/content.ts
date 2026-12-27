@@ -41,7 +41,7 @@ const blocks = new Set([
   "td",
   "tr",
 ]);
-const hidden = new Set(["script", "style", "template"]);
+const hidden = new Set(["script", "style", "template", "video"]);
 
 function plainText(post: PostRecord) {
   const html =
@@ -66,7 +66,7 @@ function plainText(post: PostRecord) {
 
 export function socialContent(post: PostRecord) {
   const content = plainText(post) || post.summary?.trim() || "";
-  const title = post.type === "article" ? post.title?.trim() : "";
+  const title = post.type === "article" || post.type === "video" ? post.title?.trim() : "";
   const body = title && content ? `${shorten(title, 99, 996)}\n\n${content}` : title || content;
   const target =
     post.type === "bookmark" ? post.bookmarkOf : post.type === "reply" ? post.inReplyTo : null;

@@ -7,6 +7,7 @@ import type {
   PostStatus,
   PostType,
   UpdatePostInput,
+  VideoItem,
 } from "./types";
 
 export interface ListPostsOptions {
@@ -16,6 +17,8 @@ export interface ListPostsOptions {
   statusOnly?: PostStatus;
   /** Include soft-deleted posts (admin viewer only; never for Micropub queries). */
   includeDeleted?: boolean;
+  /** Leave out posts whose uploaded video isn't converted yet. */
+  onlyPlayable?: boolean;
 }
 
 export interface PostRepository {
@@ -53,6 +56,7 @@ interface PostRow {
   content: string;
   content_format: string;
   photos_json: string;
+  videos_json: string;
   bookmark_of: string | null;
   in_reply_to: string | null;
   tags_json: string;
@@ -87,6 +91,7 @@ function mapPostRow(row: PostRow): PostRecord {
     content: row.content,
     contentFormat: row.content_format as ContentFormat,
     photos: safeJsonArray<PhotoItem>(row.photos_json),
+    videos: safeJsonArray<VideoItem>(row.videos_json),
     bookmarkOf: row.bookmark_of,
     inReplyTo: row.in_reply_to,
     tags: safeJsonArray<string>(row.tags_json),
@@ -100,7 +105,7 @@ function mapPostRow(row: PostRow): PostRecord {
 const POST_COLS = `(SELECT json_group_array(DISTINCT url) FROM destination_deliveries
   WHERE post_id = posts.id AND status = 'published' AND url IS NOT NULL) AS syndication,
   id, site_id, type, slug, canonical_url, status, title, summary, content, content_format,
-  photos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at`;
+  photos_json, videos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at`;
 
 export class D1PostRepository implements PostRepository {
   constructor(private readonly db: D1Database) {}
@@ -113,8 +118,8 @@ export class D1PostRepository implements PostRepository {
       .prepare(
         `INSERT INTO posts (
           id, site_id, type, slug, canonical_url, status, title, summary, content, content_format,
-          photos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          photos_json, videos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
       )
       .bind(
         id,
@@ -128,6 +133,7 @@ export class D1PostRepository implements PostRepository {
         input.content,
         input.contentFormat,
         JSON.stringify(input.photos),
+        JSON.stringify(input.videos ?? []),
         input.bookmarkOf ?? null,
         input.inReplyTo ?? null,
         JSON.stringify(input.tags),
@@ -149,6 +155,7 @@ export class D1PostRepository implements PostRepository {
       content: input.content,
       contentFormat: input.contentFormat,
       photos: input.photos,
+      videos: input.videos ?? [],
       bookmarkOf: input.bookmarkOf ?? null,
       inReplyTo: input.inReplyTo ?? null,
       tags: input.tags,
@@ -204,6 +211,11 @@ export class D1PostRepository implements PostRepository {
     const conditions = ["site_id = ?"];
     if (!options.includeDeleted) {
       conditions.push("deleted_at IS NULL");
+    }
+    if (options.onlyPlayable) {
+      conditions.push(
+        "NOT EXISTS (SELECT 1 FROM post_videos v WHERE v.post_id = posts.id AND v.status != 'ready')",
+      );
     }
     const bindings: unknown[] = [siteId];
 
@@ -287,6 +299,10 @@ export class D1PostRepository implements PostRepository {
     if (patch.photos !== undefined) {
       sets.push("photos_json = ?");
       bindings.push(JSON.stringify(patch.photos));
+    }
+    if (patch.videos !== undefined) {
+      sets.push("videos_json = ?");
+      bindings.push(JSON.stringify(patch.videos));
     }
     if (patch.bookmarkOf !== undefined) {
       sets.push("bookmark_of = ?");

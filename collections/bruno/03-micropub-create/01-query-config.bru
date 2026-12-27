@@ -19,10 +19,10 @@ assert {
 }
 
 tests {
-  test("Config includes a media endpoint and five supported post types", function () {
+  test("Config includes a media endpoint and the supported post types", function () {
     const config = res.getBody();
     expect(config["media-endpoint"]).to.be.a("string").and.not.empty;
-    expect(config["post-types"]).to.be.an("array").with.lengthOf(5);
+    expect(config["post-types"]).to.be.an("array").with.length.of.at.least(5);
   });
 
   test("Config names the token's Site as its only destination", function () {

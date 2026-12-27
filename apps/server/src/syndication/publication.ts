@@ -24,6 +24,10 @@ export function publication(db: D1Database, postId: string) {
     .first<Publication>();
 }
 
+// A post's wait starts once its uploaded videos can play.
+const videoUnfinished = `EXISTS(SELECT 1 FROM post_videos v
+  WHERE v.post_id=publication_waits.post_id AND v.status!='ready')`;
+
 export async function failWait(db: D1Database, job: Job, error: string) {
   await db
     .prepare(`UPDATE publication_waits SET status='failed',error=?,updated_at=?
@@ -39,7 +43,7 @@ export async function expireWaits(db: D1Database, now: number) {
     db
       .prepare(`UPDATE publication_waits SET status='failed',updated_at=?,error=CASE
       WHEN attempt=0 THEN 'Permalink checks did not start.' ELSE ? END
-      WHERE status='waiting' AND started_at<?`)
+      WHERE status='waiting' AND started_at<? AND NOT (attempt=0 AND ${videoUnfinished})`)
       .bind(stamp, timeoutMessage, new Date(now - windowMs - 8000).toISOString()),
     db
       .prepare("DELETE FROM publication_events WHERE received_at<?")
@@ -50,14 +54,24 @@ export async function expireWaits(db: D1Database, now: number) {
 export async function startWait(env: Bindings, post: PostRecord, retryAttempt?: number) {
   if (post.deletedAt || post.status !== "published") return false;
   const now = new Date().toISOString();
+  const held = new Date(Date.now() - 60_000).toISOString();
   const statement =
     retryAttempt === undefined
-      ? env.DB.prepare(`UPDATE publication_waits SET attempt=1 WHERE post_id=? AND status='waiting'
-      AND attempt=0 RETURNING attempt`).bind(post.id)
+      ? // Restart the clock for a post that was held for its video.
+        env.DB.prepare(`UPDATE publication_waits SET attempt=1,
+      started_at=CASE WHEN started_at<? THEN ? ELSE started_at END WHERE post_id=? AND status='waiting'
+      AND attempt=0 AND NOT ${videoUnfinished} RETURNING attempt`).bind(held, now, post.id)
       : env.DB.prepare(`UPDATE publication_waits SET status='waiting',attempt=attempt+1,started_at=?,updated_at=?,
       source=(SELECT source FROM publication_sources WHERE site_id=?),last_event_at=NULL,error=NULL
       WHERE post_id=? AND status='failed' AND attempt=? AND EXISTS(SELECT 1 FROM site_destinations WHERE site_id=?)
-      RETURNING attempt`).bind(now, now, post.siteId, post.id, retryAttempt, post.siteId);
+      AND NOT ${videoUnfinished} RETURNING attempt`).bind(
+          now,
+          now,
+          post.siteId,
+          post.id,
+          retryAttempt,
+          post.siteId,
+        );
   const row = await statement.first<{ attempt: number }>();
   if (!row) return false;
   const job = { postId: post.id, attempt: row.attempt };
@@ -175,7 +189,7 @@ export async function deploymentSucceeded(env: Bindings, event: Deployment, onRe
   const started = new Date(event.startedAt).toISOString();
   // Claim the event and its waits atomically. A failed claim can be redelivered.
   const claims = await env.DB.batch<Job>([
-    env.DB.prepare(`UPDATE publication_waits SET last_event_at=? WHERE status='waiting'
+    env.DB.prepare(`UPDATE publication_waits SET last_event_at=? WHERE status='waiting' AND NOT ${videoUnfinished}
     AND source=? AND started_at<=? AND started_at>=? AND (last_event_at IS NULL OR last_event_at<?)
     AND NOT EXISTS(SELECT 1 FROM publication_events WHERE source=? AND event_id=?)
     AND EXISTS(SELECT 1 FROM posts p JOIN publication_sources s ON p.site_id=s.site_id
