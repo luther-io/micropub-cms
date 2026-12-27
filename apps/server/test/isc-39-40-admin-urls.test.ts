@@ -117,8 +117,9 @@ describe("server/ISC-39 & server/ISC-40: handle-based admin URLs", () => {
     expect(create.status).toBe(201);
 
     const home = await get(app, owner, "/admin/sites/garden/");
-    expect(home.status).toBe(200);
-    const homeHtml = await home.text();
+    expect(home.status).toBe(302);
+    expect(home.headers.get("location")).toBe("/admin/sites/garden/posts/");
+    const homeHtml = await (await get(app, owner, "/admin/sites/garden/posts/")).text();
     expect(homeHtml).toContain('href="/admin/sites/garden/posts/"');
     expect(homeHtml).toContain('href="/admin/sites/garden/media/"');
     expect(homeHtml).toContain('href="/admin/sites/garden/tokens/"');

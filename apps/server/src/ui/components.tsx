@@ -203,34 +203,64 @@ const UI_RUNTIME_SCRIPT = [
   '  window.addEventListener("beforeunload",function(event){',
   "    if(dirtyForms.size>0){event.preventDefault();}",
   "  });",
-  '  var backfill=document.querySelector("form[data-location-backfill]");',
-  '  if(backfill)backfill.addEventListener("submit",async function(event){',
-  "    event.preventDefault();",
-  '    var button=backfill.querySelector("button");',
-  '    var progress=document.getElementById("location-backfill-help");',
-  "    if(button.disabled)return;",
-  "    button.disabled=true;",
-  '    progress.textContent="Checking photos for GPS data… Keep this page open.";',
-  "    var checked=0,saved=0;",
-  "    try{",
-  "      while(true){",
-  '        var response=await fetch(backfill.action,{method:"POST",body:new FormData(backfill),headers:{Accept:"application/json"},redirect:"manual"});',
-  "        if(!response.ok)throw new Error();",
-  "        var batch=await response.json();",
-  "        checked+=batch.processed+batch.skipped+batch.failed;",
-  "        saved+=batch.processed;",
-  '        if(batch.status!=="more"){',
-  "          location.search=batch.search;",
-  "          return;",
-  "        }",
-  "        backfill.elements.after.value=batch.next;",
-  '        backfill.elements.partial.value=batch.partial?"1":"0";',
-  '        progress.textContent="Checked "+checked+" photos. Saved "+saved+" locations. Keep this page open.";',
-  "      }",
-  "    }catch{",
-  '      progress.textContent="Backfill interrupted. Saved locations are safe. Reload Media and try again.";',
-  "      button.disabled=false;",
+  '  var backfills=Array.from(document.querySelectorAll("form[data-backfill]"));',
+  "  backfills.forEach(function(form){",
+  '    var button=form.querySelector("button");',
+  "    var label=button.textContent;",
+  '    var status=document.getElementById("backfill-status");',
+  '    var bar=document.getElementById("backfill-progress");',
+  '    var media=form.dataset.backfill==="media";',
+  "    var checked=0,updated=0,failed=0,total=Number(form.dataset.total);",
+  "    function setBusy(busy){",
+  '      backfills.forEach(function(f){f.querySelector("button").disabled=busy;});',
+  "      bar.hidden=!busy;",
+  "      if(busy){dirtyForms.add(form);}else{dirtyForms.delete(form);}",
   "    }",
+  '    function count(){return media?checked+" of "+total+" photos":checked+" photos";}',
+  '    form.addEventListener("submit",async function(event){',
+  "      event.preventDefault();",
+  "      if(button.disabled){return;}",
+  "      setBusy(true);",
+  '      button.textContent="Backfilling\u2026";',
+  '      if(media){bar.max=total;bar.value=checked;}else{bar.removeAttribute("value");}',
+  '      status.textContent="Backfill started. Checked "+count()+". Keep this page open.";',
+  '      bar.scrollIntoView({block:"nearest"});',
+  "      try{",
+  "        while(true){",
+  "          var data=new FormData(form);",
+  '          data.set("batch","1");',
+  '          var response=await fetch(form.action,{method:"POST",body:data,headers:{Accept:"application/json"},redirect:"manual"});',
+  "          if(!response.ok){throw new Error();}",
+  "          var batch=await response.json();",
+  "          updated+=batch.processed;",
+  "          failed+=batch.failed;",
+  "          if(media){",
+  "            checked=batch.checked;",
+  "            total=batch.total;",
+  "            bar.max=total;",
+  "            bar.value=checked;",
+  "          }else{",
+  "            checked+=batch.processed+batch.skipped+batch.failed;",
+  '            if(batch.status!=="more"){',
+  "              dirtyForms.delete(form);",
+  "              location.search=batch.search;",
+  "              return;",
+  "            }",
+  '            form.elements.partial.value=batch.partial?"1":"0";',
+  "          }",
+  '          form.elements.after.value=batch.next||"";',
+  "          if(media&&!batch.next){break;}",
+  '          status.textContent="Checked "+count()+". "+(media?"Updated ":"Saved locations for ")+updated+". Keep this page open.";',
+  "        }",
+  '        status.textContent="Backfill finished. Checked "+count()+" and updated "+updated+"."+(failed?" "+failed+" could not be updated. Run it again to retry.":"");',
+  "        checked=updated=failed=0;",
+  "        button.textContent=label;",
+  "      }catch{",
+  '        status.textContent="Backfill stopped after "+count()+". Finished photos are saved. Choose Continue Backfill, or reload Media if it stops again.";',
+  '        button.textContent="Continue Backfill";',
+  "      }",
+  "      setBusy(false);",
+  "    });",
   "  });",
   '  var rtf=typeof Intl!=="undefined"&&typeof Intl.RelativeTimeFormat==="function"?new Intl.RelativeTimeFormat(undefined,{numeric:"auto"}):null;',
   '  var dtf=typeof Intl!=="undefined"&&typeof Intl.DateTimeFormat==="function"?new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"}):null;',
@@ -409,6 +439,21 @@ export function GitHubIcon() {
 /** Renders a full HTML5 document string with leading `<!doctype html>`. */
 export function renderDocument(node: Child): string {
   return `<!doctype html>\n${String(node)}`;
+}
+
+/** Trail of links to the current page, which comes last and has no link. */
+export function Breadcrumb({ items }: { items: ReadonlyArray<{ label: string; href?: string }> }) {
+  return (
+    <nav aria-label="Breadcrumb">
+      <ol class="breadcrumb">
+        {items.map(({ label, href }) => (
+          <li key={label}>
+            {href ? <a href={href}>{label}</a> : <span aria-current="page">{label}</span>}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
 }
 
 /** Displays a user-facing status banner (`info`, `success`, or `error`). */
