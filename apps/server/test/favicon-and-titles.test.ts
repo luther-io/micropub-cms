@@ -94,10 +94,8 @@ describe("favicon and page titles", () => {
         renderMintedTokenPage({
           plaintext: "secret",
           record,
-          siteLabel: "Notes",
-          backHref: "/admin/sites/site-1/tokens",
+          site,
           serverBaseUrl: "http://localhost:8787",
-          siteUrl: "https://notes.example.com",
           csrfToken: "x",
         }),
       ),

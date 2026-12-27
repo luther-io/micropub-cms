@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings } from "../src/env";
+import { D1PostRepository } from "../src/posts/post-repo";
 import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } from "./helpers";
 
 const testEnv = env as unknown as Bindings;
@@ -298,6 +299,8 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(html).toMatch(/data-preview-dialog="media-preview-/);
     expect(html).toMatch(/<dialog id="media-preview-/);
     expect(html).toContain(`action="/admin/sites/${siteA.slug}/media/backfill/"`);
+    // Firefox otherwise keeps the button disabled when Media is reloaded during a backfill.
+    expect(html).toMatch(/<button[^>]*aria-describedby="backfill-status"[^>]*autocomplete="off"/);
     expect(html).toContain("image/webp ·");
     expect(html).toContain("Page 1 of 1 · 2 images");
     expect(html).not.toContain(otherSiteUrl);
@@ -426,21 +429,54 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
 
   it("admin-ui/ISC-6: puts each Site's sections in the same navigation with the current section selected", async () => {
     const { siteA, siteB, page } = await seed();
-    const sections = ["posts", "media", "tokens"];
+    const sections = ["posts", "media", "tokens", "edit"];
     const sitesHtml = await (await page("/admin/sites")).text();
     expect(sitesHtml).not.toContain('href="/admin/tokens"');
     for (const site of [siteA, siteB]) {
       expect(sitesHtml).toContain(`href="/admin/sites/${site.slug}/tokens/"`);
       for (const active of sections) {
         const html = await (await page(`/admin/sites/${site.slug}/${active}/`)).text();
-        expect(html).toContain('aria-label="Site content"');
-        expect(html).toContain(`<span>${site.slug === siteA.slug ? "Site A" : "Site B"}</span>`);
-        expect(html).not.toContain(`href="/admin/sites/${site.slug}/">`);
+        expect(html).toContain('aria-label="Site sections"');
+        const name = site.slug === siteA.slug ? "Site A" : "Site B";
+        const label = { posts: "Posts", media: "Media", tokens: "Tokens", edit: "Details" }[active];
+        expect(html).toContain(
+          `<ol class="breadcrumb"><li><a href="/admin/sites">Sites</a></li><li><a href="/admin/sites/${site.slug}/posts/">${name}</a></li><li><span aria-current="page">${label}</span></li></ol>`,
+        );
         for (const section of sections) {
           const link = `href="/admin/sites/${site.slug}/${section}/" class="filter-pill"`;
-          expect(html).toContain(section === active ? `${link} aria-current="true"` : `${link}>`);
+          expect(html).toContain(section === active ? `${link} aria-current="page"` : `${link}>`);
         }
       }
+      const overview = await page(`/admin/sites/${site.slug}/`);
+      expect(overview.status).toBe(302);
+      expect(overview.headers.get("location")).toBe(`/admin/sites/${site.slug}/posts/`);
     }
+  });
+
+  it("admin-ui/ISC-6: returns from a Post to the list page it was opened from", async () => {
+    const { siteA, page } = await seed();
+    const posts = new D1PostRepository(testEnv.DB);
+    for (let i = 0; i < 60; i++) {
+      await posts.create({
+        siteId: siteA.id,
+        type: "note",
+        slug: `n-${i}`,
+        canonicalUrl: `${siteA.siteUrl}/notes/n-${i}/`,
+        status: "published",
+        content: `Note ${i}`,
+        contentFormat: "markdown",
+        photos: [],
+        tags: [],
+        publishedAt: new Date(1_790_000_000_000 + i).toISOString(),
+      });
+    }
+    const base = `/admin/sites/${siteA.slug}/posts/`;
+    const list = await (await page(`${base}?page=2`)).text();
+    const detail = list.match(/class="viewer-title" href="([^"]+)"/)![1]!;
+    expect(detail).toMatch(/\/note\/n-\d+\/\?page=2$/);
+    const html = await (await page(detail)).text();
+    expect(html).toContain(`<li><a href="${base}?page=2">Posts</a></li>`);
+    expect(html).toContain(`<a href="${base}" class="filter-pill" aria-current="true">Posts</a>`);
+    expect(html).toMatch(/<li><span aria-current="page">Note \d+<\/span><\/li><\/ol>/);
   });
 });

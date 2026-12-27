@@ -491,6 +491,10 @@ export interface MediaBackfillSummary {
   processed: number;
   skipped: number;
   failed: number;
+  /** Assets passed so far, counted from the first one. */
+  checked: number;
+  /** Pass as `after` to continue, or `null` when every asset was checked. */
+  next: string | null;
 }
 
 function isAssetFullyBackfilled(asset: MediaAssetRecord): boolean {
@@ -504,6 +508,7 @@ function isAssetFullyBackfilled(asset: MediaAssetRecord): boolean {
 /**
  * Generate missing WebP Display Variants, correct swapped sizes, and extract camera/capture EXIF
  * for a Site's existing uploads, keeping existing URLs and making zero external network calls.
+ * With `limit`, stops after that many assets needed work so a large Site fits in several requests.
  */
 export async function backfillSiteMediaAssets(deps: {
   site: SiteRecord;
@@ -511,6 +516,8 @@ export async function backfillSiteMediaAssets(deps: {
   mediaStore: MediaStore;
   originalsStore: MediaStore;
   imageProcessor: ImageProcessor;
+  after?: string;
+  limit?: number;
 }): Promise<MediaBackfillSummary> {
   const { site, mediaRepo, mediaStore, originalsStore, imageProcessor } = deps;
   const assets = await mediaRepo.listAllBySite(site.id);
@@ -518,8 +525,12 @@ export async function backfillSiteMediaAssets(deps: {
   let processed = 0;
   let skipped = 0;
   let failed = 0;
+  // Oldest first, so new uploads join the end and an unknown cursor starts over.
+  let checked = assets.findIndex((asset) => asset.id === deps.after) + 1;
 
-  for (const asset of assets) {
+  for (const asset of assets.slice(checked)) {
+    if (processed + failed >= (deps.limit ?? Infinity)) break;
+    checked++;
     if (isAssetFullyBackfilled(asset)) {
       skipped++;
       continue;
@@ -588,5 +599,7 @@ export async function backfillSiteMediaAssets(deps: {
     processed,
     skipped,
     failed,
+    checked,
+    next: checked < assets.length ? assets[checked - 1]!.id : null,
   };
 }

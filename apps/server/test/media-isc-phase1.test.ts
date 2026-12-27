@@ -1115,6 +1115,50 @@ describe("Image Handling", () => {
     },
   );
 
+  it("backfills in batches that report progress and pass over failures", async () => {
+    const { app, site, cookieHeader, csrfToken, uploadFile } = await seedSite();
+    for (let i = 0; i < 8; i++) {
+      const png = buildSolidPngBytes({ width: 20, height: 10, seed: `batch-${i}` });
+      await uploadFile(new File([png], `${i}.png`, { type: "image/png" }));
+    }
+    const rows = await testEnv.DB.prepare(
+      "SELECT id, original_r2_key FROM media_assets ORDER BY created_at, rowid",
+    ).all<{ id: string; original_r2_key: string }>();
+    const ids = rows.results.map((row) => row.id);
+    // Photo 0 is up to date, photo 1 has lost its original, and the rest need work.
+    await testEnv.DB.prepare("UPDATE media_assets SET exif_json = NULL WHERE id <> ?")
+      .bind(ids[0])
+      .run();
+    await testEnv.MEDIA_ORIGINALS.delete(rows.results[1]!.original_r2_key);
+    const batch = async (after: string) => {
+      const res = await app.fetch(
+        new Request(`http://localhost:8787/admin/sites/${site.slug}/media/backfill/`, {
+          method: "POST",
+          headers: { Cookie: cookieHeader, Accept: "application/json" },
+          body: new URLSearchParams({
+            csrf_token: csrfToken,
+            site_id: site.id,
+            batch: "1",
+            after,
+          }),
+        }),
+        testEnv,
+      );
+      return res.json();
+    };
+    expect(await batch("")).toMatchObject({
+      total: 8,
+      processed: 2,
+      skipped: 1,
+      failed: 1,
+      checked: 4,
+      next: ids[3],
+    });
+    expect(await batch(ids[3]!)).toMatchObject({ processed: 3, checked: 7, next: ids[6] });
+    expect(await batch(ids[6]!)).toMatchObject({ processed: 1, checked: 8, next: null });
+    expect(await batch("")).toMatchObject({ processed: 0, skipped: 7, failed: 1, next: null });
+  });
+
   it("media/ISC-3: fails cleanly without exposing raw original when default 960 px variant fails, and succeeds when 480 or 1600 fails", async () => {
     let failWidths = new Set<number>([960]);
     const { site, readToken, uploadFile, app } = await seedSite({
@@ -1583,6 +1627,8 @@ describe("Image Handling", () => {
       processed: 0,
       skipped: 1,
       failed: 0,
+      checked: 1,
+      next: null,
     });
     expect(inspectCalls).toBe(inspectCountBeforeRerun);
   });

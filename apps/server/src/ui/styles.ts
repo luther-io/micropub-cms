@@ -1107,7 +1107,7 @@ details.edit-drawer[open] > summary {
   text-decoration: none;
 }
 
-.filter-pill[aria-current="true"] {
+.filter-pill[aria-current] {
   background: var(--glass-pill-bg);
   color: var(--text);
   font-weight: 600;
@@ -1378,10 +1378,29 @@ dialog .actions {
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
   flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 0.85rem;
   color: var(--text-muted);
+}
+
+.breadcrumb li {
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb li + li::before {
+  content: "/" / "";
+  margin-inline: 0.4rem;
+}
+
+.backfill progress {
+  width: 100%;
+  accent-color: var(--accent);
 }
 
 .viewer-toolbar {

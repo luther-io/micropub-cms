@@ -1,3 +1,4 @@
+import type { Child } from "hono/jsx";
 import type { MediaExif } from "../media/exif";
 import type { MediaLocation } from "../media/location";
 import { DISPLAY_VARIANT_TIERS } from "../media/image-processor";
@@ -6,7 +7,7 @@ import type { MediaRights, MediaRightsField } from "../media/rights";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
 import type { DeliverySummary } from "../syndication/dispatch";
-import { AdminDialog, DialogClose, PageShell, renderDocument } from "./components";
+import { AdminDialog, Breadcrumb, DialogClose, PageShell, renderDocument } from "./components";
 import type { NoticeBanner } from "./notices";
 
 /** Page position for a read-only viewer list. */
@@ -74,7 +75,7 @@ function RelativeTime({ iso }: { iso: string }) {
 }
 
 /** Section of a Site's admin sub-pages. */
-export type SiteSection = "posts" | "media" | "tokens";
+export type SiteSection = "posts" | "media" | "tokens" | "edit";
 
 /** Admin path of a Site's sub-page section, keyed by handle with a trailing slash. */
 export function siteViewerPath(handle: string, section?: SiteSection): string {
@@ -82,80 +83,73 @@ export function siteViewerPath(handle: string, section?: SiteSection): string {
   return section ? `${base}${section}/` : base;
 }
 
+const pageQuery = (page: number) => (page > 1 ? `?page=${page}` : "");
+
+/** Admin path of a Post, remembering the list page it was opened from. */
+export function postDetailPath(
+  handle: string,
+  post: Pick<PostRecord, "type" | "slug">,
+  listPage = 1,
+): string {
+  const posts = siteViewerPath(handle, "posts");
+  return `${posts}${post.type}/${encodeURIComponent(post.slug)}/${pageQuery(listPage)}`;
+}
+
 const SITE_SECTIONS: ReadonlyArray<{ key: SiteSection; label: string }> = [
   { key: "posts", label: "Posts" },
   { key: "media", label: "Media" },
   { key: "tokens", label: "Tokens" },
+  { key: "edit", label: "Details" },
 ];
 
-/** Breadcrumb, heading, and Posts/Media/Tokens tabs shared by a Site's sub-pages. */
+/** Breadcrumb, section tabs, and heading shared by a Site's sub-pages. */
 export function SiteViewerHeader({
   site,
   active,
   subtitle,
-  heading = site.name,
+  heading,
+  parentPage,
 }: {
   site: SiteRecord;
-  active?: SiteSection;
-  subtitle?: string;
-  heading?: string;
+  active: SiteSection;
+  subtitle?: Child;
+  heading: string;
+  /** Set on a page below the section: the section's list page to return to. */
+  parentPage?: number;
 }) {
+  const section = SITE_SECTIONS.find(({ key }) => key === active)!;
+  const sectionHref = siteViewerPath(site.slug, active);
   return (
     <div class="page-header">
-      <nav class="breadcrumb" aria-label="Breadcrumb">
-        <a href="/admin/sites">Sites</a>
-        <span aria-hidden="true">/</span>
-        <span>{site.name}</span>
-      </nav>
       <div class="page-header-row">
-        <div>
-          <h1>{heading}</h1>
-          {subtitle && <p class="subtitle">{subtitle}</p>}
-        </div>
-        <nav class="filter-bar" aria-label="Site content">
-          {SITE_SECTIONS.map((section) => (
+        <Breadcrumb
+          items={[
+            { label: "Sites", href: "/admin/sites" },
+            { label: site.name, href: siteViewerPath(site.slug, "posts") },
+            ...(parentPage === undefined
+              ? [{ label: section.label }]
+              : [
+                  { label: section.label, href: `${sectionHref}${pageQuery(parentPage)}` },
+                  { label: heading },
+                ]),
+          ]}
+        />
+        <nav class="filter-bar" aria-label="Site sections">
+          {SITE_SECTIONS.map(({ key, label }) => (
             <a
-              key={section.key}
-              href={siteViewerPath(site.slug, section.key)}
+              key={key}
+              href={siteViewerPath(site.slug, key)}
               class="filter-pill"
-              aria-current={active === section.key ? "true" : undefined}
+              aria-current={key !== active ? undefined : parentPage === undefined ? "page" : "true"}
             >
-              {section.label}
+              {label}
             </a>
           ))}
         </nav>
       </div>
+      <h1>{heading}</h1>
+      {subtitle && <div class="subtitle">{subtitle}</div>}
     </div>
-  );
-}
-
-export function renderAdminSitePage({
-  site,
-  csrfToken,
-  showSettings,
-}: {
-  site: SiteRecord;
-  csrfToken: string;
-  showSettings: boolean;
-}): string {
-  return renderDocument(
-    <PageShell
-      title={`${site.name} — Micropub CMS`}
-      showNav
-      activeNav="sites"
-      showSettings={showSettings}
-      csrfToken={csrfToken}
-    >
-      <SiteViewerHeader site={site} subtitle="Browse this site's content and manage access." />
-      <section class="panel" aria-labelledby="site-publishing-heading">
-        <div class="panel-header">
-          <h2 id="site-publishing-heading">Published site URL</h2>
-        </div>
-        <div class="panel-body">
-          <ExternalLink href={site.siteUrl} />
-        </div>
-      </section>
-    </PageShell>,
   );
 }
 
@@ -294,7 +288,7 @@ export function AdminPostsPage({
         ) : (
           <div class="token-list">
             {posts.map((post) => {
-              const details = `${basePath}${post.type}/${encodeURIComponent(post.slug)}/`;
+              const details = postDetailPath(site.slug, post, paging.page);
               const rows = summaries.get(post.id);
               return (
                 <article key={post.id} class="token-item">
@@ -354,6 +348,8 @@ export interface AdminPostDetailPageProps {
   deliveries?: import("../syndication/dispatch").Delivery[];
   site: SiteRecord;
   post: PostRecord;
+  /** The Posts page this Post was opened from. */
+  listPage?: number;
   csrfToken: string;
   showSettings?: boolean;
 }
@@ -381,6 +377,7 @@ export function AdminPostDetailPage({
   deliveries = [],
   site,
   post,
+  listPage = 1,
   csrfToken,
   showSettings = false,
 }: AdminPostDetailPageProps) {
@@ -392,15 +389,17 @@ export function AdminPostDetailPage({
       showSettings={showSettings}
       csrfToken={csrfToken}
     >
-      <SiteViewerHeader site={site} active="posts" heading={postHeading(post)} />
+      <SiteViewerHeader
+        site={site}
+        active="posts"
+        heading={postHeading(post)}
+        parentPage={listPage}
+      />
       <div class="viewer-toolbar">
         <div class="token-title-row">
           <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
           <PostStatusTag post={post} />
         </div>
-        <a class="btn btn-sm btn-secondary" href={siteViewerPath(site.slug, "posts")}>
-          Back to posts
-        </a>
       </div>
 
       {publication &&
@@ -440,6 +439,7 @@ export function AdminPostDetailPage({
                     <input type="hidden" name="csrf_token" value={csrfToken} />
                     <input type="hidden" name="site_id" value={site.id} />
                     <input type="hidden" name="post_id" value={post.id} />
+                    <input type="hidden" name="page" value={listPage} />
                     <input type="hidden" name="destination" value={result.destination} />
                     <input type="hidden" name="attempt" value={result.attempt} />
                     <button type="submit" class="btn btn-secondary">
@@ -709,10 +709,21 @@ export function AdminMediaPage({
           <h2 id="media-heading">Media</h2>
           {paging.total > 0 && (
             <div class="actions">
-              <form method="post" action={`${basePath}backfill/`}>
+              <form
+                method="post"
+                action={`${basePath}backfill/`}
+                data-backfill="media"
+                data-total={paging.total}
+              >
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 <input type="hidden" name="site_id" value={site.id} />
-                <button type="submit" class="btn btn-sm btn-secondary">
+                <input type="hidden" name="after" value="" />
+                <button
+                  type="submit"
+                  class="btn btn-sm btn-secondary"
+                  aria-describedby="backfill-status"
+                  autocomplete="off"
+                >
                   Backfill WebP &amp; EXIF
                 </button>
               </form>
@@ -720,7 +731,7 @@ export function AdminMediaPage({
                 <form
                   method="post"
                   action={`${basePath}backfill-locations/`}
-                  data-location-backfill=""
+                  data-backfill="locations"
                 >
                   <input type="hidden" name="csrf_token" value={csrfToken} />
                   <input type="hidden" name="site_id" value={site.id} />
@@ -733,7 +744,8 @@ export function AdminMediaPage({
                   <button
                     type="submit"
                     class="btn btn-sm btn-secondary"
-                    aria-describedby="location-backfill-help"
+                    aria-describedby="backfill-status"
+                    autocomplete="off"
                   >
                     {locationBackfill.after ? "Continue Location Backfill" : "Backfill Locations"}
                   </button>
@@ -742,13 +754,15 @@ export function AdminMediaPage({
             </div>
           )}
         </div>
-        {locationBackfill && paging.total > 0 && (
-          <p class="panel-body muted">
-            <output id="location-backfill-help">
-              Backfill Locations sends GPS coordinates from older photos without a saved location to
-              Maps.co.
+        {paging.total > 0 && (
+          <div class="panel-body stack-sm backfill">
+            <output id="backfill-status" class="muted">
+              Backfill WebP &amp; EXIF adds missing image sizes and camera details to older photos.
+              {locationBackfill &&
+                " Backfill Locations sends GPS coordinates from older photos without a saved location to Maps.co."}
             </output>
-          </p>
+            <progress id="backfill-progress" aria-label="Backfill progress" hidden></progress>
+          </div>
         )}
         {assets.length === 0 ? (
           <p class="empty-state">No images on this site yet.</p>

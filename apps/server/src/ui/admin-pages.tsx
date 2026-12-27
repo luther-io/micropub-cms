@@ -366,16 +366,17 @@ export function renderAdminSiteEditPage({
       showSettings={showSettings}
       csrfToken={csrfToken}
     >
-      <div class="page-header">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <a href="/admin/sites">Sites</a>
-        </nav>
-        <h1>Edit site details</h1>
-        <div class="site-title-row">
-          <span class="subtitle">{site.name}</span>
-          {site.isDefault && <span class="tag tag-accent">Default</span>}
-        </div>
-      </div>
+      <SiteViewerHeader
+        site={site}
+        active="edit"
+        heading="Edit site details"
+        subtitle={
+          <div class="site-title-row">
+            <span>{site.name}</span>
+            {site.isDefault && <span class="tag tag-accent">Default</span>}
+          </div>
+        }
+      />
       {error && <StatusBanner notice={{ tone: "error", text: error }} />}
       <form
         class="panel"
@@ -937,12 +938,8 @@ export function renderAdminTokensPage(props: AdminTokensPageProps): string {
 export interface MintedTokenPageProps {
   plaintext: string;
   record: AccessTokenRecord;
-  siteLabel: string;
-  /** The token's Site Tokens page. */
-  backHref: string;
+  site: SiteRecord;
   serverBaseUrl: string;
-  /** The Site's published URL; the loader's MPCMS_SITE value. */
-  siteUrl: string;
   csrfToken: string;
   showSettings?: boolean;
 }
@@ -951,10 +948,8 @@ export interface MintedTokenPageProps {
 export function MintedTokenPage({
   plaintext,
   record,
-  siteLabel,
-  backHref,
+  site,
   serverBaseUrl,
-  siteUrl,
   csrfToken,
   showSettings = false,
 }: MintedTokenPageProps) {
@@ -966,10 +961,13 @@ export function MintedTokenPage({
       showSettings={showSettings}
       csrfToken={csrfToken}
     >
-      <div class="page-header">
-        <h1>Access token created</h1>
-        <p class="subtitle">Store this Bearer token securely in your client or CI environment.</p>
-      </div>
+      <SiteViewerHeader
+        site={site}
+        active="tokens"
+        heading="Access token created"
+        subtitle="Store this Bearer token securely in your client or CI environment."
+        parentPage={1}
+      />
 
       <div class="notice notice-warning" role="alert">
         <span>
@@ -1006,7 +1004,7 @@ export function MintedTokenPage({
           </div>
           <div class="kv-row">
             <div class="kv-label">Site</div>
-            <div class="kv-value">{siteLabel}</div>
+            <div class="kv-value">{site.name}</div>
           </div>
         </div>
 
@@ -1014,14 +1012,14 @@ export function MintedTokenPage({
           <h2 id="minted-endpoints-heading">Endpoints for this token</h2>
           <ConnectionDetails
             serverBaseUrl={serverBaseUrl}
-            siteUrl={siteUrl}
+            siteUrl={site.siteUrl}
             idPrefix="minted"
             kinds={["micropub", "media", "site", "base"]}
           />
         </div>
 
         <div class="panel-footer">
-          <a href={backHref} class="btn btn-secondary">
+          <a href={siteViewerPath(site.slug, "tokens")} class="btn btn-secondary">
             Back to access tokens
           </a>
         </div>

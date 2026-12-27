@@ -62,7 +62,7 @@ import {
   type SiteFormValues,
   type TokenStatusFilter,
 } from "../ui";
-import { renderAdminSitePage, siteViewerPath, type MediaRightsForm } from "../ui/viewer-pages";
+import { postDetailPath, siteViewerPath, type MediaRightsForm } from "../ui/viewer-pages";
 import { connection, saveConnection, verifyConnection } from "../syndication/account";
 import {
   authorizeThreads,
@@ -90,6 +90,9 @@ function parseTokenStatusFilter(raw: string | undefined): TokenStatusFilter {
 
 const VIEWER_POSTS_PER_PAGE = 25;
 const VIEWER_MEDIA_PER_PAGE = 48;
+
+/** Photos to process per request. Each one reads its original and can generate four images. */
+const MEDIA_BACKFILL_BATCH = 3;
 
 function parsePageNumber(raw: string | undefined): number {
   const page = Number.parseInt(raw ?? "1", 10);
@@ -732,8 +735,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   app.get("/admin/sites/:handle/", async (c) => {
     const site = c.get("site");
     if (prefersJson(c)) return c.json({ site });
-    const pageProps = await adminPageProps(c);
-    return c.html(renderAdminSitePage({ site, ...pageProps }));
+    return c.redirect(siteViewerPath(site.slug, "posts"), 302);
   });
 
   app.get("/admin/sites/:handle/posts/", async (c) => {
@@ -794,7 +796,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         : retryDelivery(c.env, post, destination, attempt)))
     )
       return c.text("Cannot retry. Check the post status and sharing settings in Edit Site.", 409);
-    return c.redirect(`${path}${post.type}/${encodeURIComponent(post.slug)}/`, 303);
+    const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
+    return c.redirect(postDetailPath(site.slug, post, page), 303);
   });
 
   app.get("/admin/sites/:handle/posts/:type/:slug/", async (c) => {
@@ -822,6 +825,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         post,
         publication: await publication(c.env.DB, post.id),
         deliveries: await deliveries(c.env.DB, post.id),
+        listPage: parsePageNumber(c.req.query("page")),
         ...pageProps,
       }),
     );
@@ -974,12 +978,18 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   app.post("/admin/sites/:handle/media/backfill/", async (c) => {
     const site = c.get("site");
     const isJsonBody = (c.req.header("Content-Type") ?? "").includes("application/json");
+    const body = isJsonBody ? {} : await c.req.parseBody();
     const summary = await backfillSiteMediaAssets({
       site,
       mediaRepo: getAppRepos(c).media,
       mediaStore: getMediaStore(c),
       originalsStore: getOriginalsStore(c),
       imageProcessor: getImageProcessor(c),
+      // The Media page asks for small batches so it can show progress.
+      ...(body.batch === "1" && {
+        after: typeof body.after === "string" ? body.after : undefined,
+        limit: MEDIA_BACKFILL_BATCH,
+      }),
     });
 
     if (wantsJsonResponse(c, isJsonBody)) {
@@ -1052,10 +1062,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         renderMintedTokenPage({
           plaintext,
           record,
-          siteLabel: site.name,
-          backHref: siteTokensPath(site.slug),
+          site,
           serverBaseUrl: config.serverBaseUrl,
-          siteUrl: site.siteUrl,
           ...pageProps,
         }),
         201,
