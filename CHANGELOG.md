@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.26](https://github.com/luther-io/micropub-cms/compare/v0.0.25...v0.0.26) (2026-12-27)
+
+
+### Features
+
+* **admin:** show backfill progress and add breadcrumbs to Site pages ([5e622f9](https://github.com/luther-io/micropub-cms/commit/5e622f99ed203c97e67d688b96811118aa2fb399))
+* **admin:** show backfill progress and add breadcrumbs to Site pages ([2272e04](https://github.com/luther-io/micropub-cms/commit/2272e041168172aeca6d9e8b9e2baa508fddb672))
+
 ## [0.0.25](https://github.com/luther-io/micropub-cms/compare/v0.0.24...v0.0.25) (2026-12-26)
 
 
