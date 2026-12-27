@@ -448,7 +448,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
           responses: {
             "200": {
               description:
-                "Media assets for the target site with paging metadata. `rights` holds nullable `creator`, `copyrightNotice`, `licenseUrl` and `sourceUrl` fields; when `rights` is `null`, the Site owner's default applies.",
+                "Media assets for the target site with paging metadata. `rights` holds nullable `creator`, `copyrightNotice`, `licenseUrl` and `sourceUrl` fields; when `rights` is `null`, the Site owner's default applies. Videos also have a `status` (`processing`, `ready` or `failed`) and a nullable `duration` in seconds, and their `variants` are poster images.",
               content: {
                 "application/json": {
                   example: {
@@ -521,9 +521,9 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
         },
         post: {
           tags: ["Media"],
-          summary: "Upload an image (JPEG, PNG, WebP, GIF, or AVIF up to 20 MB)",
+          summary: "Upload an image (JPEG, PNG, WebP, GIF, or AVIF up to 20 MB) or a video",
           description:
-            "Requires the media or create scope. Identical bytes uploaded to the same site return the existing asset.",
+            "Requires the media or create scope. Identical bytes uploaded to the same site return the existing asset. Servers with video conversion turned on also accept MP4 and MOV files up to 90 MB; the returned URL works once the video is converted.",
           security: [{ bearerAuth: [] }],
           requestBody: {
             required: true,
@@ -548,7 +548,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
             "400": { description: "Missing file part or unsupported media type" },
             "401": { description: "Unauthorized" },
             "403": { description: "Forbidden" },
-            "413": { description: "File exceeds 20 MB" },
+            "413": { description: "Image exceeds 20 MB or video exceeds 90 MB" },
           },
         },
       },
@@ -558,7 +558,9 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
           summary: "Serve a stored media asset (public, immutable)",
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
           responses: {
-            "200": { description: "Image bytes with immutable cache headers" },
+            "200": { description: "File bytes with immutable cache headers" },
+            "206": { description: "The requested byte range" },
+            "416": { description: "Range starts past the end of the file" },
             "404": { description: "Not found" },
           },
         },

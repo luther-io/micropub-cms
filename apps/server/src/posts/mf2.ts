@@ -8,6 +8,7 @@ import {
   type PostStatus,
   type PostType,
   type UpdatePostInput,
+  type VideoItem,
 } from "./types";
 
 export interface MicroformatsEntry {
@@ -37,6 +38,9 @@ export function toMicroformatsEntry(post: PostRecord): MicroformatsEntry {
   }
   if (post.photos.length > 0) {
     properties.photo = post.photos.map((p) => (p.alt ? { value: p.value, alt: p.alt } : p.value));
+  }
+  if (post.videos.length > 0) {
+    properties.video = post.videos.map((v) => (v.alt ? { value: v.value, alt: v.alt } : v.value));
   }
   if (post.bookmarkOf) {
     properties["bookmark-of"] = [post.bookmarkOf];
@@ -93,6 +97,7 @@ export interface ParsedMicropubCreate {
   photos: PhotoItem[];
   /** Multipart `photo` file parts still to be stored; each URL is inserted into `photos` at its `index`. */
   photoFiles: PendingPhotoFile[];
+  videos: VideoItem[];
   bookmarkOf: string | null;
   inReplyTo: string | null;
   tags: string[];
@@ -164,11 +169,15 @@ export function extractContentValue(values: unknown[]): {
   return { content: "", contentFormat: "markdown" };
 }
 
-export function extractPhotos(values: unknown[], photoAlts: unknown[] = []): PhotoItem[] {
+export function extractPhotos(
+  values: unknown[],
+  photoAlts: unknown[] = [],
+  fieldName: "photo" | "video" = "photo",
+): PhotoItem[] {
   const photos: PhotoItem[] = [];
   values.forEach((entry, idx) => {
     if (typeof entry === "string" && entry.trim()) {
-      const url = assertHttpUrl(entry.trim(), "photo");
+      const url = assertHttpUrl(entry.trim(), fieldName);
       const alt =
         typeof photoAlts[idx] === "string" && photoAlts[idx]!.trim()
           ? photoAlts[idx]!.trim()
@@ -177,13 +186,40 @@ export function extractPhotos(values: unknown[], photoAlts: unknown[] = []): Pho
     } else if (entry && typeof entry === "object") {
       const obj = entry as { value?: unknown; alt?: unknown };
       if (typeof obj.value === "string" && obj.value.trim()) {
-        const url = assertHttpUrl(obj.value.trim(), "photo");
+        const url = assertHttpUrl(obj.value.trim(), fieldName);
         const alt = typeof obj.alt === "string" && obj.alt.trim() ? obj.alt.trim() : undefined;
         photos.push(alt ? { value: url, alt } : { value: url });
       }
     }
   });
   return photos;
+}
+
+export function extractVideos(values: unknown[]): VideoItem[] {
+  return extractPhotos(values, [], "video");
+}
+
+const VIDEO_BLOCK = /<video\b([^>]*)>([\s\S]*?)<\/video>/gi;
+const SRC = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+
+/**
+ * Some clients put an uploaded video in the post body as a `<video>` tag. Take each one that
+ * `isUploaded` recognizes out of the body, so it can be saved in the `video` property.
+ */
+export async function moveEmbeddedVideos(
+  original: string,
+  isUploaded: (url: string) => Promise<boolean>,
+): Promise<{ content: string; videos: VideoItem[] }> {
+  const videos: VideoItem[] = [];
+  let content = original;
+  for (const [block, attributes, children] of original.matchAll(VIDEO_BLOCK)) {
+    const src = SRC.exec(attributes!) ?? SRC.exec(children!);
+    const value = (src?.[1] ?? src?.[2])?.trim();
+    if (!value || !/^https?:\/\//i.test(value) || !(await isUploaded(value))) continue;
+    videos.push({ value });
+    content = content.replace(block, "");
+  }
+  return { content: videos.length > 0 ? content.trim() : original, videos };
 }
 
 export function extractTags(values: unknown[]): string[] {
@@ -248,6 +284,7 @@ function classifyAndValidateProperties(
     photoFiles.push(alt ? { file, index, alt } : { file, index });
   });
   const hasPhotos = photos.length > 0 || photoFiles.length > 0;
+  const videos = extractVideos(props.video ?? []);
   const title = firstString(props.name ?? []);
   const summary = firstString(props.summary ?? []);
   const { content, contentFormat } = extractContentValue(props.content ?? []);
@@ -283,6 +320,8 @@ function classifyAndValidateProperties(
     type = "bookmark";
   } else if (inReplyTo) {
     type = "reply";
+  } else if (videos.length > 0) {
+    type = "video";
   } else if (hasPhotos) {
     type = "photo";
   } else if (title) {
@@ -306,6 +345,7 @@ function classifyAndValidateProperties(
     contentFormat,
     photos,
     photoFiles,
+    videos,
     bookmarkOf,
     inReplyTo,
     tags,
@@ -347,7 +387,15 @@ function normalizeFormPairs(entries: Iterable<[string, unknown]>): {
   return { action, mpDestination, raw, props };
 }
 
-export async function parseMicropubPostRequest(req: Request): Promise<MicropubPayload> {
+/** Without `acceptsVideo`, `video` is ignored like any property the server doesn't support. */
+export async function parseMicropubPostRequest(
+  req: Request,
+  acceptsVideo: boolean,
+): Promise<MicropubPayload> {
+  const classify = (props: Record<string, unknown[]>, files?: PhotoFilePart[]) => {
+    if (!acceptsVideo) delete props.video;
+    return classifyAndValidateProperties(props, files);
+  };
   const contentType = (req.headers.get("Content-Type") ?? "").toLowerCase();
 
   if (contentType.includes("application/json")) {
@@ -384,7 +432,7 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
       normalizedProps["mp-destination"] = [json["mp-destination"]];
     }
 
-    return { kind: "create", data: classifyAndValidateProperties(normalizedProps) };
+    return { kind: "create", data: classify(normalizedProps) };
   }
 
   if (contentType.includes("application/x-www-form-urlencoded")) {
@@ -393,7 +441,7 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
     if (action) {
       return { kind: "action", action, raw, mpDestination };
     }
-    return { kind: "create", data: classifyAndValidateProperties(props) };
+    return { kind: "create", data: classify(props) };
   }
 
   if (contentType.includes("multipart/form-data")) {
@@ -452,7 +500,7 @@ export async function parseMicropubPostRequest(req: Request): Promise<MicropubPa
     if (action) {
       return { kind: "action", action, raw, mpDestination };
     }
-    return { kind: "create", data: classifyAndValidateProperties(props, photoFiles) };
+    return { kind: "create", data: classify(props, photoFiles) };
   }
 
   throw new MicropubError(
@@ -473,6 +521,22 @@ function normalizeUpdateSection(raw: unknown, sectionName: string): Record<strin
   return normalized;
 }
 
+/** The URLs of `photo` or `video` values, given as strings or `{ value }` objects. */
+function mediaUrls(values: unknown[]): Set<string> {
+  return new Set(
+    values.map((v) =>
+      typeof v === "string"
+        ? v.trim()
+        : v &&
+            typeof v === "object" &&
+            "value" in v &&
+            typeof (v as { value?: unknown }).value === "string"
+          ? (v as { value: string }).value.trim()
+          : "",
+    ),
+  );
+}
+
 export function applyMicropubUpdate(
   post: PostRecord,
   raw: Record<string, unknown>,
@@ -483,6 +547,7 @@ export function applyMicropubUpdate(
 
   let currentTags = [...post.tags];
   let currentPhotos = [...post.photos];
+  let currentVideos = [...post.videos];
 
   if (raw.replace !== undefined) {
     const replace = normalizeUpdateSection(raw.replace, "replace");
@@ -504,6 +569,10 @@ export function applyMicropubUpdate(
     if (replace.photo !== undefined) {
       currentPhotos = extractPhotos(replace.photo, replace["mp-photo-alt"] ?? []);
       patch.photos = currentPhotos;
+    }
+    if (replace.video !== undefined) {
+      currentVideos = extractVideos(replace.video);
+      patch.videos = currentVideos;
     }
     if (replace["bookmark-of"] !== undefined) {
       const val = firstString(replace["bookmark-of"]);
@@ -558,6 +627,16 @@ export function applyMicropubUpdate(
       }
       patch.photos = currentPhotos;
     }
+    if (add.video !== undefined) {
+      const existingUrls = new Set(currentVideos.map((v) => v.value));
+      for (const video of extractVideos(add.video)) {
+        if (!existingUrls.has(video.value)) {
+          existingUrls.add(video.value);
+          currentVideos.push(video);
+        }
+      }
+      patch.videos = currentVideos;
+    }
   }
 
   if (raw.delete !== undefined) {
@@ -582,6 +661,10 @@ export function applyMicropubUpdate(
             currentPhotos = [];
             patch.photos = [];
             break;
+          case "video":
+            currentVideos = [];
+            patch.videos = [];
+            break;
           case "bookmark-of":
             patch.bookmarkOf = null;
             break;
@@ -598,20 +681,14 @@ export function applyMicropubUpdate(
         patch.tags = currentTags;
       }
       if (del.photo !== undefined) {
-        const toRemoveUrls = new Set(
-          del.photo.map((v) =>
-            typeof v === "string"
-              ? v.trim()
-              : v &&
-                  typeof v === "object" &&
-                  "value" in v &&
-                  typeof (v as { value?: unknown }).value === "string"
-                ? (v as { value: string }).value.trim()
-                : "",
-          ),
-        );
+        const toRemoveUrls = mediaUrls(del.photo);
         currentPhotos = currentPhotos.filter((p) => !toRemoveUrls.has(p.value));
         patch.photos = currentPhotos;
+      }
+      if (del.video !== undefined) {
+        const toRemoveUrls = mediaUrls(del.video);
+        currentVideos = currentVideos.filter((v) => !toRemoveUrls.has(v.value));
+        patch.videos = currentVideos;
       }
     }
   }

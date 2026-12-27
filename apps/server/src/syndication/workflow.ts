@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import type { Bindings } from "../env";
+import { runVideoJob, type VideoJob } from "../media/video";
 import {
   type Deployment,
   type Job,
@@ -23,11 +24,12 @@ export async function checkPost(env: Bindings, job: Payload, last: boolean) {
   return probe(env, job, last, sendReady);
 }
 
-type WorkflowPayload = Payload | { deployment: Deployment };
+type WorkflowPayload = Payload | { deployment: Deployment } | VideoJob;
 
 export class BlueskyWorkflow extends WorkflowEntrypoint<Bindings, WorkflowPayload> {
   async run(event: WorkflowEvent<WorkflowPayload>, step: WorkflowStep) {
     const payload = event.payload;
+    if ("videoId" in payload) return runVideoJob(this.env, payload, step);
     if ("deployment" in payload) {
       // A retry can acquire a failed D1 claim, but cannot replay a committed event.
       await step.do(

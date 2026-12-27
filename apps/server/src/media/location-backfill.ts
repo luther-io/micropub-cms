@@ -41,7 +41,7 @@ export async function backfillLocations(input: BackfillInput) {
   // A successful lookup removes its row from this query, so OFFSET would skip images.
   const { results } = await db
     .prepare(`SELECT rowid AS cursor, id, original_r2_key, r2_key FROM media_assets
-      WHERE site_id = ? AND location_json IS NULL AND rowid > ?
+      WHERE site_id = ? AND location_json IS NULL AND video_status IS NULL AND rowid > ?
       ORDER BY rowid LIMIT ?`)
     .bind(siteId, after, batchSize + 1)
     .all<Candidate>();

@@ -31,6 +31,15 @@ export interface MediaAssetRecord {
   exif: MediaExif | null;
   location: MediaLocation | null;
   rights: MediaRights | null;
+  /** Set for videos only. */
+  video: MediaVideo | null;
+}
+
+export interface MediaVideo {
+  status: "processing" | "ready" | "failed";
+  error: string | null;
+  attempt: number;
+  durationSeconds: number | null;
 }
 
 export interface CreateMediaAssetInput {
@@ -48,6 +57,8 @@ export interface CreateMediaAssetInput {
   height?: number | null;
   variants?: MediaVariantsRecord;
   exif?: MediaExif | null;
+  /** Create the asset as a video whose first conversion is starting. */
+  video?: boolean;
 }
 
 export interface UpdateMediaEnrichmentInput {
@@ -99,6 +110,10 @@ interface MediaAssetRow {
   exif_json: string | null;
   location_json: string | null;
   rights_json: string | null;
+  video_status: MediaVideo["status"] | null;
+  video_error: string | null;
+  video_attempt: number;
+  duration_seconds: number | null;
 }
 
 function parseVariantsJson(raw: string | null): MediaVariantsRecord {
@@ -164,11 +179,18 @@ function mapMediaAssetRow(row: MediaAssetRow): MediaAssetRecord {
     exif: parseExifJson(row.exif_json),
     location: parseLocation(row.location_json),
     rights: parseRights(row.rights_json),
+    video: row.video_status && {
+      status: row.video_status,
+      error: row.video_error,
+      attempt: row.video_attempt,
+      durationSeconds: row.duration_seconds,
+    },
   };
 }
 
 const MEDIA_COLS = `id, site_id, sha256, r2_key, filename, content_type, size_bytes, created_at,
-  original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json, location_json, rights_json`;
+  original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json, location_json, rights_json,
+  video_status, video_error, video_attempt, duration_seconds`;
 
 export class D1MediaRepository implements MediaRepository {
   constructor(private readonly db: D1Database) {}
@@ -177,6 +199,14 @@ export class D1MediaRepository implements MediaRepository {
     const row = await this.db
       .prepare(`SELECT ${MEDIA_COLS} FROM media_assets WHERE site_id = ? AND sha256 = ?`)
       .bind(siteId, sha256)
+      .first<MediaAssetRow>();
+    return row ? mapMediaAssetRow(row) : null;
+  }
+
+  async findById(id: string): Promise<MediaAssetRecord | null> {
+    const row = await this.db
+      .prepare(`SELECT ${MEDIA_COLS} FROM media_assets WHERE id = ?`)
+      .bind(id)
       .first<MediaAssetRow>();
     return row ? mapMediaAssetRow(row) : null;
   }
@@ -195,8 +225,8 @@ export class D1MediaRepository implements MediaRepository {
 
     await this.db
       .prepare(
-        `INSERT INTO media_assets (${MEDIA_COLS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+        `INSERT INTO media_assets (${MEDIA_COLS}, video_updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, NULL, ?)`,
       )
       .bind(
         id,
@@ -214,6 +244,9 @@ export class D1MediaRepository implements MediaRepository {
         height,
         variantsJson,
         exifJson,
+        input.video ? "processing" : null,
+        input.video ? 1 : 0,
+        input.video ? input.createdAt : null,
       )
       .run();
 
@@ -235,6 +268,9 @@ export class D1MediaRepository implements MediaRepository {
       exif,
       location: null,
       rights: null,
+      video: input.video
+        ? { status: "processing", error: null, attempt: 1, durationSeconds: null }
+        : null,
     };
   }
 

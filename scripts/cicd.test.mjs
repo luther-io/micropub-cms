@@ -123,10 +123,16 @@ describe("cicd/ISC-27: render-wrangler-config --out in another directory", () =>
             MEDIA_BASE_URL: "https://cms-ci.example.com/media-files",
             GITHUB_CLIENT_ID: "Iv23liExampleClientId",
             ALLOWED_GITHUB_USERS: "octocat",
+            VIDEO_ENABLED: "true",
           },
         },
       );
       assert.equal(renderResult.status, 0, renderResult.stderr);
+      const [{ image }] = JSON.parse(fs.readFileSync(outPath, "utf8")).containers;
+      assert.equal(
+        path.resolve(tmpDir, image),
+        path.join(repoRoot, "apps", "server", "container", "Dockerfile"),
+      );
 
       const rendered = JSON.parse(fs.readFileSync(outPath, "utf8"));
       assert.equal(path.resolve(tmpDir, rendered.main), path.join(serverDir, "src", "index.ts"));

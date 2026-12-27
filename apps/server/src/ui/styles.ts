@@ -1491,6 +1491,12 @@ dialog .actions {
   object-fit: contain;
 }
 
+.media-thumb > span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+
 .media-card figcaption {
   display: flex;
   flex-direction: column;

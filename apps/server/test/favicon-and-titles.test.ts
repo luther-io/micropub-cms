@@ -68,6 +68,7 @@ describe("favicon and page titles", () => {
       content: "Hello world",
       contentFormat: "text",
       photos: [],
+      videos: [],
       bookmarkOf: null,
       inReplyTo: null,
       tags: [],

@@ -42,7 +42,7 @@ function parseArgs(argv) {
 }
 
 /**
- * Wrangler resolves `main` and `migrations_dir` relative to the config file, so
+ * Wrangler resolves `main`, `migrations_dir` and the container image relative to the config file, so
  * re-express them relative to the output directory when it differs from the base.
  */
 function rebaseRelativePaths(baseConfig, baseDir, outDir) {
@@ -55,6 +55,7 @@ function rebaseRelativePaths(baseConfig, baseDir, outDir) {
   return {
     ...baseConfig,
     main: rebase(baseConfig.main ?? "src/index.ts"),
+    containers: [{ image: rebase("container/Dockerfile") }],
     d1_databases: [
       { ...firstDb, migrations_dir: rebase(firstDb.migrations_dir ?? "migrations") },
       ...otherDbs,

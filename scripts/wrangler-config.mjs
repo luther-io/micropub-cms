@@ -222,6 +222,11 @@ export function buildWranglerConfig(env, baseConfig = {}) {
   if (queue && !/^[a-zA-Z0-9_-]{1,63}$/.test(queue)) {
     errors.push("Invalid BUILDS_QUEUE name");
   }
+  const videoEnabledRaw = readTrimmed(env, "VIDEO_ENABLED");
+  if (!["", "true", "false"].includes(videoEnabledRaw)) {
+    errors.push("VIDEO_ENABLED must be true or false");
+  }
+  const videoEnabled = videoEnabledRaw === "true";
   const routesJsonRaw = readTrimmed(env, "ROUTES_JSON");
   let routes;
 
@@ -277,6 +282,22 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     workflows: [
       { name: workflowName(workerName), binding: "BLUESKY", class_name: "BlueskyWorkflow" },
     ],
+    ...(videoEnabled
+      ? {
+          containers: [
+            {
+              class_name: "VideoContainer",
+              image: baseConfig?.containers?.[0]?.image ?? "./container/Dockerfile",
+              instance_type: "standard-4",
+              max_instances: 2,
+            },
+          ],
+          durable_objects: {
+            bindings: [{ name: "VIDEO_CONVERTER", class_name: "VideoContainer" }],
+          },
+          migrations: [{ tag: "video-v1", new_sqlite_classes: ["VideoContainer"] }],
+        }
+      : {}),
     compatibility_date: baseConfig?.compatibility_date ?? "2026-09-01",
     compatibility_flags: Array.isArray(baseConfig?.compatibility_flags)
       ? baseConfig.compatibility_flags

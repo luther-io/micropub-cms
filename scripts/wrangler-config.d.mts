@@ -11,6 +11,7 @@ export interface WranglerBaseConfig {
   images?: {
     binding?: string;
   };
+  containers?: Array<{ image?: string }>;
 }
 
 export interface RenderedWranglerConfig {
@@ -27,6 +28,14 @@ export interface RenderedWranglerConfig {
       max_retries: number;
     }>;
   };
+  containers?: Array<{
+    class_name: "VideoContainer";
+    image: string;
+    instance_type: string;
+    max_instances: number;
+  }>;
+  durable_objects?: { bindings: Array<{ name: "VIDEO_CONVERTER"; class_name: "VideoContainer" }> };
+  migrations?: Array<{ tag: string; new_sqlite_classes: string[] }>;
   workflows: Array<{ name: string; binding: "BLUESKY"; class_name: "BlueskyWorkflow" }>;
   compatibility_date: string;
   compatibility_flags: string[];

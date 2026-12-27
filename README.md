@@ -2,7 +2,7 @@
 
 A lightweight, self-hostable headless CMS speaking [W3C Micropub](https://www.w3.org/TR/micropub/) and [IndieAuth 1.1](https://indieauth.spec.indieweb.org/) on Cloudflare Workers, D1, R2, and Cloudflare Images.
 
-Author Articles, Notes, Photos, Bookmarks, and Replies from native clients like [OutPost](https://jimmitchell.dev/outpost/), store private originals alongside upfront WebP Display Variants and camera EXIF, and build your website with any static site generator via `GET /micropub?q=source` and `GET /media?q=source`.
+Author Articles, Notes, Photos, Videos, Bookmarks, and Replies from native clients like [OutPost](https://jimmitchell.dev/outpost/), store private originals alongside upfront WebP Display Variants and camera EXIF, and build your website with any static site generator via `GET /micropub?q=source` and `GET /media?q=source`.
 
 ## Photo locations
 
@@ -17,6 +17,20 @@ For earlier uploads, choose **Media → Backfill Locations** on a Site with look
 Uploads and backfills across all Sites share one D1 counter. The CMS spaces lookups at least 250 ms apart for the first 25,000 attempts, then 1.1 seconds apart to stay within the [free plan](https://geocode.maps.co/plans/). The counter only tracks this CMS instance. A `429` pauses lookups across all Sites for the provider's `Retry-After` interval, or one minute if unavailable.
 
 Run **Backfill Locations** again to retry missed photos, including uploads made during a pause. For persistent failures, check Worker logs for `Photo location lookup failed`. The reason identifies provider HTTP errors, transport failures, invalid responses, database errors or unreadable originals.
+
+## Videos
+
+Upload an MP4 or MOV of up to 90 MB to the media endpoint and use its URL as a post's `video` property. The CMS keeps the original private and converts it to an H.264 MP4 of at most 1920 pixels on the long side, with a poster image. iPhone HEVC and HDR videos work. The upload returns the final URL immediately, but the file only exists once it is converted.
+
+The site build and social sharing start when the video is ready. Until then, read-only tokens don't see the post in `GET /micropub?q=source`, so another build can't publish it early. **Media** and **Post Details** show a failed conversion with **Retry Conversion**. In `GET /media?q=source`, a video has a `status` of `processing`, `ready` or `failed`, its `duration` in seconds, and its poster sizes in `variants`. If place lookups are on, they also work for geotagged videos. The public MP4 can still contain the location your phone recorded.
+
+Conversion runs `ffmpeg` in a [Cloudflare Container](https://developers.cloudflare.com/containers/), which needs the Workers Paid plan. To turn it on:
+
+1. Update your website first, so its build accepts Video posts at `/videos/<slug>/`.
+2. Give the deploy token permission to edit Containers.
+3. Set the `VIDEO_ENABLED` variable to `true` in the `production` GitHub environment and deploy. If you deploy from your own computer, Docker must be running.
+
+Without it, the CMS doesn't list Video as a post type and rejects video uploads.
 
 ## Threads syndication
 

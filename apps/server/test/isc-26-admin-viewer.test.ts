@@ -302,7 +302,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     // Firefox otherwise keeps the button disabled when Media is reloaded during a backfill.
     expect(html).toMatch(/<button[^>]*aria-describedby="backfill-status"[^>]*autocomplete="off"/);
     expect(html).toContain("image/webp ·");
-    expect(html).toContain("Page 1 of 1 · 2 images");
+    expect(html).toContain("Page 1 of 1 · 2 files");
     expect(html).not.toContain(otherSiteUrl);
 
     const past = await page(`/admin/sites/${siteA.slug}/media/?page=100`);
@@ -412,7 +412,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(postsHtml).toContain('<a href="/admin/sites" aria-current="page">Sites</a>');
 
     const mediaHtml = await (await page(`/admin/sites/${siteA.slug}/media/`)).text();
-    expect(mediaHtml).toContain("No images on this site yet.");
+    expect(mediaHtml).toContain("No media on this site yet.");
 
     expect(postsHtml).toContain(
       `<a href="/admin/sites/${siteA.slug}/tokens/" class="filter-pill">Tokens</a>`,

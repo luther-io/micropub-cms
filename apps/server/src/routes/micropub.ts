@@ -13,6 +13,8 @@ import type { DeployHookEvent } from "../deploy/deploy-hook";
 import { scheduleDeployHook } from "../deploy/schedule-hook";
 import { startWait as schedule } from "../syndication/publication";
 import { createLocationLookup } from "../media/location";
+import { hasUnfinishedVideo, isSiteVideo } from "../media/video";
+import type { SiteRecord } from "../sites/site-repo";
 import {
   buildMediaUrl,
   MediaError,
@@ -25,6 +27,7 @@ import {
   filterProperties,
   MAX_MICROPUB_MULTIPART_BYTES,
   MicropubError,
+  moveEmbeddedVideos,
   parseMicropubPostRequest,
   toMicroformatsEntry,
 } from "../posts/mf2";
@@ -34,6 +37,7 @@ import {
   POST_TYPE_DEFINITIONS,
   type PhotoItem,
   type PostRecord,
+  type VideoItem,
 } from "../posts/types";
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -52,8 +56,29 @@ function hasPublicChange(before: PostRecord, after: PostRecord): boolean {
     before.inReplyTo !== after.inReplyTo ||
     before.publishedAt !== after.publishedAt ||
     JSON.stringify(before.tags) !== JSON.stringify(after.tags) ||
-    JSON.stringify(before.photos) !== JSON.stringify(after.photos)
+    JSON.stringify(before.photos) !== JSON.stringify(after.photos) ||
+    JSON.stringify(before.videos) !== JSON.stringify(after.videos)
   );
+}
+
+function addVideos(videos: readonly VideoItem[], added: readonly VideoItem[]): VideoItem[] {
+  const urls = new Set(videos.map(({ value }) => value));
+  return [...videos, ...added.filter(({ value }) => !urls.has(value))];
+}
+
+/** Start the site build, unless the post's video is still converting. That starts it when ready. */
+async function scheduleBuild(
+  c: Context<AppEnv>,
+  site: SiteRecord,
+  event: DeployHookEvent,
+  post: PostRecord,
+) {
+  if (post.status === "published" && post.videos.length > 0) {
+    // The post is already saved, so a failed check must not make the client send it again.
+    const unfinished = await hasUnfinishedVideo(c.env.DB, post.id).catch(() => false);
+    if (unfinished) return;
+  }
+  scheduleDeployHook(c, site, event, post.canonicalUrl);
 }
 
 async function schedulePublication(c: Context<AppEnv>, post: PostRecord) {
@@ -84,7 +109,9 @@ export function createMicropubRoutes(): Hono<AppEnv> {
       return c.json({
         "media-endpoint": `${config.serverBaseUrl}/media`,
         destination: visibleSites.map((s) => ({ uid: s.siteUrl, name: s.name })),
-        "post-types": POST_TYPE_DEFINITIONS.map(({ type, name }) => ({ type, name })),
+        "post-types": POST_TYPE_DEFINITIONS.filter(
+          ({ type }) => type !== "video" || c.env.VIDEO_CONVERTER,
+        ).map(({ type, name }) => ({ type, name })),
         "syndicate-to": [],
       });
     }
@@ -176,6 +203,8 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         limit,
         offset,
         includeDrafts: wantsDrafts,
+        // Site builds use read-only tokens. Another post's build must not publish a missing video.
+        onlyPlayable: !canReadDrafts,
         statusOnly,
       });
 
@@ -203,9 +232,10 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     const authToken = c.get("authToken");
     const { sites: siteRepo, posts: postRepo, media: mediaRepo } = getAppRepos(c);
 
+    const isUploaded = (siteId: string) => (url: string) => isSiteVideo(c.env.DB, siteId, url);
     let payload;
     try {
-      payload = await parseMicropubPostRequest(c.req.raw);
+      payload = await parseMicropubPostRequest(c.req.raw, Boolean(c.env.VIDEO_CONVERTER));
     } catch (error) {
       if (error instanceof MicropubError) {
         return c.json({ error: error.code, error_description: error.message }, error.status);
@@ -242,6 +272,16 @@ export function createMicropubRoutes(): Hono<AppEnv> {
 
           try {
             const patch = applyMicropubUpdate(post, payload.raw);
+            if (patch.content) {
+              const embedded = await moveEmbeddedVideos(
+                patch.content,
+                isUploaded(resolved.site.id),
+              );
+              if (embedded.videos.length > 0) {
+                patch.content = embedded.content;
+                patch.videos = addVideos(patch.videos ?? post.videos, embedded.videos);
+              }
+            }
             const updated = await postRepo.update(post.id, resolved.site.id, patch, post.updatedAt);
             if (updated) {
               if (
@@ -254,8 +294,9 @@ export function createMicropubRoutes(): Hono<AppEnv> {
                     : updated.status === "draft"
                       ? "post.unpublished"
                       : "post.updated";
-                scheduleDeployHook(c, resolved.site, hookEvent, updated.canonicalUrl);
-                if (hookEvent === "post.published") await schedulePublication(c, updated);
+                await scheduleBuild(c, resolved.site, hookEvent, updated);
+                // Removing a video that couldn't be converted also releases a held post.
+                await schedulePublication(c, updated);
               }
               return c.json({ url: updated.canonicalUrl }, 200);
             }
@@ -307,7 +348,8 @@ export function createMicropubRoutes(): Hono<AppEnv> {
             nextMonotonicTimestamp(post.updatedAt),
           );
           if (restored && post.status === "published") {
-            scheduleDeployHook(c, resolved.site, "post.undeleted", post.canonicalUrl);
+            await scheduleBuild(c, resolved.site, "post.undeleted", post);
+            await schedulePublication(c, { ...post, deletedAt: null });
           }
         }
         return c.json({ url: post.canonicalUrl }, 200);
@@ -329,8 +371,19 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     });
     if (!resolved.ok) return resolved.response;
 
-    const photos: PhotoItem[] = [...payload.data.photos];
-    if (payload.data.photoFiles.length > 0) {
+    let data = payload.data;
+    const embedded = await moveEmbeddedVideos(data.content, isUploaded(resolved.site.id));
+    if (embedded.videos.length > 0) {
+      const type = data.type === "bookmark" || data.type === "reply" ? data.type : "video";
+      data = {
+        ...data,
+        type,
+        content: embedded.content,
+        videos: addVideos(data.videos, embedded.videos),
+      };
+    }
+    const photos: PhotoItem[] = [...data.photos];
+    if (data.photoFiles.length > 0) {
       const mediaStore = getMediaStore(c);
       const originalsStore = getOriginalsStore(c);
       const imageProcessor = getImageProcessor(c);
@@ -339,7 +392,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         // Validate all uploaded images before storing any so partial failures leave R2/D1 untouched.
         const prepared: Array<{ upload: PreparedMediaUpload; index: number; alt?: string }> = [];
         let totalBytes = 0;
-        for (const { file, index, alt } of payload.data.photoFiles) {
+        for (const { file, index, alt } of data.photoFiles) {
           const upload = await prepareMediaUpload(file);
           totalBytes += upload.bytes.length;
           if (totalBytes > MAX_MICROPUB_MULTIPART_BYTES) {
@@ -376,43 +429,39 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     }
 
     const baseSlug = deriveBaseSlug({
-      mpSlug: payload.data.mpSlug,
-      title: payload.data.title,
-      content: payload.data.content,
-      photos,
-      bookmarkOf: payload.data.bookmarkOf,
-      inReplyTo: payload.data.inReplyTo,
+      mpSlug: data.mpSlug,
+      title: data.title,
+      content: data.content,
+      photos: [...photos, ...data.videos],
+      bookmarkOf: data.bookmarkOf,
+      inReplyTo: data.inReplyTo,
     });
 
     const maxCreateAttempts = 5;
     for (let attempt = 0; attempt < maxCreateAttempts; attempt++) {
-      const slug = await allocateUniqueSlug(
-        postRepo,
-        resolved.site.id,
-        payload.data.type,
-        baseSlug,
-      );
-      const canonicalUrl = buildCanonicalUrl(resolved.site.siteUrl, payload.data.type, slug);
+      const slug = await allocateUniqueSlug(postRepo, resolved.site.id, data.type, baseSlug);
+      const canonicalUrl = buildCanonicalUrl(resolved.site.siteUrl, data.type, slug);
 
       try {
         const created = await postRepo.create({
           siteId: resolved.site.id,
-          type: payload.data.type,
+          type: data.type,
           slug,
           canonicalUrl,
-          status: payload.data.status,
-          title: payload.data.title,
-          summary: payload.data.summary,
-          content: payload.data.content,
-          contentFormat: payload.data.contentFormat,
+          status: data.status,
+          title: data.title,
+          summary: data.summary,
+          content: data.content,
+          contentFormat: data.contentFormat,
           photos,
-          bookmarkOf: payload.data.bookmarkOf,
-          inReplyTo: payload.data.inReplyTo,
-          tags: payload.data.tags,
-          publishedAt: payload.data.publishedAt,
+          videos: data.videos,
+          bookmarkOf: data.bookmarkOf,
+          inReplyTo: data.inReplyTo,
+          tags: data.tags,
+          publishedAt: data.publishedAt,
         });
-        if (payload.data.status === "published") {
-          scheduleDeployHook(c, resolved.site, "post.created", canonicalUrl);
+        if (data.status === "published") {
+          await scheduleBuild(c, resolved.site, "post.created", created);
           await schedulePublication(c, created);
         }
         return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });

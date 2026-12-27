@@ -43,6 +43,7 @@ import {
   buildPublicMediaVariants,
 } from "../media/media-service";
 import { normalizeRights } from "../media/rights";
+import { postVideoStates, retryConversion } from "../media/video";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import type { PostType } from "../posts/types";
 import { handleRuleError } from "../sites/handle";
@@ -825,6 +826,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         post,
         publication: await publication(c.env.DB, post.id),
         deliveries: await deliveries(c.env.DB, post.id),
+        videoStates: post.videos.length > 0 ? await postVideoStates(c.env.DB, post.id) : [],
         listPage: parsePageNumber(c.req.query("page")),
         ...pageProps,
       }),
@@ -854,6 +856,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       exif: asset.exif,
       location: asset.location,
       rights: asset.rights,
+      video: asset.video,
     }));
     const paging = {
       page,
@@ -936,6 +939,28 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     }
     if (result === "changed") scheduleDeployHook(c, site, "media.updated");
     return c.redirect(`${mediaPath}?page=${page}&notice=media_rights_saved`, 303);
+  });
+
+  app.post("/admin/sites/:handle/media/:id/convert/", async (c) => {
+    const site = c.get("site");
+    const mediaPath = siteViewerPath(site.slug, "media");
+    const body = await c.req.parseBody();
+    const attempt = Number(body.attempt);
+    if (
+      !Number.isSafeInteger(attempt) ||
+      !(await retryConversion(c.env, site.id, c.req.param("id"), attempt))
+    ) {
+      return adminError(c, {
+        status: 409,
+        error: "conflict",
+        heading: "Conversion not started",
+        message: "Reload Media to see this video's current status.",
+        backHref: mediaPath,
+        backLabel: "Back to Media",
+      });
+    }
+    const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
+    return c.redirect(`${mediaPath}?page=${page}&notice=video_retried`, 303);
   });
 
   app.post("/admin/sites/:handle/media/backfill-locations/", async (c) => {

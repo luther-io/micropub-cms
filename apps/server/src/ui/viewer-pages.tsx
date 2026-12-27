@@ -2,8 +2,10 @@ import type { Child } from "hono/jsx";
 import type { MediaExif } from "../media/exif";
 import type { MediaLocation } from "../media/location";
 import { DISPLAY_VARIANT_TIERS } from "../media/image-processor";
+import type { MediaVideo } from "../media/media-repo";
 import type { PublicMediaVariants } from "../media/media-service";
 import type { MediaRights, MediaRightsField } from "../media/rights";
+import type { PostVideoState } from "../media/video";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
 import type { DeliverySummary } from "../syndication/dispatch";
@@ -31,6 +33,7 @@ export interface MediaAssetView {
   exif: MediaExif | null;
   location: MediaLocation | null;
   rights: MediaRights | null;
+  video: MediaVideo | null;
 }
 
 const POST_TYPE_LABELS: Record<PostRecord["type"], string> = {
@@ -39,6 +42,7 @@ const POST_TYPE_LABELS: Record<PostRecord["type"], string> = {
   photo: "Photo",
   bookmark: "Bookmark",
   reply: "Reply",
+  video: "Video",
 };
 
 function formatBytes(bytes: number): string {
@@ -64,6 +68,61 @@ function PostStatusTag({ post }: { post: PostRecord }) {
   if (post.deletedAt) return <span class="tag tag-danger">Deleted</span>;
   if (post.status === "draft") return <span class="tag">Draft</span>;
   return <span class="tag tag-success">Published</span>;
+}
+
+/** A player for a video that is ready, otherwise its conversion status. */
+function VideoPreview({
+  url,
+  poster,
+  label,
+  video,
+}: {
+  url: string;
+  poster?: string;
+  label: string;
+  video?: Pick<MediaVideo, "status" | "error">;
+}) {
+  if (video?.status === "processing") return <p>Converting. Reload this page to check on it.</p>;
+  if (video?.status === "failed") return <p class="field-error">{video.error}</p>;
+  return (
+    // Uploads have no caption files.
+    // oxlint-disable-next-line jsx-a11y/media-has-caption
+    <video
+      class="preview-image"
+      src={url}
+      poster={poster}
+      aria-label={label}
+      preload={poster ? "none" : "metadata"}
+      controls
+      playsinline
+    ></video>
+  );
+}
+
+function RetryConversion({
+  site,
+  id,
+  attempt,
+  page = 1,
+  csrfToken,
+}: {
+  site: SiteRecord;
+  id: string;
+  attempt: number;
+  page?: number;
+  csrfToken: string;
+}) {
+  return (
+    <form method="post" action={`${siteViewerPath(site.slug, "media")}${id}/convert/`}>
+      <input type="hidden" name="csrf_token" value={csrfToken} />
+      <input type="hidden" name="site_id" value={site.id} />
+      <input type="hidden" name="attempt" value={attempt} />
+      <input type="hidden" name="page" value={page} />
+      <button type="submit" class="btn btn-secondary">
+        Retry Conversion
+      </button>
+    </form>
+  );
 }
 
 function RelativeTime({ iso }: { iso: string }) {
@@ -315,6 +374,11 @@ export function AdminPostsPage({
                           {post.photos.length} {post.photos.length === 1 ? "photo" : "photos"}
                         </span>
                       )}
+                      {post.videos.length > 0 && (
+                        <span>
+                          {post.videos.length} {post.videos.length === 1 ? "video" : "videos"}
+                        </span>
+                      )}
                     </div>
                     <div class="token-meta-row muted">
                       <a
@@ -346,6 +410,8 @@ export function renderAdminPostsPage(props: AdminPostsPageProps): string {
 export interface AdminPostDetailPageProps {
   publication?: import("../syndication/publication").Publication | null;
   deliveries?: import("../syndication/dispatch").Delivery[];
+  /** Conversion status of the post's uploaded videos. */
+  videoStates?: PostVideoState[];
   site: SiteRecord;
   post: PostRecord;
   /** The Posts page this Post was opened from. */
@@ -375,6 +441,7 @@ function ExternalLink({ href }: { href: string }) {
 export function AdminPostDetailPage({
   publication,
   deliveries = [],
+  videoStates = [],
   site,
   post,
   listPage = 1,
@@ -524,6 +591,36 @@ export function AdminPostDetailPage({
                 </figcaption>
               </figure>
             ))}
+          </div>
+        </section>
+      )}
+
+      {post.videos.length > 0 && (
+        <section class="panel" aria-labelledby="post-videos-heading">
+          <div class="panel-header">
+            <h2 id="post-videos-heading">Videos</h2>
+          </div>
+          <div class="panel-body stack-sm">
+            {post.videos.map((video) => {
+              const state = videoStates.find(({ url }) => url === video.value);
+              return (
+                <figure key={video.value} class="stack-sm">
+                  <VideoPreview url={video.value} label={video.alt ?? "Video"} video={state} />
+                  {state?.status === "failed" && (
+                    <RetryConversion
+                      site={site}
+                      id={state.id}
+                      attempt={state.attempt}
+                      csrfToken={csrfToken}
+                    />
+                  )}
+                  <figcaption class="stack-sm">
+                    <p>{video.alt ? `Alt: ${video.alt}` : "No alt text"}</p>
+                    <ExternalLink href={video.value} />
+                  </figcaption>
+                </figure>
+              );
+            })}
           </div>
         </section>
       )}
@@ -701,7 +798,7 @@ export function AdminMediaPage({
         site={site}
         active="media"
         heading="Media"
-        subtitle="Upload images from your Micropub client."
+        subtitle="Upload photos and videos from your Micropub client."
       />
 
       <section class="panel" aria-labelledby="media-heading">
@@ -765,7 +862,7 @@ export function AdminMediaPage({
           </div>
         )}
         {assets.length === 0 ? (
-          <p class="empty-state">No images on this site yet.</p>
+          <p class="empty-state">No media on this site yet.</p>
         ) : (
           <div class="media-grid">
             {assets.map((asset) => {
@@ -779,7 +876,13 @@ export function AdminMediaPage({
               const preview = asset.variants["960"]?.url ?? variantEntries.at(-1)?.url ?? asset.url;
               const dialogId = `media-preview-${asset.id}`;
               const rejected = rightsForm?.assetId === asset.id ? rightsForm : undefined;
-              const fileInfo = `${asset.contentType} · ${formatBytes(asset.sizeBytes)}`;
+              const duration = asset.video?.durationSeconds;
+              const fileInfo = [
+                asset.contentType,
+                formatBytes(asset.sizeBytes),
+                ...(duration ? [`${Math.round(duration)} s`] : []),
+              ].join(" · ");
+              const pending = asset.video !== null && asset.video.status !== "ready";
               return (
                 <figure key={asset.id} class="media-card">
                   <a
@@ -789,12 +892,22 @@ export function AdminMediaPage({
                     data-preview-dialog={dialogId}
                     aria-label={`Preview ${asset.filename}`}
                   >
-                    <img
-                      src={thumbnail}
-                      alt={asset.filename}
-                      loading="lazy"
-                      referrerpolicy="no-referrer"
-                    />
+                    {asset.video && (pending || variantEntries.length === 0) ? (
+                      <span>
+                        {
+                          { processing: "Converting", failed: "Failed", ready: "Video" }[
+                            asset.video.status
+                          ]
+                        }
+                      </span>
+                    ) : (
+                      <img
+                        src={thumbnail}
+                        alt={asset.filename}
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                      />
+                    )}
                   </a>
                   <figcaption>
                     <span translate="no">{asset.filename}</span>
@@ -804,13 +917,31 @@ export function AdminMediaPage({
                     </span>
                   </figcaption>
                   <AdminDialog id={dialogId} title={asset.filename} wide open={Boolean(rejected)}>
-                    <img
-                      class="preview-image"
-                      src={preview}
-                      alt={asset.filename}
-                      loading="lazy"
-                      referrerpolicy="no-referrer"
-                    />
+                    {asset.video ? (
+                      <VideoPreview
+                        url={asset.url}
+                        poster={preview === asset.url ? undefined : preview}
+                        label={asset.filename}
+                        video={asset.video}
+                      />
+                    ) : (
+                      <img
+                        class="preview-image"
+                        src={preview}
+                        alt={asset.filename}
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                      />
+                    )}
+                    {asset.video?.status === "failed" && (
+                      <RetryConversion
+                        site={site}
+                        id={asset.id}
+                        attempt={asset.video.attempt}
+                        page={paging.page}
+                        csrfToken={csrfToken}
+                      />
+                    )}
                     <p class="muted">
                       {fileInfo}
                       {asset.width !== null && asset.height !== null
@@ -821,7 +952,7 @@ export function AdminMediaPage({
                     </p>
                     {variantEntries.length > 0 && (
                       <p class="muted" translate="no">
-                        WebP:{" "}
+                        {asset.video ? "Poster" : "WebP"}:{" "}
                         {variantEntries.map((entry, idx) => (
                           <span key={entry.tier}>
                             {idx > 0 ? " · " : ""}
@@ -854,14 +985,16 @@ export function AdminMediaPage({
                       form={rejected}
                     />
                     <div class="actions">
-                      <a
-                        class="btn btn-secondary"
-                        href={preview}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Open image
-                      </a>
+                      {!pending && (
+                        <a
+                          class="btn btn-secondary"
+                          href={asset.video ? asset.url : preview}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {asset.video ? "Open video" : "Open image"}
+                        </a>
+                      )}
                       <DialogClose id={dialogId} label="Close" />
                     </div>
                   </AdminDialog>
@@ -870,7 +1003,7 @@ export function AdminMediaPage({
             })}
           </div>
         )}
-        {paging.total > 0 && <Pager paging={paging} basePath={basePath} noun="images" />}
+        {paging.total > 0 && <Pager paging={paging} basePath={basePath} noun="files" />}
       </section>
     </PageShell>
   );
