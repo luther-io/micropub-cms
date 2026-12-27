@@ -69,4 +69,5 @@ The video player, archive and place on luther.io, YouTube, TikTok, X and Mastodo
 - Tests cover ISC-1 to ISC-3, ISC-5, ISC-6, ISC-8 to ISC-12, ISC-18 and the server half of ISC-21.
 - ISC-4 and ISC-7 pass in a local run of the real container: an 80 MB upload, an iPhone HEVC screen recording, and generated HDR, rotated, silent and geotagged clips. A video from an iPhone camera and a production upload are still to do.
 - ISC-17 is done in the website's loader.
-- ISC-13 to ISC-16, ISC-19 and ISC-20 are not done.
+- ISC-13 to ISC-16 pass with mocked Threads and Bluesky responses. Live posts are still to do, after the website has video pages.
+- ISC-19 and ISC-20 are not done.

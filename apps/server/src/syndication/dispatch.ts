@@ -4,8 +4,10 @@ import type { PostRecord } from "../posts/types";
 import { D1PostRepository } from "../posts/post-repo";
 import { activeSession } from "./account";
 import { confirmedPost, publish } from "./bluesky";
+import { blueskyVideoLimits } from "./bluesky-video";
 import { DeliveryError } from "./content";
 import { sendThreads } from "./threads-publish";
+import { keepSending, sharedVideo } from "./video";
 
 export interface Delivery {
   story_status: "pending" | "shared" | "failed" | "unconfirmed" | null;
@@ -204,27 +206,31 @@ async function sendBluesky(env: Bindings, current: PostRecord, state: Delivery) 
   });
   if (!session) throw new DeliveryError("Bluesky sharing is disabled.");
   const existing = state.write_did ? await confirmedPost(current, session, state.write_did) : null;
-  return (
-    existing ??
-    (await publish(current, session, env.IMAGES, async () => {
-      const allowed = await env.DB.prepare(`UPDATE destination_deliveries SET write_did=?
+  if (existing) return existing;
+  const file = await sharedVideo(env, current, blueskyVideoLimits);
+  const video = file && {
+    file,
+    media: env.MEDIA,
+    keepSending: () => keepSending(env.DB, current.id, "bluesky", state.attempt),
+  };
+  return publish(current, session, env.IMAGES, video, async () => {
+    const allowed = await env.DB.prepare(`UPDATE destination_deliveries SET write_did=?
         WHERE post_id=? AND attempt=? AND destination='bluesky' AND status='sending' AND EXISTS (
           SELECT 1 FROM posts p JOIN bluesky_accounts a ON a.site_id=p.site_id
           WHERE p.id=destination_deliveries.post_id AND p.status='published' AND p.deleted_at IS NULL
             AND p.updated_at=? AND a.enabled=1 AND a.did=? AND a.revision=?)`)
-        .bind(
-          session.did,
-          current.id,
-          state.attempt,
-          current.updatedAt,
-          session.did,
-          session.revision,
-        )
-        .run();
-      if (!allowed.meta.changes)
-        throw new DeliveryError(
-          "The post or Bluesky settings changed before sharing. Review them before retrying.",
-        );
-    }))
-  );
+      .bind(
+        session.did,
+        current.id,
+        state.attempt,
+        current.updatedAt,
+        session.did,
+        session.revision,
+      )
+      .run();
+    if (!allowed.meta.changes)
+      throw new DeliveryError(
+        "The post or Bluesky settings changed before sharing. Review them before retrying.",
+      );
+  });
 }

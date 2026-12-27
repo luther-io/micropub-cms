@@ -50,6 +50,8 @@ const password = "test-app-password-sentinel";
 const did = "did:plc:example";
 const handle = "owner.example.org";
 const origin = "http://localhost:8787";
+const videoServer = "https://morel.us-east.host.bsky.network";
+const didDoc = { service: [{ id: "#atproto_pds", serviceEndpoint: videoServer }] };
 const app = createApp({
   githubClient: createMockGitHubClient({
     "owner-code": { id: "1001", login: "owner" },
@@ -113,7 +115,7 @@ beforeEach(async () => {
         const credentials = JSON.parse(String(init?.body));
         if (credentials.password !== password || ![handle, did].includes(credentials.identifier))
           return new Response(password, { status: 401 });
-        return Response.json({ handle, did, accessJwt: "jwt" });
+        return Response.json({ handle, did, accessJwt: "jwt", didDoc });
       }
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer jwt");
       if (url.includes("repo.getRecord?")) {
@@ -243,7 +245,8 @@ describe("Threads connection", () => {
     MEDIA_BASE_URL: "https://media.example.org/media-files",
     THREADS_APP_ID: "123456",
     THREADS_APP_SECRET: "test-meta-secret",
-  };
+    VIDEO_CONVERTER: {},
+  } as Bindings;
   const connect = async (a: Awaited<ReturnType<typeof setup>>) => {
     const response = await a.form("threads/", { action: "connect" });
     expect(response.status).toBe(303);
@@ -1238,6 +1241,234 @@ describe("Threads connection", () => {
     expect(a.containers).toHaveLength(1);
     expect(a.published).toEqual([]);
     expect((await deliveries(db, post.id))[0]?.error).toContain("changed");
+  });
+
+  describe("Video posts", () => {
+    const bytes = new TextEncoder().encode("public mp4");
+
+    /** A Site sharing to both destinations, with one converted video and a mocked video service. */
+    async function videoSite({ duration = 12, size = bytes.length } = {}) {
+      const a = await publishingSite();
+      await a.connect();
+      await a.save();
+      const key = `${a.site.id}/2026/12/clip.mp4`;
+      const url = `https://media.example.org/media-files/${key}`;
+      await bindings.MEDIA.put(key, bytes);
+      await db
+        .prepare(`INSERT INTO media_assets(id,site_id,r2_key,filename,content_type,size_bytes,
+          sha256,width,height,created_at,video_status,duration_seconds)
+          VALUES('v1',?,?,'clip.mov','video/mp4',?,'hash',1080,1920,'2026-12-27','ready',?)`)
+        .bind(a.site.id, key, size, duration)
+        .run();
+      const service = {
+        uploads: [] as string[],
+        upload: Response.json({ jobId: "job", did, state: "JOB_STATE_CREATED" }),
+        jobs: [] as (object | number)[],
+      };
+      const previousFetch = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const target = new URL(String(input));
+        if (target.origin === videoServer) {
+          expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer jwt");
+          expect(target.searchParams.get("aud")).toBe("did:web:morel.us-east.host.bsky.network");
+          expect(target.searchParams.get("lxm")).toBe("com.atproto.repo.uploadBlob");
+          return Response.json({ token: "upload-only" });
+        }
+        if (target.hostname !== "video.bsky.app") return previousFetch(input, init);
+        if (target.pathname.endsWith("uploadVideo")) {
+          expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer upload-only");
+          expect(target.searchParams.get("did")).toBe(did);
+          service.uploads.push(await new Response(init?.body).text());
+          return service.upload.clone();
+        }
+        expect(target.searchParams.get("jobId")).toBe("job");
+        const job = service.jobs.shift() ?? { state: "JOB_STATE_COMPLETED", blob: { ref: "mp4" } };
+        if (typeof job === "number") return new Response("down", { status: job });
+        return Response.json({ jobStatus: { jobId: "job", ...job } });
+      });
+      const share = async () => {
+        const post = await a.create({ video: [{ value: url, alt: "Waves" }], name: ["Beach"] });
+        expect(post.type).toBe("video");
+        ready.add(post.canonicalUrl);
+        await checkPost(worker, jobs[0]!, false);
+        return post;
+      };
+      const outcome = async (post: { id: string }, destination: string) =>
+        (await deliveries(db, post.id)).find((row) => row.destination === destination)!;
+      return { ...a, url, service, share, outcome };
+    }
+
+    it("video/ISC-13 video/ISC-14 plays natively on both after slow processing", async () => {
+      const a = await videoSite();
+      const waits = skipWaits();
+      a.statuses.push("IN_PROGRESS", "IN_PROGRESS", 503, "IN_PROGRESS", "FINISHED");
+      a.service.jobs.push({ state: "JOB_STATE_ENCODING" }, 503);
+      const post = await a.share();
+      expect(a.containers).toEqual([
+        {
+          media_type: "VIDEO",
+          video_url: a.url,
+          alt_text: "Waves",
+          text: `Beach\n\nHello\n${post.canonicalUrl}`,
+        },
+      ]);
+      expect(waits.filter((ms) => ms === 10000)).toHaveLength(3);
+      expect(await a.outcome(post, "threads")).toMatchObject({ url: a.permalink });
+      expect(a.service.uploads).toEqual(["public mp4"]);
+      expect(records).toHaveLength(1);
+      expect(records[0]!.record).toMatchObject({
+        text: `Beach\n\nHello\n${post.canonicalUrl}`,
+        embed: {
+          $type: "app.bsky.embed.video",
+          video: { ref: "mp4" },
+          alt: "Waves",
+          aspectRatio: { width: 1080, height: 1920 },
+        },
+      });
+      expect((await a.outcome(post, "bluesky")).status).toBe("published");
+    });
+
+    it("video/ISC-16 keeps slow processing from being marked as interrupted", async () => {
+      const a = await videoSite();
+      skipWaits();
+      a.statuses.push(...Array<string>(10).fill("IN_PROGRESS"));
+      a.service.jobs.push(...Array<object>(10).fill({ state: "JOB_STATE_ENCODING" }));
+      // Age a send by 25 seconds at each of its status checks. Without refreshes, the third expires it.
+      const next = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const destination = String(input).includes("getJobStatus")
+          ? "bluesky"
+          : String(input).includes("fields=status") && "threads";
+        if (destination) {
+          await db
+            .prepare(`UPDATE destination_deliveries
+              SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '-25 seconds')
+              WHERE destination=? AND status='sending'`)
+            .bind(destination)
+            .run();
+          await expireDeliveries(db, Date.now() + 240_000);
+        }
+        return next(input, init);
+      });
+      const post = await a.share();
+      expect((await a.outcome(post, "threads")).status).toBe("published");
+      expect((await a.outcome(post, "bluesky")).status).toBe("published");
+    });
+
+    it("video/ISC-15 shares a link where the video exceeds a platform's limits", async () => {
+      const a = await videoSite({ duration: 301 });
+      skipWaits();
+      const post = await a.share();
+      expect(a.containers).toMatchObject([{ media_type: "TEXT" }]);
+      expect(a.containers[0]!.text).toContain(post.canonicalUrl);
+      expect(records[0]!.record.embed).toMatchObject({ $type: "app.bsky.embed.video" });
+    });
+
+    it.each([{ duration: 601 }, { size: 300_000_001 }])(
+      "video/ISC-15 shares a link on Bluesky for %o",
+      async (limits) => {
+        const a = await videoSite(limits);
+        const post = await a.share();
+        expect(a.service.uploads).toEqual([]);
+        expect(records[0]!.record).not.toHaveProperty("embed");
+        expect((await a.outcome(post, "bluesky")).status).toBe("published");
+      },
+    );
+
+    it("video/ISC-16 retries lost replies without duplicate posts or uploads", async () => {
+      const a = await videoSite();
+      skipWaits();
+      a.meta.loseResponse = true;
+      lostResponse = true;
+      const post = await a.share();
+      expect((await a.outcome(post, "threads")).status).toBe("failed");
+      expect((await a.outcome(post, "bluesky")).status).toBe("failed");
+      a.meta.loseResponse = false;
+      for (const destination of ["threads", "bluesky"])
+        expect(await retryDelivery(worker, post, destination, 1)).toBe(true);
+      for (const job of jobs.slice(1)) await checkPost(worker, job, false);
+      expect(a.containers).toHaveLength(1);
+      expect(a.published).toEqual(["1", "1"]);
+      expect(records).toHaveLength(1);
+      expect(a.service.uploads).toHaveLength(1);
+      expect((await a.outcome(post, "threads")).status).toBe("published");
+      expect((await a.outcome(post, "bluesky")).status).toBe("published");
+    });
+
+    it("video/ISC-16 resumes a video that outlasts the wait, and reuses Bluesky's copy", async () => {
+      const a = await videoSite();
+      skipWaits();
+      a.statuses.push(...Array<string>(23).fill("IN_PROGRESS"));
+      a.service.jobs.push({ state: "JOB_STATE_FAILED", failureCode: "generic_failure" });
+      const post = await a.share();
+      expect((await a.outcome(post, "threads")).error).toContain("IN_PROGRESS");
+      expect((await a.outcome(post, "bluesky")).error).toContain("generic_failure");
+      expect(a.published).toEqual([]);
+      expect(records).toEqual([]);
+      a.service.upload = Response.json(
+        { error: "already_exists", message: "sensitive-sentinel", blob: { ref: "old" } },
+        { status: 409 },
+      );
+      for (const destination of ["threads", "bluesky"])
+        await retryDelivery(worker, post, destination, 1);
+      for (const job of jobs.slice(1)) await checkPost(worker, job, false);
+      expect(a.containers).toHaveLength(1);
+      expect(a.published).toEqual(["1"]);
+      expect(records[0]!.record.embed).toMatchObject({ video: { ref: "old" } });
+    });
+
+    it("video/ISC-15 never shares a link in place of a video that is still converting", async () => {
+      const a = await videoSite();
+      skipWaits();
+      const post = await a.create({ video: [a.url] });
+      ready.add(post.canonicalUrl);
+      const setStatus = (status: string) =>
+        db.prepare("UPDATE media_assets SET video_status=?").bind(status).run();
+      await setStatus("processing");
+      await checkPost(worker, jobs[0]!, false);
+      for (const destination of ["threads", "bluesky"])
+        expect((await a.outcome(post, destination)).error).toContain("still converting");
+      expect(a.containers).toEqual([]);
+      expect(records).toEqual([]);
+      await setStatus("ready");
+      for (const destination of ["threads", "bluesky"])
+        await retryDelivery(worker, post, destination, 1);
+      for (const job of jobs.slice(1)) await checkPost(worker, job, false);
+      expect(a.containers).toMatchObject([{ media_type: "VIDEO" }]);
+      expect(records[0]!.record.embed).toMatchObject({ $type: "app.bsky.embed.video" });
+    });
+
+    it("video/ISC-16 replaces an unpublished video that is still processing after an edit", async () => {
+      const a = await videoSite();
+      skipWaits();
+      a.statuses.push(...Array<string>(23).fill("IN_PROGRESS"));
+      const post = await a.share();
+      const edited = await posts.update(post.id, post.siteId, {
+        content: "New caption",
+        updatedAt: new Date(Date.parse(post.updatedAt) + 1).toISOString(),
+      });
+      a.statuses.push("IN_PROGRESS");
+      await retryDelivery(worker, edited!, "threads", 1);
+      await checkPost(worker, jobs[1]!, false);
+      expect(a.containers).toHaveLength(2);
+      expect(a.containers[1]!.text).toContain("New caption");
+      expect(a.published).toEqual(["2"]);
+    });
+
+    it("video/ISC-14 reports a rejected upload without Bluesky's message", async () => {
+      const a = await videoSite();
+      a.service.upload = Response.json(
+        { error: "unconfirmed_email", message: "sensitive-sentinel" },
+        { status: 401 },
+      );
+      const post = await a.share();
+      const { status, error } = await a.outcome(post, "bluesky");
+      expect(status).toBe("failed");
+      expect(error).toContain("HTTP 401, unconfirmed_email");
+      expect(error).not.toContain("sensitive-sentinel");
+      expect(records).toEqual([]);
+      expect((await a.outcome(post, "threads")).status).toBe("published");
+    });
   });
 });
 
