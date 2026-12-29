@@ -234,7 +234,7 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
 
       // GitHub rejects configuration variables and secrets named GITHUB_*.
       assert.doesNotMatch(content, /(?:vars|secrets)\.GITHUB_/, `${file} uses forbidden GITHUB_*`);
-      assert.doesNotMatch(content, /SESSION_SECRET|GITHUB_CLIENT_SECRET|THREADS_APP_SECRET/);
+      assert.doesNotMatch(content, /SESSION_SECRET|GITHUB_CLIENT_SECRET/);
       if (!deployJob) continue;
       assert.match(content, /GITHUB_CLIENT_ID: \$\{\{ vars\.OAUTH_CLIENT_ID \}\}/);
       assert.match(

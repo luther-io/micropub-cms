@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { Bindings } from "../env";
-import { sendReady } from "../syndication/dispatch";
-import { deploymentSucceeded, windowMs } from "../syndication/publication";
+import { deploymentSucceeded, windowMs } from "../publication/publication";
 
 const tag = z.string().regex(/^[a-f0-9]{32}$/);
 const success = z.object({
@@ -106,7 +105,7 @@ async function checkBuild(env: Bindings, token: string, event: z.infer<typeof su
     build.build_trigger_metadata.branch !== payload.buildTriggerMetadata.branch
   )
     return;
-  await deploymentSucceeded(env, { source: mapped, id, startedAt }, sendReady);
+  await deploymentSucceeded(env, { source: mapped, id, startedAt });
 }
 
 export async function consumeBuilds(

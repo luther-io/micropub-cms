@@ -11,7 +11,7 @@ import {
 } from "../context";
 import type { DeployHookEvent } from "../deploy/deploy-hook";
 import { scheduleDeployHook } from "../deploy/schedule-hook";
-import { startWait as schedule } from "../syndication/publication";
+import { startWait as schedule } from "../publication/publication";
 import { createLocationLookup } from "../media/location";
 import { hasUnfinishedVideo, isSiteVideo } from "../media/video";
 import type { SiteRecord } from "../sites/site-repo";

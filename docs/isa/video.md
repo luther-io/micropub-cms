@@ -2,7 +2,7 @@
 
 ## Ideal State
 
-I shoot a video on my phone and publish it with a caption from a Micropub app. It plays natively on Threads and Bluesky, with a link back to my site. The CMS gives my website a file that plays on any device, a poster and the place it was filmed. If something fails, I can see which step failed and retry it. My original is kept, so I can send it to YouTube and other platforms later.
+I shoot a video on my phone and publish it with a caption from a Micropub app. The CMS gives my website a file that plays on any device, a poster and the place it was filmed. If something fails, I can see which step failed and retry it. My original is kept, so I can send it to YouTube and other platforms later.
 
 ## Constraints
 
@@ -26,6 +26,7 @@ The video player, archive and place on luther.io, YouTube, TikTok, X and Mastodo
 - 2026-12-27 — Share a link when a video exceeds a platform's limits.
 - 2026-12-27 — Update the website loader first, because an unknown post type fails the site build. It skips videos until the website supports them.
 - 2026-12-27 — Keep the live-page check before sharing, so social posts never link to a missing page. Live video sharing therefore starts once the website has video pages.
+- 2026-12-29 — Sharing moved out of the CMS. Drop ISC-13 to ISC-16. See [POSSE](./posse.md).
 
 ## Ideal State Criteria
 
@@ -49,17 +50,17 @@ The video player, archive and place on luther.io, YouTube, TikTok, X and Mastodo
 
 ### Sharing
 
-- **video/ISC-13** — Threads receives a playable video with the caption and permalink. — eval: test: inspect requests, slow processing and an uncertain publish; probe: one live post.
-- **video/ISC-14** — Bluesky receives a playable video with the right shape, alt text, caption and permalink. — eval: test: inspect the upload, processing and record; probe: one live post.
-- **video/ISC-15** — A video over a platform's limit is shared there as text and a link. — eval: test: exceed each limit.
-- **video/ISC-16** — A retry never creates a duplicate social post. — eval: test: lose the response after acceptance, then retry.
+- ~~**video/ISC-13** — Threads receives a playable video with the caption and permalink. — eval: test: inspect requests, slow processing and an uncertain publish; probe: one live post.~~
+- ~~**video/ISC-14** — Bluesky receives a playable video with the right shape, alt text, caption and permalink. — eval: test: inspect the upload, processing and record; probe: one live post.~~
+- ~~**video/ISC-15** — A video over a platform's limit is shared there as text and a link. — eval: test: exceed each limit.~~
+- ~~**video/ISC-16** — A retry never creates a duplicate social post. — eval: test: lose the response after acceptance, then retry.~~
 
 ### Loader, playback and admin
 
 - **video/ISC-17** — Video posts and other unknown types don't fail the luther.io build. They are skipped with a warning, and every other post still loads. — eval: test: build with both across several pages of posts.
 - **video/ISC-21** — The public MP4 plays and seeks in desktop and iPhone Safari. — eval: test: check 206 and 416 responses; probe: open one on each.
 - **video/ISC-18** — Media and Post Details show the player and conversion status. Image backfills skip videos. — eval: test: render each status and run a mixed backfill.
-- **video/ISC-19** — A video added in Outpost for Mac reaches Threads and Bluesky without manual steps. — eval: probe: publish one real post.
+- **video/ISC-19** — A video added in Outpost for Mac is converted and published without manual steps. — eval: probe: publish one real post.
 - **video/ISC-20** — The same works from an iPhone. — eval: probe: try Outpost for iPhone, then our own client if needed.
 
 ## Status
@@ -69,5 +70,5 @@ The video player, archive and place on luther.io, YouTube, TikTok, X and Mastodo
 - Tests cover ISC-1 to ISC-3, ISC-5, ISC-6, ISC-8 to ISC-12, ISC-18 and the server half of ISC-21.
 - ISC-4 and ISC-7 pass in a local run of the real container: an 80 MB upload, an iPhone HEVC screen recording, and generated HDR, rotated, silent and geotagged clips. A video from an iPhone camera and a production upload are still to do.
 - ISC-17 is done in the website's loader.
-- ISC-13 to ISC-16 pass with mocked Threads and Bluesky responses. Live posts are still to do, after the website has video pages.
+- ISC-13 to ISC-16 were dropped on 2026-12-29.
 - ISC-19 and ISC-20 are not done.

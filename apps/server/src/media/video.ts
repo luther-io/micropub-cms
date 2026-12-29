@@ -5,7 +5,7 @@ import { HttpDeployHookNotifier, type DeployHookNotifier } from "../deploy/deplo
 import type { Bindings } from "../env";
 import { D1PostRepository } from "../posts/post-repo";
 import { D1SiteRepository } from "../sites/site-repo";
-import { startWait } from "../syndication/publication";
+import { startWait } from "../publication/publication";
 import {
   CloudflareImageProcessor,
   DEFAULT_DISPLAY_VARIANT_TIER,

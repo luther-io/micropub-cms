@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppEnv } from "../context";
 import { sha256Hex, timingSafeEqual } from "../crypto";
-import { windowMs } from "../syndication/publication";
+import { windowMs } from "../publication/publication";
 
 const success = z.object({
   alert_type: z.literal("pages_event_alert"),
@@ -61,7 +61,7 @@ export const pagesRoute = new Hono<AppEnv>().post(
       )
       .first<string>("source");
     if (!source) return c.body(null, 200);
-    // Keep permalink checks and social writes out of the webhook request lifetime.
+    // Keep permalink checks out of the webhook request lifetime.
     const id = `pages-${await sha256Hex(`${source}:${data.deployment_id}`)}`;
     const result = await c.env.BLUESKY.createBatch({
       instances: [{ id, params: { deployment: { source, id: data.deployment_id, startedAt } } }],

@@ -5,7 +5,6 @@ import type { PostRecord } from "../posts/types";
 
 export type Job = { postId: string; attempt: number };
 export type Deployment = { source: string; id: string; startedAt: number };
-export type ReadyHandler = (env: Bindings, job: Job) => Promise<void>;
 export const windowMs = 15 * 60_000;
 export const timeoutMessage = "Public permalink was unavailable after 15 minutes.";
 export interface Publication {
@@ -127,12 +126,10 @@ async function reachable(permalink: string) {
   return false;
 }
 
-// The deadline limits when a probe can start, not the time spent preparing or sending media.
 export async function probe(
   env: Bindings,
   job: Job,
   last: boolean,
-  onReady: ReadyHandler,
   source: string | null = null,
   manual = false,
 ) {
@@ -169,14 +166,13 @@ export async function probe(
       SELECT 1 FROM posts WHERE id=post_id AND status='published' AND deleted_at IS NULL)`)
     .bind(new Date(Date.now()).toISOString(), job.postId, job.attempt)
     .run();
-  if (claim.meta.changes) await onReady(env, job);
-  else await failWait(env.DB, job, "Post is no longer published.");
+  if (!claim.meta.changes) await failWait(env.DB, job, "Post is no longer published.");
   return true;
 }
 
 // Only authenticated production adapters can supply this internal event. Use
 // deployment start time, not callback arrival, to exclude newer publications.
-export async function deploymentSucceeded(env: Bindings, event: Deployment, onReady: ReadyHandler) {
+export async function deploymentSucceeded(env: Bindings, event: Deployment) {
   const now = Date.now();
   if (
     !event.source ||
@@ -206,11 +202,11 @@ export async function deploymentSucceeded(env: Bindings, event: Deployment, onRe
     env.DB.prepare(`INSERT OR IGNORE INTO publication_events(source,event_id,received_at)
     VALUES(?,?,?)`).bind(event.source, event.id, new Date(now).toISOString()),
   ]);
-  // Start every permalink check independently of slow uploads or social writes.
+  // One slow page must not delay the others.
   await Promise.all(
     claims[0]!.results.map(async (job) => {
       try {
-        await probe(env, job, false, onReady, event.source);
+        await probe(env, job, false, event.source);
       } catch (error) {
         console.error("Deployment check failed", {
           postId: job.postId,

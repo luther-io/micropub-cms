@@ -2,15 +2,14 @@ import { z } from "zod";
 import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
 import type { VideoJob } from "./media/video";
 import type { VideoContainer } from "./media/video-converter";
-import type { Deployment } from "./syndication/publication";
+import type { Deployment } from "./publication/publication";
 
 export interface Bindings {
   CF_VERSION_METADATA?: WorkerVersionMetadata;
   CMS_BUILD?: { repository: string; revision: string };
+  /** Publication checks and video conversion. Renaming it would drop runs in progress. */
   BLUESKY: Workflow<
-    | { postId: string; attempt: number; manual?: boolean; destination?: string }
-    | { deployment: Deployment }
-    | VideoJob
+    { postId: string; attempt: number; manual?: boolean } | { deployment: Deployment } | VideoJob
   >;
   BUILDS_QUEUE?: string;
   DEPLOYMENT_READ_TOKEN?: string;
@@ -27,8 +26,6 @@ export interface Bindings {
   GITHUB_CLIENT_SECRET: string;
   ALLOWED_GITHUB_USERS: string;
   SESSION_SECRET: string;
-  THREADS_APP_ID?: string;
-  THREADS_APP_SECRET?: string;
   MAPS_CO_GEOCODE_KEY?: string;
 }
 

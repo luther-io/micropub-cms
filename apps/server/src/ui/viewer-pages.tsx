@@ -8,7 +8,6 @@ import type { MediaRights, MediaRightsField } from "../media/rights";
 import type { PostVideoState } from "../media/video";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
-import type { DeliverySummary } from "../syndication/dispatch";
 import { AdminDialog, Breadcrumb, DialogClose, PageShell, renderDocument } from "./components";
 import type { NoticeBanner } from "./notices";
 
@@ -243,71 +242,9 @@ function Pager({
   );
 }
 
-function destinationLabel(destination: string) {
-  if (destination === "bluesky") return "Bluesky";
-  if (destination === "threads") return "Threads";
-  if (destination === "publication") return "Publication";
-  return destination.charAt(0).toUpperCase() + destination.slice(1);
-}
-
-function StoryStatus({ status }: { status: DeliverySummary["story_status"] }) {
-  if (!status || status === "pending") return null;
-  const label = { shared: "Shared", failed: "Failed", unconfirmed: "Unconfirmed" }[status];
-  return (
-    <span
-      class={
-        status === "shared" ? "tag tag-success" : status === "failed" ? "tag tag-danger" : "tag"
-      }
-    >
-      Instagram Story · {label}
-    </span>
-  );
-}
-
-function SyndicationStatus({ rows, details }: { rows: DeliverySummary[]; details: string }) {
-  return (
-    <section class="tag-row" aria-label="Syndication">
-      {rows.map(({ destination, status, publication, url }) => {
-        const label = destinationLabel(destination);
-        if (status === "published" && url?.startsWith("https://")) {
-          return (
-            <a class="tag tag-success" href={url} rel="noopener noreferrer">
-              {label} · Shared ↗
-            </a>
-          );
-        }
-        const state = status === "pending" && publication !== "ready" ? publication : status;
-        const text = {
-          waiting: "Waiting for site",
-          pending: "Pending",
-          sending: "Sending",
-          failed: "Failed",
-          published: "Shared",
-        }[state];
-        if (state === "failed") {
-          return (
-            <a class="tag tag-danger" href={details}>
-              {label} · {status === "pending" ? "Publication failed" : text}
-            </a>
-          );
-        }
-        return (
-          <span class={state === "published" ? "tag tag-success" : "tag"}>
-            {label} · {text}
-          </span>
-        );
-      })}
-      {rows.map((row) => (
-        <StoryStatus status={row.story_status} />
-      ))}
-    </section>
-  );
-}
-
 export interface AdminPostsPageProps {
   site: SiteRecord;
   posts: readonly PostRecord[];
-  summaries: ReadonlyMap<string, DeliverySummary[]>;
   paging: ViewerPaging;
   csrfToken: string;
   showSettings?: boolean;
@@ -317,7 +254,6 @@ export interface AdminPostsPageProps {
 export function AdminPostsPage({
   site,
   posts,
-  summaries,
   paging,
   csrfToken,
   showSettings = false,
@@ -348,7 +284,6 @@ export function AdminPostsPage({
           <div class="token-list">
             {posts.map((post) => {
               const details = postDetailPath(site.slug, post, paging.page);
-              const rows = summaries.get(post.id);
               return (
                 <article key={post.id} class="token-item">
                   <div class="token-item-main">
@@ -363,12 +298,6 @@ export function AdminPostsPage({
                       <span>
                         Published: <RelativeTime iso={post.publishedAt} />
                       </span>
-                      {rows ? (
-                        <SyndicationStatus rows={rows} details={details} />
-                      ) : (
-                        post.status === "published" &&
-                        !post.deletedAt && <span class="muted">Not syndicated</span>
-                      )}
                       {post.photos.length > 0 && (
                         <span>
                           {post.photos.length} {post.photos.length === 1 ? "photo" : "photos"}
@@ -408,8 +337,7 @@ export function renderAdminPostsPage(props: AdminPostsPageProps): string {
 
 /** Props for the read-only `/admin/sites/:id/posts/:postId` detail view. */
 export interface AdminPostDetailPageProps {
-  publication?: import("../syndication/publication").Publication | null;
-  deliveries?: import("../syndication/dispatch").Delivery[];
+  publication?: import("../publication/publication").Publication | null;
   /** Conversion status of the post's uploaded videos. */
   videoStates?: PostVideoState[];
   site: SiteRecord;
@@ -440,7 +368,6 @@ function ExternalLink({ href }: { href: string }) {
 /** Read-only view of one Post: stored properties, photos, and raw source. */
 export function AdminPostDetailPage({
   publication,
-  deliveries = [],
   videoStates = [],
   site,
   post,
@@ -469,55 +396,41 @@ export function AdminPostDetailPage({
         </div>
       </div>
 
-      {publication &&
-        [{ ...publication, destination: "publication", url: null }, ...deliveries].map((result) => {
-          const label = destinationLabel(result.destination);
-          return (
-            <section class="panel" aria-label={label}>
-              <div class="panel-header">
-                <h2>{label}</h2>
-              </div>
-              <div class="panel-body stack-sm">
-                <p>
-                  {
-                    {
-                      waiting: "Waiting for public permalink",
-                      ready: "Public permalink confirmed",
-                      pending: "Pending",
-                      sending: "Sending",
-                      published: "Published",
-                      failed: "Failed",
-                    }[result.status]
-                  }{" "}
-                  · <RelativeTime iso={result.updated_at} />
-                </p>
-                {result.url && <ExternalLink href={result.url} />}
-                {"story_status" in result && <StoryStatus status={result.story_status} />}
-                {"story_status" in result &&
-                  result.story_status &&
-                  result.story_status !== "pending" &&
-                  result.story_detail && <p>{result.story_detail}</p>}
-                {result.error && <p>{result.error}</p>}
-                {result.status === "failed" && !post.deletedAt && post.status === "published" && (
-                  <form
-                    method="post"
-                    action={`${siteViewerPath(site.slug, "posts")}${post.type}/${encodeURIComponent(post.slug)}/retry/`}
-                  >
-                    <input type="hidden" name="csrf_token" value={csrfToken} />
-                    <input type="hidden" name="site_id" value={site.id} />
-                    <input type="hidden" name="post_id" value={post.id} />
-                    <input type="hidden" name="page" value={listPage} />
-                    <input type="hidden" name="destination" value={result.destination} />
-                    <input type="hidden" name="attempt" value={result.attempt} />
-                    <button type="submit" class="btn btn-secondary">
-                      Retry {label}
-                    </button>
-                  </form>
-                )}
-              </div>
-            </section>
-          );
-        })}
+      {publication && (
+        <section class="panel" aria-label="Publication">
+          <div class="panel-header">
+            <h2>Publication</h2>
+          </div>
+          <div class="panel-body stack-sm">
+            <p>
+              {
+                {
+                  waiting: "Waiting for public permalink",
+                  ready: "Public permalink confirmed",
+                  failed: "Failed",
+                }[publication.status]
+              }{" "}
+              · <RelativeTime iso={publication.updated_at} />
+            </p>
+            {publication.error && <p>{publication.error}</p>}
+            {publication.status === "failed" && !post.deletedAt && post.status === "published" && (
+              <form
+                method="post"
+                action={`${siteViewerPath(site.slug, "posts")}${post.type}/${encodeURIComponent(post.slug)}/retry/`}
+              >
+                <input type="hidden" name="csrf_token" value={csrfToken} />
+                <input type="hidden" name="site_id" value={site.id} />
+                <input type="hidden" name="post_id" value={post.id} />
+                <input type="hidden" name="page" value={listPage} />
+                <input type="hidden" name="attempt" value={publication.attempt} />
+                <button type="submit" class="btn btn-secondary">
+                  Retry Publication
+                </button>
+              </form>
+            )}
+          </div>
+        </section>
+      )}
       <section class="panel" aria-labelledby="post-properties-heading">
         <div class="panel-header">
           <h2 id="post-properties-heading">Properties</h2>
@@ -527,6 +440,13 @@ export function AdminPostDetailPage({
           <PropertyRow label="Permanent link">
             <ExternalLink href={post.canonicalUrl} />
           </PropertyRow>
+          {post.syndication && (
+            <PropertyRow label="Shared to">
+              {post.syndication.map((url) => (
+                <ExternalLink key={url} href={url} />
+              ))}
+            </PropertyRow>
+          )}
           <PropertyRow label="Slug">
             <code translate="no">{post.slug}</code>
           </PropertyRow>
