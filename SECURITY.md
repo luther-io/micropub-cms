@@ -10,7 +10,7 @@ Review the paths the change affects, including failures, redirects and retries. 
 
 ## What can become public?
 
-- Keep drafts and deleted posts out of public responses, caches and social deliveries. Keep private R2 originals and sensitive EXIF data out of public media routes. Check that upload limits hold even without `Content-Length`.
+- Keep drafts and deleted posts out of public responses and caches. Keep private R2 originals and sensitive EXIF data out of public media routes. Check that upload limits hold even without `Content-Length`.
 - Treat post content, filenames, client names and URLs as untrusted when rendering HTML. Check escaping in the actual output context and validate link schemes.
 - Check `/health` on success and failure. Responses and logs must omit binding names, configuration values and secrets. Keep credentials, raw provider errors and response bodies out of logs, stored delivery errors and user-facing messages.
 
@@ -18,7 +18,6 @@ Review the paths the change affects, including failures, redirects and retries. 
 
 - Validate outbound URLs before fetching and recheck every redirect. Reject unsafe destinations, including loopback and private network addresses. Keep permalink probes anonymous on every hop: never forward Worker environment values, cookies, authorization headers or webhook secrets.
 - Send deployment credentials only to the Cloudflare API. Verify that a build notification matches the configured source and active production deployment before releasing a waiting post. A successful preview build is insufficient.
-- Before a queued share or retry, check the current post, destination account and consent. A disconnect, account change or opt-out must not let an old job publish to an unintended destination.
 - Keep privileged CI jobs from executing PR code or interpolating untrusted PR text into shell commands. Load review instructions from the trusted default branch. Deploy only the verified commit after production approval.
 
 ## Reporting findings

@@ -1,9 +1,7 @@
 import { Hono, type Context } from "hono";
-import { getCookie } from "hono/cookie";
 import type { GitHubOAuthClient } from "../auth/github";
 import {
   adminCsrfForbiddenResponse,
-  SESSION_COOKIE_NAME,
   clearSessionCookie,
   extractAdminCsrfToken,
   getSessionUser,
@@ -64,20 +62,7 @@ import {
   type TokenStatusFilter,
 } from "../ui";
 import { postDetailPath, siteViewerPath, type MediaRightsForm } from "../ui/viewer-pages";
-import { connection, saveConnection, verifyConnection } from "../syndication/account";
-import {
-  authorizeThreads,
-  callbackPath,
-  connectThreads,
-  ThreadsRequestError,
-  consumeAuthorization,
-  threadsApp,
-  threadsConnection,
-  setThreadsEnabled,
-  verifyThreads,
-} from "../syndication/threads";
-import { deliveries, deliverySummaries, retryDelivery } from "../syndication/dispatch";
-import { publication, startWait } from "../syndication/publication";
+import { publication, startWait } from "../publication/publication";
 import { adminError, adminPageProps, siteGuard, siteNotFound } from "./admin-request";
 
 export interface AdminRouteDeps {
@@ -586,8 +571,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
             ? "This site has changed. Reload site details before saving again."
             : message,
           values: editValues,
-          bluesky: await connection(c.env.DB, target.id),
-          threads: await threadsConnection(c.env, target.id),
           conflict,
           editRevision: conflict ? String(body.site_edit_revision ?? "") : undefined,
           ...pageProps,
@@ -630,91 +613,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     app.get(`/admin/sites/:handle${path}`, slashRedirect);
   }
 
-  app.post("/admin/sites/:handle/threads/", async (c) => {
-    const site = c.get("site");
-    const body = await c.req.parseBody();
-    const client = threadsApp(c.env);
-    const session = getCookie(c, SESSION_COOKIE_NAME);
-    if (!client || !session) return c.notFound();
-    const stories = body.instagram_stories === "1";
-    if (body.action === "connect")
-      return c.redirect(await authorizeThreads(c.env, client, site.id, session, stories), 303);
-    if (body.action === "save") {
-      const revision = Number(body.revision);
-      if (!Number.isSafeInteger(revision) || revision < 1) return c.text("Invalid revision", 400);
-      const notice = await setThreadsEnabled(
-        c.env,
-        site.id,
-        revision,
-        body.enabled === "1",
-        stories,
-      ).catch(() => "failed");
-      return c.redirect(`${siteViewerPath(site.slug)}edit/?threads=${notice}#threads`, 303);
-    }
-    if (body.action !== "verify") return c.text("Invalid action", 400);
-    const verified = await verifyThreads(c.env, site.id, Number(body.revision)).catch(() => false);
-    return c.redirect(
-      `${siteViewerPath(site.slug)}edit/?threads=${verified ? "verified" : "failed"}#threads`,
-      303,
-    );
-  });
-
-  app.get(callbackPath, requireAdminSession, async (c) => {
-    c.header("Cache-Control", "no-store");
-    c.header("Referrer-Policy", "no-referrer");
-    const client = threadsApp(c.env);
-    const session = getCookie(c, SESSION_COOKIE_NAME);
-    const state = c.req.query("state");
-    if (!client || !session || !state) return c.text("Invalid Threads authorization.", 400);
-    const pending = await consumeAuthorization(c.env.DB, session, state);
-    if (!pending)
-      return c.text(
-        "Threads authorization expired or already used. Reconnect from Edit Site.",
-        400,
-      );
-    const site = await getAppRepos(c).sites.findById(pending.site_id);
-    if (!site || site.userId !== c.get("sessionUser").id) return c.notFound();
-    const code = c.req.query("code");
-    let notice = "failed-consent";
-    if (code && !c.req.query("error")) {
-      try {
-        const saved = await connectThreads(c.env, client, site.id, pending.revision, code);
-        notice = saved ? "verified" : "failed-conflict";
-      } catch (error) {
-        notice = error instanceof ThreadsRequestError ? error.message : "failed-save";
-      }
-    }
-    return c.redirect(`${siteViewerPath(site.slug)}edit/?threads=${notice}#threads`, 303);
-  });
-
-  app.post("/admin/sites/:handle/syndication/", async (c) => {
-    const site = c.get("site");
-    const body = await c.req.parseBody();
-    const verifying = body.action === "verify";
-    const error = verifying
-      ? await verifyConnection(c.env, site.id, body)
-      : await saveConnection(c.env, site.id, body);
-    if (!error && !verifying) {
-      const notice = String(body.app_password ?? "").trim() ? "verified" : "saved";
-      return c.redirect(`${siteViewerPath(site.slug)}edit/?syndication=${notice}#syndication`, 303);
-    }
-    const config = getAppConfig(c);
-    const pageProps = await adminPageProps(c);
-    return c.html(
-      renderAdminSiteEditPage({
-        site,
-        mapsConfigured: Boolean(c.env.MAPS_CO_GEOCODE_KEY?.trim()),
-        serverBaseUrl: config.serverBaseUrl,
-        ...pageProps,
-        bluesky: await connection(c.env.DB, site.id),
-        threads: await threadsConnection(c.env, site.id),
-        syndicationError: error ?? undefined,
-        syndicationNotice: !error ? "verified" : undefined,
-      }),
-      error ? 400 : 200,
-    );
-  });
-
   app.get("/admin/sites/:handle/edit/", async (c) => {
     const site = c.get("site");
     const config = getAppConfig(c);
@@ -723,10 +621,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminSiteEditPage({
         site,
         mapsConfigured: Boolean(c.env.MAPS_CO_GEOCODE_KEY?.trim()),
-        bluesky: await connection(c.env.DB, site.id),
-        threads: await threadsConnection(c.env, site.id),
-        threadsNotice: c.req.query("threads"),
-        syndicationNotice: c.req.query("syndication"),
         serverBaseUrl: config.serverBaseUrl,
         ...pageProps,
       }),
@@ -767,10 +661,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminPostsPage({
         site,
         posts: items,
-        summaries: await deliverySummaries(
-          c.env.DB,
-          items.map((post) => post.id),
-        ),
         paging,
         ...pageProps,
       }),
@@ -788,15 +678,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     );
     if (!post || post.id !== body.post_id) return postNotFound(c, path);
     const attempt = Number(body.attempt);
-    const destination = body.destination;
-    if (
-      !Number.isSafeInteger(attempt) ||
-      typeof destination !== "string" ||
-      !(await (destination === "publication"
-        ? startWait(c.env, post, attempt)
-        : retryDelivery(c.env, post, destination, attempt)))
-    )
-      return c.text("Cannot retry. Check the post status and sharing settings in Edit Site.", 409);
+    if (!Number.isSafeInteger(attempt) || !(await startWait(c.env, post, attempt)))
+      return c.text("Cannot retry. Reload the post and check its status.", 409);
     const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
     return c.redirect(postDetailPath(site.slug, post, page), 303);
   });
@@ -825,7 +708,6 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         site,
         post,
         publication: await publication(c.env.DB, post.id),
-        deliveries: await deliveries(c.env.DB, post.id),
         videoStates: post.videos.length > 0 ? await postVideoStates(c.env.DB, post.id) : [],
         listPage: parsePageNumber(c.req.query("page")),
         ...pageProps,

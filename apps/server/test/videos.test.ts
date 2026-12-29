@@ -14,7 +14,7 @@ import {
   runVideoJob,
   type VideoJob,
 } from "../src/media/video";
-import { deploymentSucceeded, expireWaits, publication } from "../src/syndication/publication";
+import { deploymentSucceeded, expireWaits, publication } from "../src/publication/publication";
 import {
   buildSolidPngBytes,
   createMockGitHubClient,
@@ -507,22 +507,15 @@ describe("Video conversion", () => {
 
     // Neither an unrelated deployment nor the 15-minute limit may touch the held post.
     const id = await a.postId(url);
-    const onReady = vi.fn();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response()),
-    );
-    await deploymentSucceeded(
-      testEnv,
-      { source: "build", id: "other", startedAt: Date.now() },
-      onReady,
-    );
+    const probes = vi.fn(async () => new Response());
+    vi.stubGlobal("fetch", probes);
+    await deploymentSucceeded(testEnv, { source: "build", id: "other", startedAt: Date.now() });
     await db
       .prepare("UPDATE publication_waits SET started_at=?")
       .bind(new Date(Date.now() - 40 * 60_000).toISOString())
       .run();
     await expireWaits(db, Date.now());
-    expect(onReady).not.toHaveBeenCalled();
+    expect(probes).not.toHaveBeenCalled();
     expect(await publication(db, id)).toMatchObject({ status: "waiting", attempt: 0 });
 
     await convert();

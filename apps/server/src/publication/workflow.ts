@@ -11,18 +11,9 @@ import {
   windowMs,
   timeoutMessage,
 } from "./publication";
-import { sendOne, sendReady } from "./dispatch";
 
-type Payload = Job & { manual?: boolean; destination?: string };
+type Payload = Job & { manual?: boolean };
 const once = { retries: { limit: 0, delay: 0 } };
-
-export async function checkPost(env: Bindings, job: Payload, last: boolean) {
-  if (job.destination) {
-    await sendOne(env, { ...job, destination: job.destination });
-    return true;
-  }
-  return probe(env, job, last, sendReady);
-}
 
 type WorkflowPayload = Payload | { deployment: Deployment } | VideoJob;
 
@@ -35,16 +26,12 @@ export class BlueskyWorkflow extends WorkflowEntrypoint<Bindings, WorkflowPayloa
       await step.do(
         "check deployed pages",
         { retries: { limit: 3, delay: "2 seconds", backoff: "exponential" } },
-        () => deploymentSucceeded(this.env, payload.deployment, sendReady),
+        () => deploymentSucceeded(this.env, payload.deployment),
       );
       return;
     }
     const interval = 30_000;
     const count = 30;
-    if (payload.destination) {
-      await step.do("retry destination", once, () => checkPost(this.env, payload, false));
-      return;
-    }
     try {
       const wait = await step.do("publication", async () =>
         publication(this.env.DB, payload.postId),
@@ -55,7 +42,7 @@ export class BlueskyWorkflow extends WorkflowEntrypoint<Bindings, WorkflowPayloa
         if (
           payload.manual &&
           (await step.do("manual check", once, () =>
-            probe(this.env, payload, false, sendReady, wait.source, true),
+            probe(this.env, payload, false, wait.source, true),
           ))
         )
           return;
@@ -67,7 +54,7 @@ export class BlueskyWorkflow extends WorkflowEntrypoint<Bindings, WorkflowPayloa
         // Leave one second of scheduler headroom for the final probe.
         await step.sleepUntil(`wait-${i}`, start + i * interval - (i === count ? 1000 : 0));
         const done = await step.do(`check-${i}`, once, async () => {
-          return checkPost(this.env, payload, i === count);
+          return probe(this.env, payload, i === count);
         });
         if (done) break;
       }

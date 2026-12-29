@@ -2,7 +2,6 @@ import type { AccessTokenRecord } from "../auth/token-repo";
 import type { UserWithStats } from "../auth/user-repo";
 import type { ReservedHandle } from "../sites/reserved-handle-repo";
 import type { SiteRecord } from "../sites/site-repo";
-import { threadsRenewalFailing } from "../syndication/threads";
 import {
   ConfirmDialog,
   ConfirmTriggerButton,
@@ -290,11 +289,6 @@ export function siteEditPath(handle: string): string {
 
 export interface AdminSiteEditPageProps {
   mapsConfigured: boolean;
-  threads?: import("../syndication/threads").ThreadsConnection | null;
-  threadsNotice?: string;
-  bluesky?: import("../syndication/account").Connection | null;
-  syndicationError?: string;
-  syndicationNotice?: string;
   site: SiteRecord;
   csrfToken: string;
   serverBaseUrl: string;
@@ -305,39 +299,8 @@ export interface AdminSiteEditPageProps {
   editRevision?: string;
 }
 
-function threadsFailure(notice?: string) {
-  if (notice === "failed-stories")
-    return "Check Instagram Stories and select Reconnect Threads to grant permission. Then check it again and save.";
-  if (notice === "failed-permissions")
-    return "Reconnect Threads and allow the CMS to publish posts.";
-  if (!notice?.startsWith("failed")) return;
-  if (notice === "failed-consent")
-    return "Threads did not return authorization. Start a new connection and allow access.";
-  if (notice === "failed-conflict")
-    return "The saved Threads account changed. Reload before reconnecting.";
-  if (notice === "failed-save")
-    return "The CMS could not save the Threads connection. Check Worker configuration and database access.";
-  const match = /^failed-(code|exchange|profile)(?:-(\d{3})(?:-(\d+)(?:-(\d+))?)?)?$/.exec(notice);
-  if (!match) return "Could not verify Threads. Reconnect and authorize the account.";
-  const [, stage, status, code, subcode] = match;
-  const label =
-    stage === "code"
-      ? "code exchange"
-      : stage === "exchange"
-        ? "long-lived token exchange"
-        : "profile lookup";
-  const meta = code ? `, Meta ${code}${subcode ? `/${subcode}` : ""}` : "";
-  const detail = status ? ` (HTTP ${status}${meta})` : "";
-  return `Threads ${label} failed${detail}. ${stage === "profile" ? "Check threads_basic access." : "Check the Threads app credentials and start a new connection."}`;
-}
-
 export function renderAdminSiteEditPage({
   mapsConfigured,
-  threads,
-  threadsNotice,
-  bluesky,
-  syndicationError,
-  syndicationNotice,
   site,
   csrfToken,
   serverBaseUrl,
@@ -355,7 +318,6 @@ export function renderAdminSiteEditPage({
   editRevision = String(site.editRevision),
 }: AdminSiteEditPageProps): string {
   const sitePath = siteViewerPath(site.slug);
-  const threadsError = threadsFailure(threadsNotice);
   const siteFieldId = `site-${site.id}`;
   const deleteDialogId = `delete-site-${site.id}`;
   return renderDocument(
@@ -442,196 +404,6 @@ export function renderAdminSiteEditPage({
           )}
         </div>
       </form>
-
-      <form
-        class="panel"
-        id="syndication"
-        method="post"
-        action={`${sitePath}syndication/#syndication`}
-      >
-        <div class="panel-header">
-          <h2>Syndication</h2>
-        </div>
-        <div class="panel-body stack-sm">
-          <input type="hidden" name="csrf_token" value={csrfToken} />
-          <input type="hidden" name="site_id" value={site.id} />
-          <input type="hidden" name="revision" value={bluesky?.revision ?? 0} />
-          <p>Bluesky · {bluesky ? "Connected" : "Not connected"}</p>
-          {bluesky && syndicationNotice === "verified" && (
-            <StatusBanner
-              notice={{ tone: "success", text: `Bluesky verified @${bluesky.handle}.` }}
-            />
-          )}
-          {bluesky && syndicationNotice === "saved" && (
-            <StatusBanner notice={{ tone: "success", text: "Syndication settings saved." }} />
-          )}
-          {!bluesky && (
-            <ol>
-              <li>
-                Open{" "}
-                <a
-                  href="https://bsky.app/settings/app-passwords"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Bluesky App Passwords
-                </a>{" "}
-                and create an app password named “Micropub CMS”. Leave direct message access off.
-              </li>
-              <li>
-                Enter your full handle (for example, <code>alex.bsky.social</code>) and paste the
-                app password below. Keep your regular Bluesky password private.
-              </li>
-              <li>
-                Check <strong>Share all new posts on Bluesky</strong> and select{" "}
-                <strong>Save syndication</strong> to start sharing.
-              </li>
-            </ol>
-          )}
-          {syndicationError && <StatusBanner notice={{ tone: "error", text: syndicationError }} />}
-          <div class="field">
-            <label htmlFor="bluesky-handle">Bluesky handle</label>
-            <input
-              id="bluesky-handle"
-              name="handle"
-              required
-              value={bluesky?.handle ?? ""}
-              autocomplete="off"
-            />
-          </div>
-          <div class="field">
-            <label htmlFor="bluesky-password">App password</label>
-            <input
-              id="bluesky-password"
-              type="password"
-              name="app_password"
-              autocomplete="new-password"
-              required={!bluesky}
-            />
-            {bluesky && <p class="field-hint">Leave blank to keep the saved app password.</p>}
-          </div>
-          <label class="checkbox-row">
-            <input type="checkbox" name="enabled" value="1" checked={Boolean(bluesky?.enabled)} />
-            <span>Share all new posts on Bluesky</span>
-          </label>
-          <p class="field-hint">
-            Each new post is shared once its public link works. Check Post Details for the Bluesky
-            link or to retry a failed share.
-          </p>
-        </div>
-        <div class="panel-footer actions">
-          <button class="btn btn-primary" type="submit">
-            Save syndication
-          </button>
-          {bluesky && (
-            <button class="btn btn-secondary" type="submit" name="action" value="verify">
-              Verify saved connection
-            </button>
-          )}
-        </div>
-      </form>
-
-      {threads !== undefined && (
-        <form id="threads" class="panel" method="post" action={`${sitePath}threads/`}>
-          <div class="panel-header">
-            <h2>Threads</h2>
-          </div>
-          <div class="panel-body stack-sm">
-            <input type="hidden" name="csrf_token" value={csrfToken} />
-            <input type="hidden" name="site_id" value={site.id} />
-            <input type="hidden" name="revision" value={threads?.revision ?? 0} />
-            {threads ? (
-              <p>
-                @{threads.username} ·{" "}
-                {threads.expires_at <= Date.now() ? "Expired" : "Access expires"}{" "}
-                {new Date(threads.expires_at).toISOString().slice(0, 10)} UTC
-              </p>
-            ) : (
-              <p>Not connected</p>
-            )}
-            {threads && threadsRenewalFailing(threads.expires_at) && (
-              <StatusBanner
-                notice={{
-                  tone: "error",
-                  text: "Threads access could not be renewed automatically. Select Reconnect Threads to keep sharing.",
-                }}
-              />
-            )}
-            {threadsError && (
-              <StatusBanner
-                notice={{
-                  tone: "error",
-                  text: threadsError,
-                }}
-              />
-            )}
-            {threads && threadsNotice === "verified" && (
-              <StatusBanner
-                notice={{ tone: "success", text: `Threads verified @${threads.username}.` }}
-              />
-            )}
-            {threads && threadsNotice === "saved" && (
-              <StatusBanner
-                notice={{
-                  tone: "success",
-                  text: threads.instagram_stories
-                    ? "Threads sharing and Instagram Stories for photos enabled."
-                    : `Threads sharing ${threads.enabled ? "enabled" : "disabled"}.`,
-                }}
-              />
-            )}
-            {threads && (
-              <label class="checkbox-row">
-                <input
-                  type="checkbox"
-                  name="enabled"
-                  value="1"
-                  checked={Boolean(threads.enabled)}
-                />
-                <span>Share all new posts on Threads</span>
-              </label>
-            )}
-            <label class="checkbox-row">
-              <input
-                type="checkbox"
-                name="instagram_stories"
-                value="1"
-                checked={Boolean(threads?.instagram_stories)}
-              />
-              <span>Also share Photo posts to Instagram Stories</span>
-            </label>
-            <p class="field-hint">
-              Uses the Instagram account linked to Threads. To grant access, check this option
-              before connecting or reconnecting. After connecting, select both options and save.
-            </p>
-            <p class="field-hint">
-              {threads
-                ? "New posts are shared once their public links work. Check Post Details for results and retries."
-                : "Connect through Meta, then enable sharing for this site."}
-            </p>
-          </div>
-          <div class="panel-footer actions">
-            {threads && (
-              <button class="btn btn-primary" name="action" value="save" type="submit">
-                Save Threads settings
-              </button>
-            )}
-            <button
-              class={threads ? "btn btn-secondary" : "btn btn-primary"}
-              name="action"
-              value="connect"
-              type="submit"
-            >
-              {threads ? "Reconnect Threads" : "Connect Threads"}
-            </button>
-            {threads && (
-              <button class="btn btn-secondary" name="action" value="verify" type="submit">
-                Verify Threads
-              </button>
-            )}
-          </div>
-        </form>
-      )}
 
       <details class="edit-drawer" open>
         <summary>IndieWeb connection details</summary>

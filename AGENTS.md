@@ -13,11 +13,11 @@ This is a personal CMS. Assume one person edits and publishes at a time. Report 
 
 Apply the [security review guidelines](./SECURITY.md). Flag authorization bypasses, cross-Site access, and disclosure of private posts, media, or credentials even if they require deliberate misuse.
 
-Also prioritize lost posts or media, broken publishing or recovery, duplicate or unintended social posts, and migrations that damage existing data.
+Also prioritize lost posts or media, broken publishing or recovery, and migrations that damage existing data.
 
 ### Concurrency
 
-Skip races that require simultaneous editors, high traffic, or contrived timing. A single owner can still hit a race with background work. For example, a provider can accept a post, time out before replying, and receive the same post again when the owner clicks **Retry**. Report that only if you can show how the existing safeguards allow a duplicate.
+Skip races that require simultaneous editors, high traffic, or contrived timing. A single owner can still hit a race with background work. For example, a deployment event can arrive while the owner edits the same post. Report that only if you can show how the existing safeguards fail.
 
 ### Feedback
 

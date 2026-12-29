@@ -22,7 +22,7 @@ Run **Backfill Locations** again to retry missed photos, including uploads made 
 
 Upload an MP4 or MOV of up to 90 MB to the media endpoint and use its URL as a post's `video` property. The CMS keeps the original private and converts it to an H.264 MP4 of at most 1920 pixels on the long side, with a poster image. iPhone HEVC and HDR videos work. The upload returns the final URL immediately, but the file only exists once it is converted.
 
-The site build and social sharing start when the video is ready. Until then, read-only tokens don't see the post in `GET /micropub?q=source`, so another build can't publish it early. **Media** and **Post Details** show a failed conversion with **Retry Conversion**. In `GET /media?q=source`, a video has a `status` of `processing`, `ready` or `failed`, its `duration` in seconds, and its poster sizes in `variants`. If place lookups are on, they also work for geotagged videos. The public MP4 can still contain the location your phone recorded.
+The site build starts when the video is ready. Until then, read-only tokens don't see the post in `GET /micropub?q=source`, so another build can't publish it early. **Media** and **Post Details** show a failed conversion with **Retry Conversion**. In `GET /media?q=source`, a video has a `status` of `processing`, `ready` or `failed`, its `duration` in seconds, and its poster sizes in `variants`. If place lookups are on, they also work for geotagged videos. The public MP4 can still contain the location your phone recorded.
 
 Conversion runs `ffmpeg` in a [Cloudflare Container](https://developers.cloudflare.com/containers/), which needs the Workers Paid plan. To turn it on:
 
@@ -32,45 +32,17 @@ Conversion runs `ffmpeg` in a [Cloudflare Container](https://developers.cloudfla
 
 Without it, the CMS doesn't list Video as a post type and rejects video uploads.
 
-### Sharing videos
+## Social sharing
 
-Threads and Bluesky get the converted video itself, with your caption, alt text and a link. Threads accepts up to 5 minutes and 1 GB, and Bluesky up to 10 minutes and 300 MB. A longer or larger video, or one hosted elsewhere, is shared there as text and a link.
+The CMS no longer posts to Bluesky or Threads. A separate service will do that from your website's feed, so it works with any site. Links from earlier shares stay in Post Details and in `properties.syndication`.
 
-Each platform gets about four minutes to process a video. If it needs longer, use **Retry Threads** or **Retry Bluesky** in Post Details. Bluesky also requires a verified email address and limits how many videos you can post per day.
-
-## Threads syndication
-
-Apply all D1 migrations. In the [Meta app dashboard](https://developers.facebook.com/apps/), configure the Threads API use case and register `https://<CMS host>/admin/threads/callback/` as the exact redirect URI, including the trailing slash. Use an authorized Threads tester while the app is in development.
-
-Set `THREADS_APP_ID` and `THREADS_APP_SECRET` as Worker secrets using the Threads app credentials. **Edit Site → Threads** appears when both are configured. Select **Connect Threads** to authorize `threads_basic` and `threads_content_publish`. Use **Verify Threads** to check the saved account. Access lasts 60 days and renews automatically during its last 30. Reconnect if **Edit Site** says renewal failed, or after rotating `SESSION_SECRET`. Meta requires [private Threads profiles](https://developers.facebook.com/docs/threads/get-started/long-lived-tokens) to grant access again every 90 days.
-
-Sharing starts off, including for existing connections. Check **Share all new posts on Threads** and select **Save Threads settings**. The CMS checks publishing permission before enabling. Connecting a different account turns sharing off again.
-
-All post types share the same public permalink check as Bluesky. Threads gets a link back, up to four public HTTPS images on photo posts, and the first video on Video posts. The CMS creates public JPEGs from its WebP display variants. For external photos, supply JPEG or PNG URLs. **Retry Threads** in Post Details resumes processing or recovers an uncertain publish using the saved container ID. Once the media ID is known, retry only looks up the link.
-
-If a share fails, Post Details shows the failed step with Meta's HTTP status, error code and subcode, such as `Threads carousel failed (HTTP 400, Meta 100/4279004)`. Retrying clears that message, but every failed attempt stays in Worker logs as `Syndication failed` for your plan's log retention period. Meta gets 60 seconds to answer the publish request, and 10 seconds for every other step.
-
-### Instagram Stories for Photo posts
-
-Link Instagram to your Threads account and add `threads_share_to_instagram` to the Meta app. In **Edit Site → Threads**, check **Also share Photo posts to Instagram Stories** before connecting or reconnecting. Grant access, then select both sharing options and save. Reconnecting resets Story sharing until you save again.
-
-New Photo posts request one [Instagram Story](https://developers.facebook.com/documentation/threads/create-posts/share-to-ig-stories), including for a carousel. Stories expire after 24 hours. An unlinked account can cause Meta to reject the Threads container. If the Threads post succeeds, **Posts** and **Post Details** show the Story as Shared, Failed or Unconfirmed based on Meta's response. Post Details also shows the reason, and Worker logs record each `Threads published` result with its timing. A failed Story does not trigger another Threads post.
-
-Turning Stories off works even if Meta is unavailable. Turning them off or reconnecting cancels Story sharing for queued photos, even if you turn Stories back on. If Meta rejects a publish, turn off Stories and select **Retry Threads** to share the photo on Threads alone. If the outcome is uncertain, the CMS checks the original container before allowing a replacement.
-
-## Bluesky syndication
-
-This release supports accounts hosted by Bluesky (`bsky.social`), including custom handles. Accounts on independent personal data servers require server discovery and are outside this release.
-
-Apply all D1 migrations, even for Bluesky-only Sites, and deploy the Worker with its `BLUESKY` Workflow binding and cleanup schedule (included in the generated deployment config). In **Edit Site → Syndication**, enter a Bluesky handle and app password, check **Share all new posts on Bluesky**, and save. Each site has one switch for all post types. Saved credentials are encrypted with a site-specific key derived from `SESSION_SECRET`; re-enter app passwords after rotating that secret.
-
-Drafts that predate the migration are excluded because they may have been public before. New drafts qualify on first publication. Cleanup marks interrupted deliveries failed for manual retry; it never sends posts.
-
-Use public HTTPS permalinks and photo URLs. New publications wait up to 15 minutes for the public page. **Post Details** shows website publication and each destination separately. Use **Retry Publication** for a failed permalink check or **Retry Bluesky** for a failed delivery. Retrying a destination skips the website wait and leaves successful deliveries alone. The Micropub source response includes confirmed links in `properties.syndication`.
+The old account and delivery tables remain in D1 but nothing reads the saved credentials. Revoke the app password in Bluesky and remove the app in Threads if you no longer use them. You can delete the `THREADS_APP_ID` and `THREADS_APP_SECRET` Worker secrets.
 
 ## Optional deployment notifications
 
-The CMS waits once per post. By default it checks the permalink about every 30 seconds. Keep the outgoing deploy hook. To replace polling for a Site, configure **one** source below, deploy the CMS with its bindings, then add the Site mapping in D1. Use `SELECT id, slug FROM sites` to find the Site ID.
+The CMS can detect when a new post is live on your website. Nothing uses this yet, so it is off for every Site. It will trigger outgoing webhooks later. The setup below is kept for that.
+
+The CMS waits once per post. By default it checks the permalink about every 30 seconds for up to 15 minutes. Keep the outgoing deploy hook. To replace polling for a Site, configure **one** source below, deploy the CMS with its bindings, then add the Site mapping in D1. Use `SELECT id, slug FROM sites` to find the Site ID.
 
 ### Workers Builds
 
