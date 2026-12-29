@@ -17,6 +17,8 @@ export interface ListPostsOptions {
   statusOnly?: PostStatus;
   /** Include soft-deleted posts (admin viewer only; never for Micropub queries). */
   includeDeleted?: boolean;
+  /** Only soft-deleted posts (admin viewer only). */
+  onlyDeleted?: boolean;
   /** Leave out posts whose uploaded video isn't converted yet. */
   onlyPlayable?: boolean;
 }
@@ -40,7 +42,11 @@ export interface PostRepository {
     expectedUpdatedAt?: string,
   ): Promise<PostRecord | null>;
   softDelete(id: string, siteId: string, deletedAt: string): Promise<boolean>;
-  undelete(id: string, siteId: string, updatedAt: string): Promise<boolean>;
+  undelete(id: string, siteId: string, updatedAt: string, status: PostStatus): Promise<boolean>;
+  /** Posts, including soft-deleted ones, whose photos, videos or content contain any storage key. */
+  listUsingMedia(siteId: string, keys: readonly string[]): Promise<PostRecord[]>;
+  /** Remove media from every post. A photo or video post left with none becomes a draft. */
+  unlinkMedia(siteId: string, keys: readonly string[], now: string): Promise<void>;
 }
 
 interface PostRow {
@@ -209,7 +215,9 @@ export class D1PostRepository implements PostRepository {
     options: ListPostsOptions,
   ): Promise<{ items: PostRecord[]; total: number }> {
     const conditions = ["site_id = ?"];
-    if (!options.includeDeleted) {
+    if (options.onlyDeleted) {
+      conditions.push("deleted_at IS NOT NULL");
+    } else if (!options.includeDeleted) {
       conditions.push("deleted_at IS NULL");
     }
     if (options.onlyPlayable) {
@@ -356,13 +364,55 @@ export class D1PostRepository implements PostRepository {
     return (res.meta.changes ?? 0) > 0;
   }
 
-  async undelete(id: string, siteId: string, updatedAt: string): Promise<boolean> {
+  async undelete(
+    id: string,
+    siteId: string,
+    updatedAt: string,
+    status: PostStatus,
+  ): Promise<boolean> {
     const res = await this.db
       .prepare(
-        "UPDATE posts SET deleted_at = NULL, updated_at = ? WHERE id = ? AND site_id = ? AND deleted_at IS NOT NULL",
+        "UPDATE posts SET deleted_at = NULL, status = ?, updated_at = ? WHERE id = ? AND site_id = ? AND deleted_at IS NOT NULL",
       )
-      .bind(updatedAt, id, siteId)
+      .bind(status, updatedAt, id, siteId)
       .run();
     return (res.meta.changes ?? 0) > 0;
+  }
+
+  async listUsingMedia(siteId: string, keys: readonly string[]): Promise<PostRecord[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${POST_COLS} FROM posts
+         WHERE site_id = ?1 AND EXISTS (SELECT 1 FROM json_each(?2) k
+           WHERE instr(photos_json, k.value) OR instr(videos_json, k.value) OR instr(content, k.value))
+         ORDER BY published_at DESC`,
+      )
+      .bind(siteId, JSON.stringify(keys))
+      .all<PostRow>();
+    return results.map(mapPostRow);
+  }
+
+  async unlinkMedia(siteId: string, keys: readonly string[], now: string): Promise<void> {
+    const matches =
+      "EXISTS (SELECT 1 FROM json_each(?2) k WHERE instr(json_extract(m.value, '$.value'), k.value))";
+    const kept = (column: string) =>
+      `(SELECT json_group_array(json(m.value)) FROM json_each(${column}) m WHERE NOT ${matches})`;
+    const uses = (column: string) =>
+      `EXISTS (SELECT 1 FROM json_each(${column}) m WHERE ${matches})`;
+    // One statement, so a post never stays published without its last photo or video.
+    await this.db
+      .prepare(
+        `UPDATE posts SET
+           photos_json = ${kept("posts.photos_json")},
+           videos_json = ${kept("posts.videos_json")},
+           status = CASE
+             WHEN type = 'photo' AND json_array_length(${kept("posts.photos_json")}) = 0 THEN 'draft'
+             WHEN type = 'video' AND json_array_length(${kept("posts.videos_json")}) = 0 THEN 'draft'
+             ELSE status END,
+           updated_at = max(?3, strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.002 seconds'))
+         WHERE site_id = ?1 AND (${uses("posts.photos_json")} OR ${uses("posts.videos_json")})`,
+      )
+      .bind(siteId, JSON.stringify(keys), now)
+      .run();
   }
 }

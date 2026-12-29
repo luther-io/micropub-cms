@@ -32,6 +32,18 @@ Conversion runs `ffmpeg` in a [Cloudflare Container](https://developers.cloudfla
 
 Without it, the CMS doesn't list Video as a post type and rejects video uploads.
 
+## Deleting posts and media
+
+Open a post in **Posts** and choose **Delete post**. It leaves your site at the next build. To bring it back, open it from the **Deleted** filter and choose **Restore post**.
+
+Open a file in **Media** and choose **Delete image** or **Delete video**. The CMS first lists the posts that will change:
+
+- The file is removed from every post that uses it. A published photo or video post with nothing else to show becomes a draft.
+- If the file appears in a post's text, you must remove it there first.
+- Every size and the private original are erased. This can't be undone. Browsers and CDNs may keep a cached copy for a while.
+
+Apps can't leave a published photo, video, bookmark or reply without its photo, video or link. The CMS answers `400 invalid_request` and names the missing property. An app can add a replacement in the same request, save the post as a draft, or delete it.
+
 ## Social sharing
 
 The CMS no longer posts to Bluesky or Threads. A separate service will do that from your website's feed, so it works with any site. Links from earlier shares stay in Post Details and in `properties.syndication`.

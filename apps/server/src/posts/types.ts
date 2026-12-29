@@ -61,6 +61,17 @@ export interface PostRecord {
   createdAt: string;
 }
 
+/** The property a Post of this type can't be published without, if the Post lacks it. */
+export function missingProperty(
+  post: Pick<PostRecord, "type" | "photos" | "videos" | "bookmarkOf" | "inReplyTo">,
+): string | null {
+  if (post.type === "photo" && post.photos.length === 0) return "photo";
+  if (post.type === "video" && post.videos.length === 0) return "video";
+  if (post.type === "bookmark" && !post.bookmarkOf) return "bookmark-of";
+  if (post.type === "reply" && !post.inReplyTo) return "in-reply-to";
+  return null;
+}
+
 export interface CreatePostInput {
   siteId: string;
   type: PostType;

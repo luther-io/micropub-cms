@@ -49,6 +49,7 @@ export {
   AdminMediaPage,
   AdminPostDetailPage,
   AdminPostsPage,
+  renderAdminMediaDeletePage,
   renderAdminMediaPage,
   renderAdminPostDetailPage,
   renderAdminPostsPage,

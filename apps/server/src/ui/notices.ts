@@ -37,6 +37,17 @@ const NOTICE_MAP = {
     tone: "error",
     text: "Some media assets could not be backfilled. Check server logs and try again.",
   },
+  post_deleted: { tone: "success", text: "Post deleted. You can restore it from this page." },
+  post_restored: { tone: "success", text: "Post restored." },
+  post_restored_draft: {
+    tone: "info",
+    text: "Post restored as a draft, because its photo, video or link is missing.",
+  },
+  media_deleted: { tone: "success", text: "Media deleted." },
+  media_delete_failed: {
+    tone: "error",
+    text: "The file was removed from your posts, but could not be fully erased. Delete it again.",
+  },
   video_retried: { tone: "success", text: "Conversion started. Reload Media to check on it." },
   media_rights_saved: { tone: "success", text: "Copyright and license details saved." },
   locations_complete: {

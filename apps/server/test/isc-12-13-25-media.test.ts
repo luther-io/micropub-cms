@@ -396,6 +396,9 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
         const realMedia = new D1MediaRepository(db);
         return {
           media: {
+            findById: (id) => realMedia.findById(id),
+            markDeleting: (sId, id) => realMedia.markDeleting(sId, id),
+            delete: (sId, id) => realMedia.delete(sId, id),
             findBySha256: (sId, sha) => realMedia.findBySha256(sId, sha),
             list: (sId, opts) => realMedia.list(sId, opts),
             listAllBySite: (sId) => realMedia.listAllBySite(sId),
@@ -521,6 +524,9 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
         const realMedia = new D1MediaRepository(db);
         return {
           media: {
+            findById: (id) => realMedia.findById(id),
+            markDeleting: (sId, id) => realMedia.markDeleting(sId, id),
+            delete: (sId, id) => realMedia.delete(sId, id),
             findBySha256: (sId, sha) => realMedia.findBySha256(sId, sha),
             list: (sId, opts) => realMedia.list(sId, opts),
             listAllBySite: (sId) => realMedia.listAllBySite(sId),

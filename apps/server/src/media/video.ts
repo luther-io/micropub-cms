@@ -252,7 +252,7 @@ export async function processVideo(
     await mediaStore.putStream(asset.r2Key, await converted.mp4(), "video/mp4");
     const poster = await converted.poster();
     const attemptId = randomHex(4);
-    await Promise.all(
+    const posters = await Promise.allSettled(
       expectedVariantTiers(converted.width).map(async (tier) => {
         const image = await images
           .toWebpVariant(poster, { maxWidth: TIER_MAX_WIDTHS[tier] })
@@ -277,6 +277,14 @@ export async function processVideo(
         };
       }),
     );
+    const failed = posters.find((result) => result.status === "rejected");
+    if (failed) {
+      // The next attempt uses new names, so nothing would ever find these again.
+      await Promise.allSettled(
+        Object.values(variants).map(({ r2Key }) => mediaStore.delete(r2Key)),
+      );
+      throw failed.reason;
+    }
   } finally {
     await converted.close();
   }

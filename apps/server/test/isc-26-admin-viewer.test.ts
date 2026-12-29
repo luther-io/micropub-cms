@@ -314,7 +314,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(siteBHtml).not.toContain(firstUrl);
   });
 
-  it("server/ISC-26: requires an Admin Session and prevents editing Posts or Media Assets", async () => {
+  it("server/ISC-26: requires an Admin Session and offers no Post or Media editing", async () => {
     const { app, siteA, siteB, createPost, page, postPathFor, cookieHeader, csrfToken } =
       await seed();
     const sitePath = `/admin/sites/${siteA.slug}`;
@@ -369,7 +369,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
     expect(await (await page(`${sitePath}/posts/`)).text()).not.toContain("Secret Post");
 
-    // Session actions are available here. The read-only content routes accept no POSTs.
+    // Session actions are available here. The content pages themselves accept no POSTs.
     const ownPath = await postPathFor(ownUrl);
     for (const path of [
       `${sitePath}/posts/`,
@@ -380,6 +380,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       expect(html.match(/<form\b[^>]*>/g)).toEqual([
         '<form method="post" action="/admin/logout">',
         '<form method="post" action="/admin/logout-all">',
+        ...(path.endsWith(`${ownPath}/`) ? [`<form method="post" action="${path}delete/">`] : []),
       ]);
 
       const write = await app.fetch(
