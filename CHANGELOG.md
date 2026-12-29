@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.29](https://github.com/luther-io/micropub-cms/compare/v0.0.28...v0.0.29) (2026-12-29)
+
+
+### Features
+
+* **admin:** use paths instead of query strings in admin URLs ([fe50b30](https://github.com/luther-io/micropub-cms/commit/fe50b30ea8b02ad9e73dbc12e07d984be3c2a206))
+* **admin:** use paths instead of query strings in admin URLs ([40b2e94](https://github.com/luther-io/micropub-cms/commit/40b2e944786f665a577d3bb86454d6dcff8df118))
+
 ## [0.0.28](https://github.com/luther-io/micropub-cms/compare/v0.0.27...v0.0.28) (2026-12-29)
 
 
