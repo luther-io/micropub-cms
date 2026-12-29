@@ -16,6 +16,7 @@ import {
 } from "../src/media/video";
 import { deploymentSucceeded, expireWaits, publication } from "../src/publication/publication";
 import {
+  savedNotice,
   buildSolidPngBytes,
   createMockGitHubClient,
   loginViaMockGitHub,
@@ -678,7 +679,7 @@ describe("Video conversion", () => {
     await convert();
     const before = await new D1MediaRepository(db).listAllBySite(a.site.id);
     const response = await a.form("media/backfill/", {});
-    expect(response.headers.get("location")).toContain("media_backfill_noop");
+    expect(savedNotice(response).get("notice")).toBe("media_backfill_noop");
     expect(await new D1MediaRepository(db).listAllBySite(a.site.id)).toEqual(before);
   });
 });

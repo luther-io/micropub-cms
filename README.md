@@ -34,7 +34,7 @@ Without it, the CMS doesn't list Video as a post type and rejects video uploads.
 
 ## Deleting posts and media
 
-Open a post in **Posts** and choose **Delete post**. It leaves your site at the next build. To bring it back, open it from the **Deleted** filter and choose **Restore post**.
+Open a post in **Posts** and choose **Delete post**. It leaves your site at the next build. To bring it back, open it from **Posts → Deleted** and choose **Restore post**.
 
 Open a file in **Media** and choose **Delete image** or **Delete video**. The CMS first lists the posts that will change:
 

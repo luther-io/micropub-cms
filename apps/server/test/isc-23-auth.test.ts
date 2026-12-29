@@ -33,7 +33,7 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
     // Unauthenticated /admin redirects to /login
     const unauthRes = await app.fetch(new Request("http://localhost:8787/admin"), testEnv);
     expect(unauthRes.status).toBe(302);
-    expect(unauthRes.headers.get("location")).toBe("/login?return_to=%2Fadmin");
+    expect(unauthRes.headers.get("location")).toBe("/login");
 
     // First login claims instance
     const aliceLogin = await loginViaMockGitHub(app, testEnv, "alice-code");
@@ -127,7 +127,7 @@ describe("server/ISC-23: passwordless GitHub OAuth sign-in and user accounts", (
     expect(allowed.location).toBe("/admin");
   });
 
-  it("blocks backslash open redirects in return_to and enforces atomic single-owner creation", async () => {
+  it("blocks backslash open redirects after sign-in and enforces atomic single-owner creation", async () => {
     expect(sanitizeReturnTo("/\\evil.com")).toBe("/admin");
     expect(sanitizeReturnTo("//evil.com")).toBe("/admin");
     expect(sanitizeReturnTo("/admin/tokens?status=active")).toBe("/admin/tokens?status=active");

@@ -15,9 +15,7 @@ export interface ListPostsOptions {
   offset: number;
   includeDrafts: boolean;
   statusOnly?: PostStatus;
-  /** Include soft-deleted posts (admin viewer only; never for Micropub queries). */
-  includeDeleted?: boolean;
-  /** Only soft-deleted posts (admin viewer only). */
+  /** Only soft-deleted posts (admin viewer only; never for Micropub queries). */
   onlyDeleted?: boolean;
   /** Leave out posts whose uploaded video isn't converted yet. */
   onlyPlayable?: boolean;
@@ -214,12 +212,10 @@ export class D1PostRepository implements PostRepository {
     siteId: string,
     options: ListPostsOptions,
   ): Promise<{ items: PostRecord[]; total: number }> {
-    const conditions = ["site_id = ?"];
-    if (options.onlyDeleted) {
-      conditions.push("deleted_at IS NOT NULL");
-    } else if (!options.includeDeleted) {
-      conditions.push("deleted_at IS NULL");
-    }
+    const conditions = [
+      "site_id = ?",
+      options.onlyDeleted ? "deleted_at IS NOT NULL" : "deleted_at IS NULL",
+    ];
     if (options.onlyPlayable) {
       conditions.push(
         "NOT EXISTS (SELECT 1 FROM post_videos v WHERE v.post_id = posts.id AND v.status != 'ready')",

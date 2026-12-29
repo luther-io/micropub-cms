@@ -19,6 +19,7 @@ import { D1MediaRepository } from "../src/media/media-repo";
 import { expectedVariantTiers } from "../src/media/media-service";
 import { R2MediaStore } from "../src/media/media-store";
 import {
+  savedNotice,
   buildSolidPngBytes,
   createMockGitHubClient,
   loginViaMockGitHub,
@@ -586,7 +587,8 @@ describe("Image Handling", () => {
       ).toBeNull();
       const retry = await backfill({ html: true });
       expect(retry.status).toBe(303);
-      expect(retry.headers.get("Location")).toBe(`${path}media/?notice=locations_complete`);
+      expect(retry.headers.get("Location")).toBe(`${path}media/`);
+      expect(savedNotice(retry).get("notice")).toBe("locations_complete");
       expect(request).toHaveBeenCalledTimes(2);
       expect(notify).not.toHaveBeenCalled();
     });
@@ -604,14 +606,14 @@ describe("Image Handling", () => {
       await upload(82);
       await toggle(true, 0);
       const paused = await backfill({ html: true });
-      const redirect = new URL(paused.headers.get("Location")!, "http://localhost:8787");
-      expect(redirect.searchParams.get("notice")).toBe("locations_throttled");
+      const saved = savedNotice(paused);
+      expect(saved.get("notice")).toBe("locations_throttled");
       expect(request).toHaveBeenCalledTimes(2);
       expect((await list()).map((item) => item.location)).toEqual([null, null, location]);
       expect(await (await backfill()).json()).toMatchObject({ status: "throttled" });
       expect(request).toHaveBeenCalledTimes(2);
       await testEnv.DB.prepare("UPDATE mapsco_usage SET next_ms = 0").run();
-      const resumed = await backfill({ after: Number(redirect.searchParams.get("after")) });
+      const resumed = await backfill({ after: Number(saved.get("after")) });
       expect(await resumed.json()).toMatchObject({ processed: 2, status: "complete" });
       expect(
         request.mock.calls.map(([input]) => new URL(String(input)).searchParams.get("lon")),
@@ -635,8 +637,7 @@ describe("Image Handling", () => {
       await toggle(true, 0);
       await other.toggle(true, 0);
       const start = Date.now();
-      const paused = await (await backfill()).json<{ search: string }>();
-      const params = new URLSearchParams(paused.search);
+      const params = savedNotice(await backfill());
       expect(params.get("notice")).toBe("locations_throttled");
       expect(params.get("partial")).toBe("1");
       expect(
@@ -650,7 +651,8 @@ describe("Image Handling", () => {
         after: Number(params.get("after")),
         partial: params.get("partial") === "1",
       });
-      expect(resumed.headers.get("Location")).toBe(`${path}media/?notice=locations_partial`);
+      expect(resumed.headers.get("Location")).toBe(`${path}media/`);
+      expect(savedNotice(resumed).get("notice")).toBe("locations_partial");
       expect((await list()).map((item) => item.location)).toEqual([location, null]);
       expect(await (await backfill()).json()).toMatchObject({ processed: 1, partial: false });
     });
@@ -669,7 +671,7 @@ describe("Image Handling", () => {
       await upload(81);
       await toggle(true, 0);
       const first = await backfill({ html: true });
-      const params = new URL(first.headers.get("Location")!, "http://localhost:8787").searchParams;
+      const params = savedNotice(first);
       expect(params.get("notice")).toBe("locations_more");
       expect(params.get("partial")).toBe("1");
       const last = await backfill({
@@ -677,7 +679,8 @@ describe("Image Handling", () => {
         after: Number(params.get("after")),
         partial: params.get("partial") === "1",
       });
-      expect(last.headers.get("Location")).toBe(`${path}media/?notice=locations_partial`);
+      expect(last.headers.get("Location")).toBe(`${path}media/`);
+      expect(savedNotice(last).get("notice")).toBe("locations_partial");
     });
 
     it("media/ISC-10 shares free-plan pacing between uploads and backfills at 25,000 requests", async () => {
@@ -1547,10 +1550,9 @@ describe("Image Handling", () => {
         }),
         testEnv,
       );
-      expect(backfillRes.status).toBe(302);
-      expect(backfillRes.headers.get("location")).toBe(
-        `/admin/sites/${site.slug}/media/?notice=media_backfilled`,
-      );
+      expect(backfillRes.status).toBe(303);
+      expect(backfillRes.headers.get("location")).toBe(`/admin/sites/${site.slug}/media/`);
+      expect(savedNotice(backfillRes).get("notice")).toBe("media_backfilled");
       expect(outboundFetches).toBe(0);
     } finally {
       globalThis.fetch = originalFetch;
@@ -1778,7 +1780,8 @@ describe("Image Handling", () => {
         expect(await view()).toContain("Nothing saved. The Site owner&#39;s default applies.");
         const saved = await save(form);
         expect(saved.status).toBe(303);
-        expect(saved.headers.get("location")).toBe(`${path}?page=1&notice=media_rights_saved`);
+        expect(saved.headers.get("location")).toBe(path);
+        expect(savedNotice(saved).get("notice")).toBe("media_rights_saved");
         expect(await listed()).toEqual([nasa]);
         expect(await view()).toContain(`value="${nasa.licenseUrl}"`);
         expect(notify).toHaveBeenCalledTimes(1);

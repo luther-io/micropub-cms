@@ -74,8 +74,8 @@ const NOTICE_MAP = {
 
 export type NoticeKey = keyof typeof NOTICE_MAP;
 
-/** Resolve an allowlisted `?notice=` query parameter into a safe banner message. */
-export function resolveNotice(raw: string | undefined): NoticeBanner | null {
+/** Resolve an allowlisted notice key into a safe banner message. */
+export function resolveNotice(raw: string | null | undefined): NoticeBanner | null {
   if (!raw) return null;
   if (!Object.hasOwn(NOTICE_MAP, raw)) return null;
   return NOTICE_MAP[raw as NoticeKey];

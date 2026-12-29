@@ -117,17 +117,22 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(rootHtml).toContain("Connect a Micropub app");
 
     const loginRes = await app.fetch(
-      new Request("http://localhost:8787/login?notice=logged_out"),
+      new Request("http://localhost:8787/login", {
+        headers: { Cookie: "mpub_notice=notice%3Dlogged_out" },
+      }),
       testEnv,
     );
     expect(loginRes.status).toBe(200);
     const loginHtml = await loginRes.text();
     expect(loginHtml).toContain("Sign in with GitHub");
     expect(loginHtml).toContain("Signed out of this session.");
+    expect(loginRes.headers.get("set-cookie")).toMatch(/mpub_notice=;.*Max-Age=0/);
     expect(loginHtml).toContain('role="status"');
 
     const ignoredNoticeRes = await app.fetch(
-      new Request("http://localhost:8787/login?notice=injected%3Cscript%3E"),
+      new Request("http://localhost:8787/login", {
+        headers: { Cookie: "mpub_notice=notice%3Dinjected%253Cscript%253E" },
+      }),
       testEnv,
     );
     const ignoredNoticeHtml = await ignoredNoticeRes.text();
@@ -432,8 +437,8 @@ describe("Sites, site editing, tokens, and IndieAuth consent views", () => {
 
     const sitesHtml = await (
       await app.fetch(
-        new Request("http://localhost:8787/admin/sites?notice=site_created", {
-          headers: { Cookie: cookieHeader },
+        new Request("http://localhost:8787/admin/sites", {
+          headers: { Cookie: `${cookieHeader}; mpub_notice=notice%3Dsite_created` },
         }),
         testEnv,
       )
@@ -518,13 +523,13 @@ describe("Sites, site editing, tokens, and IndieAuth consent views", () => {
 
     const activeFilterHtml = await (
       await app.fetch(
-        new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/?status=active`, {
+        new Request(`http://localhost:8787/admin/sites/${siteSlug}/tokens/active/`, {
           headers: { Cookie: cookieHeader },
         }),
         testEnv,
       )
     ).text();
-    expect(activeFilterHtml).toContain(`href="/admin/sites/${siteSlug}/tokens/?status=active"`);
+    expect(activeFilterHtml).toContain(`href="/admin/sites/${siteSlug}/tokens/active/"`);
     expect(activeFilterHtml).toContain("Revoke CLI Consumer?");
     expect(activeFilterHtml).toContain("Delete CLI Consumer?");
     expect(activeFilterHtml).toContain('value="read-only" checked');

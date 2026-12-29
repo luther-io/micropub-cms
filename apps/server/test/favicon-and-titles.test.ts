@@ -75,7 +75,7 @@ describe("favicon and page titles", () => {
       publishedAt: now,
       updatedAt: now,
     } as unknown as PostRecord;
-    expect(titleOf(renderAdminPostDetailPage({ site, post, csrfToken: "x" }))).toBe(
+    expect(titleOf(renderAdminPostDetailPage({ site, post, listHref: "/", csrfToken: "x" }))).toBe(
       "Hello world — Notes — Micropub CMS",
     );
 

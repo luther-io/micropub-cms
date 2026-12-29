@@ -4,7 +4,7 @@ import { createApp } from "../src/app";
 import { sha256Hex } from "../src/crypto";
 import { D1TokenRepository } from "../src/auth/token-repo";
 import type { Bindings } from "../src/env";
-import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
+import { savedNotice, createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
 
 const testEnv = env as unknown as Bindings & {
   TEST_MIGRATIONS?: Array<{ name: string; queries: string[] }>;
@@ -760,7 +760,7 @@ describe("server/ISC-2: per-site Tokens page", () => {
 
   it("server/ISC-2: isolates tokens per site", async () => {
     const { siteA, siteB, tokenA, tokenB, getHtml, get, postForm } = await setupTwoSites();
-    const html = await getHtml(`/admin/sites/${siteA.slug}/tokens/?status=all`);
+    const html = await getHtml(`/admin/sites/${siteA.slug}/tokens/`);
     expect(html).toContain("<h1>Tokens</h1>");
     expect(html).toContain(tokenA.record.name);
     expect(html).not.toContain(tokenB.record.name);
@@ -768,7 +768,7 @@ describe("server/ISC-2: per-site Tokens page", () => {
     expect(html).not.toContain("All sites");
     expect(html).toContain(`name="site_id" value="${siteA.id}"`);
     expect(html).toContain(`action="/admin/sites/${siteA.slug}/tokens/"`);
-    expect(html).toContain(`href="/admin/sites/${siteA.slug}/tokens/?status=active"`);
+    expect(html).toContain(`href="/admin/sites/${siteA.slug}/tokens/active/"`);
 
     const json = (await (
       await get(`/admin/sites/${siteB.slug}/tokens/`, "application/json")
@@ -781,7 +781,7 @@ describe("server/ISC-2: per-site Tokens page", () => {
 
     const revoke = await postForm(`/admin/tokens/${tokenB.record.id}/revoke`, {});
     expect(revoke.status).toBe(303);
-    const revokedHtml = await getHtml(`/admin/sites/${siteA.slug}/tokens/?status=revoked`);
+    const revokedHtml = await getHtml(`/admin/sites/${siteA.slug}/tokens/revoked/`);
     expect(revokedHtml).not.toContain(tokenB.record.name);
     expect(revokedHtml).toContain("Revoked (0)");
   });
@@ -871,14 +871,12 @@ describe("server/ISC-2: per-site Tokens page", () => {
     const { siteB, tokenB, postForm } = await setupTwoSites();
     const r = await postForm(`/admin/tokens/${tokenB.record.id}/revoke`, {});
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe(
-      `/admin/sites/${siteB.slug}/tokens/?notice=token_revoked`,
-    );
+    expect(r.headers.get("location")).toBe(`/admin/sites/${siteB.slug}/tokens/`);
+    expect(savedNotice(r).get("notice")).toBe("token_revoked");
     const d = await postForm(`/admin/tokens/${tokenB.record.id}/delete`, {});
     expect(d.status).toBe(303);
-    expect(d.headers.get("location")).toBe(
-      `/admin/sites/${siteB.slug}/tokens/?notice=token_deleted`,
-    );
+    expect(d.headers.get("location")).toBe(`/admin/sites/${siteB.slug}/tokens/`);
+    expect(savedNotice(d).get("notice")).toBe("token_deleted");
   });
 
   it("server/ISC-2: redirects revoke and delete of a token with no site to the sites list", async () => {
@@ -894,22 +892,19 @@ describe("server/ISC-2: per-site Tokens page", () => {
     }
     const r = await postForm("/admin/tokens/null-1/revoke", {});
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe("/admin/sites?notice=token_revoked");
+    expect(r.headers.get("location")).toBe("/admin/sites");
+    expect(savedNotice(r).get("notice")).toBe("token_revoked");
     const d = await postForm("/admin/tokens/null-2/delete", {});
     expect(d.status).toBe(303);
-    expect(d.headers.get("location")).toBe("/admin/sites?notice=token_deleted");
+    expect(d.headers.get("location")).toBe("/admin/sites");
+    expect(savedNotice(d).get("notice")).toBe("token_deleted");
   });
 
   it("server/ISC-2: /admin/tokens redirects to the default site's tokens page", async () => {
     const { siteA, get } = await setupTwoSites();
-    const res = await get("/admin/tokens?status=active");
+    const res = await get("/admin/tokens");
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/tokens/?status=active`);
-
-    const withNotice = await get("/admin/tokens?notice=token_revoked");
-    expect(withNotice.headers.get("location")).toBe(
-      `/admin/sites/${siteA.slug}/tokens/?notice=token_revoked`,
-    );
+    expect(res.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/tokens/`);
 
     const json = await get("/admin/tokens", "application/json");
     expect(json.status).toBe(200);

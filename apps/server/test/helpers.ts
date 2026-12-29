@@ -93,6 +93,11 @@ export function formatCookieHeader(jar: Map<string, string>): string {
     .join("; ");
 }
 
+/** The banner a response saves for the next admin page, with its details. */
+export function savedNotice(res: Response): URLSearchParams {
+  return new URLSearchParams(decodeURIComponent(parseCookieJar(res).get("mpub_notice") ?? ""));
+}
+
 /** Complete the mocked GitHub OAuth flow and return a Cookie header string for `/admin`. */
 export async function loginViaMockGitHub(
   app: Hono<{ Bindings: Bindings }>,
@@ -107,7 +112,9 @@ export async function loginViaMockGitHub(
   response: Response;
 }> {
   const startRes = await app.fetch(
-    new Request(`http://localhost:8787/auth/github?return_to=${encodeURIComponent(returnTo)}`),
+    new Request("http://localhost:8787/auth/github", {
+      headers: { Cookie: `mpub_return_to=${encodeURIComponent(returnTo)}` },
+    }),
     envBindings,
   );
   const jar = parseCookieJar(startRes);

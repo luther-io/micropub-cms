@@ -243,7 +243,7 @@ const UI_RUNTIME_SCRIPT = [
   "            checked+=batch.processed+batch.skipped+batch.failed;",
   '            if(batch.status!=="more"){',
   "              dirtyForms.delete(form);",
-  "              location.search=batch.search;",
+  '              location.href=new URL("../",form.action).href;',
   "              return;",
   "            }",
   '            form.elements.partial.value=batch.partial?"1":"0";',

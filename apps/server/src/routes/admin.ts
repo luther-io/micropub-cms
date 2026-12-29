@@ -1,6 +1,13 @@
 import { Hono, type Context } from "hono";
 import type { GitHubOAuthClient } from "../auth/github";
 import {
+  lastListPage,
+  rememberList,
+  setNotice,
+  takeNotice,
+  takeReturnTo,
+} from "../auth/browser-state";
+import {
   adminCsrfForbiddenResponse,
   clearSessionCookie,
   extractAdminCsrfToken,
@@ -60,15 +67,18 @@ import {
   renderLoginPage,
   renderMintedTokenPage,
   resolveNotice,
+  type NoticeKey,
   type SiteFormValues,
   type TokenStatusFilter,
 } from "../ui";
 import {
-  POST_FILTERS,
+  pagePath,
   postDetailPath,
+  postListOf,
+  postListPath,
   siteViewerPath,
   type MediaRightsForm,
-  type PostFilter,
+  type PostList,
 } from "../ui/viewer-pages";
 import { publication, startWait } from "../publication/publication";
 import { adminError, adminPageProps, siteGuard, siteNotFound } from "./admin-request";
@@ -78,9 +88,15 @@ export interface AdminRouteDeps {
   githubClient: GitHubOAuthClient;
 }
 
-function parseTokenStatusFilter(raw: string | undefined): TokenStatusFilter {
-  if (raw === "active" || raw === "revoked") return raw;
-  return "all";
+/** Redirect to an admin page that shows a banner once. */
+function redirectWithNotice(
+  c: Context<AppEnv>,
+  path: string,
+  notice: NoticeKey,
+  details?: Record<string, string>,
+) {
+  setNotice(c, notice, details);
+  return c.redirect(path, 303);
 }
 
 const VIEWER_POSTS_PER_PAGE = 25;
@@ -96,9 +112,6 @@ function parsePageNumber(raw: string | undefined): number {
   );
   return Number.isSafeInteger(page) && page > 0 && page <= maxPage ? page : 1;
 }
-
-const parsePostFilter = (raw: unknown): PostFilter =>
-  POST_FILTERS.find((filter) => filter === raw) ?? "all";
 
 function locationCursor(value: unknown): number {
   const n = Number(value);
@@ -125,20 +138,18 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
 
   app.get("/login", async (c) => {
     const config = getAppConfig(c);
-    const returnTo = sanitizeReturnTo(c.req.query("return_to"));
     const existingUser = await getSessionUser(c, config);
     if (existingUser) {
-      return c.redirect(returnTo, 302);
+      return c.redirect(takeReturnTo(c), 302);
     }
 
-    const authorizeHref = `/auth/github?return_to=${encodeURIComponent(returnTo)}`;
-    const notice = resolveNotice(c.req.query("notice"));
-    return c.html(renderLoginPage({ authorizeHref, notice }));
+    const notice = resolveNotice(takeNotice(c).get("notice"));
+    return c.html(renderLoginPage({ authorizeHref: "/auth/github", notice }));
   });
 
   app.get("/auth/github", async (c) => {
     const config = getAppConfig(c);
-    const returnTo = sanitizeReturnTo(c.req.query("return_to"));
+    const returnTo = takeReturnTo(c);
     const state = randomHex(16);
     await setOAuthStateCookie(c, state, returnTo, config);
 
@@ -249,7 +260,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
     }
     await revokeCurrentSession(c, config);
-    return c.redirect("/login?notice=logged_out", 302);
+    setNotice(c, "logged_out");
+    return c.redirect("/login", 302);
   });
 
   app.post("/admin/logout-all", requireAdminSession, requireAdminCsrf, async (c) => {
@@ -260,13 +272,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (prefersJson(c)) {
       return c.json({ revoked: true }, 200);
     }
-    return c.redirect("/login?notice=sessions_revoked", 302);
+    setNotice(c, "sessions_revoked");
+    return c.redirect("/login", 302);
   });
 
-  app.get("/admin", requireAdminSession, (c) => {
-    const query = new URL(c.req.url).search;
-    return c.redirect(`/admin/sites${query}`, 302);
-  });
+  app.get("/admin", requireAdminSession, (c) => c.redirect("/admin/sites", 302));
 
   app.get("/admin/settings/", requireAdminSession, requireSuperAdmin, async (c) => {
     const user = c.get("sessionUser");
@@ -276,8 +286,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       repos.users.listUsersWithStats(),
       repos.reservedHandles.list(),
     ]);
-    let notice = resolveNotice(c.req.query("notice"));
-    const reserved = c.req.query("reserved");
+    const saved = takeNotice(c);
+    let notice = resolveNotice(saved.get("notice"));
+    const reserved = saved.get("reserved");
     if (reserved && reservedHandles.some(({ handle }) => handle === reserved)) {
       const site = await repos.sites.findByHandle(reserved);
       if (site) {
@@ -307,15 +318,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       const body = await c.req.parseBody();
       const handle = String(body.handle ?? "").trim();
       if (handleRuleError(handle)) {
-        return c.redirect("/admin/settings/?notice=reserved_handle_invalid", 303);
+        return redirectWithNotice(c, "/admin/settings/", "reserved_handle_invalid");
       }
       if (!(await getAppRepos(c).reservedHandles.add(handle))) {
-        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+        return redirectWithNotice(c, "/admin/settings/", "reserved_handle_conflict");
       }
-      return c.redirect(
-        `/admin/settings/?notice=reserved_handle_added&reserved=${encodeURIComponent(handle)}`,
-        303,
-      );
+      return redirectWithNotice(c, "/admin/settings/", "reserved_handle_added", {
+        reserved: handle,
+      });
     },
   );
 
@@ -329,16 +339,13 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       const from = String(body.from ?? "").trim();
       const to = String(body.to ?? "").trim();
       if (handleRuleError(to)) {
-        return c.redirect("/admin/settings/?notice=reserved_handle_invalid", 303);
+        return redirectWithNotice(c, "/admin/settings/", "reserved_handle_invalid");
       }
       const revision = String(body.revision ?? "");
       if (!(await getAppRepos(c).reservedHandles.rename(from, to, revision))) {
-        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+        return redirectWithNotice(c, "/admin/settings/", "reserved_handle_conflict");
       }
-      return c.redirect(
-        `/admin/settings/?notice=reserved_handle_renamed&reserved=${encodeURIComponent(to)}`,
-        303,
-      );
+      return redirectWithNotice(c, "/admin/settings/", "reserved_handle_renamed", { reserved: to });
     },
   );
 
@@ -352,9 +359,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       const handle = String(body.handle ?? "").trim();
       const revision = String(body.revision ?? "");
       if (!(await getAppRepos(c).reservedHandles.remove(handle, revision))) {
-        return c.redirect("/admin/settings/?notice=reserved_handle_conflict", 303);
+        return redirectWithNotice(c, "/admin/settings/", "reserved_handle_conflict");
       }
-      return c.redirect("/admin/settings/?notice=reserved_handle_removed", 303);
+      return redirectWithNotice(c, "/admin/settings/", "reserved_handle_removed");
     },
   );
 
@@ -374,7 +381,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         sites,
         serverHost: new URL(config.serverBaseUrl).host,
         serverBaseUrl: config.serverBaseUrl,
-        notice: resolveNotice(c.req.query("notice")),
+        notice: resolveNotice(takeNotice(c).get("notice")),
         ...pageProps,
       }),
     );
@@ -446,7 +453,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site }, 201);
       }
-      return c.redirect("/admin/sites?notice=site_created", 303);
+      return redirectWithNotice(c, "/admin/sites", "site_created");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid site data";
       if (wantsJsonResponse(c, isJsonBody)) {
@@ -562,7 +569,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       if (wantsJsonResponse(c, isJsonBody)) {
         return c.json({ site: updated }, 200);
       }
-      return c.redirect("/admin/sites?notice=site_updated", 303);
+      return redirectWithNotice(c, "/admin/sites", "site_updated");
     } catch (error) {
       const conflict = error instanceof SiteEditConflictError;
       const message = error instanceof Error ? error.message : "Invalid site data";
@@ -600,7 +607,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (prefersJson(c)) {
       return c.json({ site: updated }, 200);
     }
-    return c.redirect("/admin/sites?notice=site_default_updated", 303);
+    return redirectWithNotice(c, "/admin/sites", "site_default_updated");
   });
 
   const handleDeleteSite = async (c: Context<AppEnv>) => {
@@ -610,7 +617,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (prefersJson(c) || c.req.method === "DELETE") {
       return c.json({ deleted: true }, 200);
     }
-    return c.redirect("/admin/sites?notice=site_deleted", 303);
+    return redirectWithNotice(c, "/admin/sites", "site_deleted");
   };
 
   app.post("/admin/sites/:handle/delete/", handleDeleteSite);
@@ -627,7 +634,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     "/posts",
     "/media",
     "/tokens",
+    "/posts/:list{drafts|deleted|published}",
     "/posts/:type/:slug",
+    "/posts/:list{drafts|deleted}/page/:page",
+    "/media/page/:page",
+    "/tokens/:status{active|revoked}",
     "/media/:id/delete",
   ]) {
     app.get(`/admin/sites/:handle${path}`, slashRedirect);
@@ -653,19 +664,19 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     return c.redirect(siteViewerPath(site.slug, "posts"), 302);
   });
 
-  app.get("/admin/sites/:handle/posts/", async (c) => {
+  async function postsPage(c: Context<AppEnv>, list: PostList) {
     const { posts: postRepo } = getAppRepos(c);
     const site = c.get("site");
 
-    const page = parsePageNumber(c.req.query("page"));
-    const filter = parsePostFilter(c.req.query("status"));
+    const listPath = postListPath(site.slug, list);
+    const page = parsePageNumber(c.req.param("page"));
+    if (c.req.param("page") && page === 1) return c.redirect(listPath, 302);
     const { items, total } = await postRepo.list(site.id, {
       limit: VIEWER_POSTS_PER_PAGE,
       offset: (page - 1) * VIEWER_POSTS_PER_PAGE,
       includeDrafts: true,
-      includeDeleted: filter === "all",
-      onlyDeleted: filter === "deleted",
-      statusOnly: filter === "published" || filter === "draft" ? filter : undefined,
+      onlyDeleted: list === "deleted",
+      statusOnly: list === "deleted" ? undefined : list === "drafts" ? "draft" : "published",
     });
     const paging = {
       page,
@@ -673,29 +684,38 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       total,
     };
     if (page > paging.totalPages && !prefersJson(c)) {
-      const status = filter === "all" ? "" : `status=${filter}&`;
-      return c.redirect(
-        `${siteViewerPath(site.slug, "posts")}?${status}page=${paging.totalPages}`,
-        302,
-      );
+      return c.redirect(pagePath(listPath, paging.totalPages), 302);
     }
 
     if (prefersJson(c)) {
       return c.json({ site, posts: items, paging });
     }
+    rememberList(c, pagePath(listPath, page));
     const pageProps = await adminPageProps(c);
     return c.html(
       renderAdminPostsPage({
         site,
         posts: items,
-        filter,
+        list,
         paging,
         ...pageProps,
       }),
     );
-  });
+  }
 
-  /** The Post a Post Details form was submitted for, and the page to return to. */
+  for (const [path, list] of [
+    ["", "published"],
+    ["drafts/", "drafts"],
+    ["deleted/", "deleted"],
+  ] as const) {
+    app.get(`/admin/sites/:handle/posts/${path}`, (c) => postsPage(c, list));
+    app.get(`/admin/sites/:handle/posts/${path}page/:page/`, (c) => postsPage(c, list));
+  }
+  app.get("/admin/sites/:handle/posts/published/", (c) =>
+    c.redirect(postListPath(c.get("site").slug, "published"), 301),
+  );
+
+  /** The Post a Post Details form was submitted for. */
   async function submittedPost(c: Context<AppEnv>) {
     const site = c.get("site");
     const body = await c.req.parseBody();
@@ -705,40 +725,35 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       c.req.param("slug") ?? "",
     );
     if (!post || post.id !== body.post_id) return null;
-    const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
-    const returnTo = postDetailPath(site.slug, post, page, parsePostFilter(body.status));
-    return { post, body, returnTo };
+    return { post, body };
   }
-
-  const withNotice = (path: string, notice: string) =>
-    `${path}${path.includes("?") ? "&" : "?"}notice=${notice}`;
 
   app.post("/admin/sites/:handle/posts/:type/:slug/delete/", async (c) => {
     const site = c.get("site");
     const submitted = await submittedPost(c);
     if (!submitted) return postNotFound(c, siteViewerPath(site.slug, "posts"));
     if (!submitted.post.deletedAt) await deletePost(c, site, submitted.post);
-    return c.redirect(withNotice(submitted.returnTo, "post_deleted"), 303);
+    return redirectWithNotice(c, postDetailPath(site.slug, submitted.post), "post_deleted");
   });
 
   app.post("/admin/sites/:handle/posts/:type/:slug/restore/", async (c) => {
     const site = c.get("site");
     const submitted = await submittedPost(c);
     if (!submitted) return postNotFound(c, siteViewerPath(site.slug, "posts"));
-    const { post, returnTo } = submitted;
+    const { post } = submitted;
     if (post.deletedAt) await restorePost(c, site, post);
     const notice = missingProperty(post) ? "post_restored_draft" : "post_restored";
-    return c.redirect(withNotice(returnTo, notice), 303);
+    return redirectWithNotice(c, postDetailPath(site.slug, post), notice);
   });
 
   app.post("/admin/sites/:handle/posts/:type/:slug/retry/", async (c) => {
     const submitted = await submittedPost(c);
     if (!submitted) return postNotFound(c, siteViewerPath(c.get("site").slug, "posts"));
-    const { post, body, returnTo } = submitted;
+    const { post, body } = submitted;
     const attempt = Number(body.attempt);
     if (!Number.isSafeInteger(attempt) || !(await startWait(c.env, post, attempt)))
       return c.text("Cannot retry. Reload the post and check its status.", 409);
-    return c.redirect(returnTo, 303);
+    return c.redirect(postDetailPath(c.get("site").slug, post), 303);
   });
 
   app.get("/admin/sites/:handle/posts/:type/:slug/", async (c) => {
@@ -766,9 +781,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         post,
         publication: await publication(c.env.DB, post.id),
         videoStates: post.videos.length > 0 ? await postVideoStates(c.env.DB, post.id) : [],
-        listPage: parsePageNumber(c.req.query("page")),
-        listFilter: parsePostFilter(c.req.query("status")),
-        notice: resolveNotice(c.req.query("notice")),
+        listHref: lastListPage(c, postListPath(site.slug, postListOf(post))),
+        notice: resolveNotice(takeNotice(c).get("notice")),
         ...pageProps,
       }),
     );
@@ -804,17 +818,16 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       totalPages: Math.max(1, Math.ceil(total / VIEWER_MEDIA_PER_PAGE)),
       total,
     };
+    const mediaPath = siteViewerPath(site.slug, "media");
     if (page > paging.totalPages && !prefersJson(c)) {
-      const notice = c.req.query("notice");
-      return c.redirect(
-        `${siteViewerPath(site.slug, "media")}?page=${paging.totalPages}${notice ? `&notice=${encodeURIComponent(notice)}` : ""}`,
-        302,
-      );
+      return c.redirect(pagePath(mediaPath, paging.totalPages), 302);
     }
 
     if (prefersJson(c)) {
       return c.json({ site, assets, paging });
     }
+    rememberList(c, pagePath(mediaPath, page));
+    const saved = takeNotice(c);
     const pageProps = await adminPageProps(c);
     return c.html(
       renderAdminMediaPage({
@@ -824,21 +837,26 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         locationBackfill:
           site.locationLookup && c.env.MAPS_CO_GEOCODE_KEY?.trim()
             ? {
-                after: locationCursor(c.req.query("after")),
-                partial: c.req.query("partial") === "1",
+                after: locationCursor(saved.get("after")),
+                partial: saved.get("partial") === "1",
               }
             : undefined,
         rightsForm,
         notice: rightsForm
           ? { tone: "error", text: "Copyright and license details were not saved." }
-          : resolveNotice(c.req.query("notice")),
+          : resolveNotice(saved.get("notice")),
         ...pageProps,
       }),
       rightsForm ? 400 : 200,
     );
   }
 
-  app.get("/admin/sites/:handle/media/", (c) => mediaPage(c, parsePageNumber(c.req.query("page"))));
+  app.get("/admin/sites/:handle/media/", (c) => mediaPage(c, 1));
+  app.get("/admin/sites/:handle/media/page/:page/", (c) => {
+    const page = parsePageNumber(c.req.param("page"));
+    if (page === 1) return c.redirect(siteViewerPath(c.get("site").slug, "media"), 302);
+    return mediaPage(c, page);
+  });
 
   app.post("/admin/sites/:handle/media/:id/rights/", async (c) => {
     const site = c.get("site");
@@ -883,16 +901,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       });
     }
     if (result === "changed") scheduleDeployHook(c, site, "media.updated");
-    return c.redirect(`${mediaPath}?page=${page}&notice=media_rights_saved`, 303);
+    return redirectWithNotice(c, pagePath(mediaPath, page), "media_rights_saved");
   });
 
   /** The page that confirms deleting a Media Asset, or lists the Posts that prevent it. */
-  async function mediaDeletePage(
-    c: Context<AppEnv>,
-    asset: MediaAssetRecord,
-    usage: MediaUsage,
-    page: number,
-  ) {
+  async function mediaDeletePage(c: Context<AppEnv>, asset: MediaAssetRecord, usage: MediaUsage) {
     const site = c.get("site");
     const { variants } = asset;
     const poster = variants["480"] ?? variants["960"];
@@ -906,7 +919,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         previewUrl: previewKey && buildMediaUrl(site, getAppConfig(c).mediaBaseUrl, previewKey),
       },
       usage,
-      listPage: page,
+      listHref: lastListPage(c, siteViewerPath(site.slug, "media")),
       ...(await adminPageProps(c)),
     });
   }
@@ -937,20 +950,18 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const asset = await deletableAsset(c);
     if (asset instanceof Response) return asset;
     const usage = await mediaUsage(c, c.get("site"), asset);
-    return c.html(await mediaDeletePage(c, asset, usage, parsePageNumber(c.req.query("page"))));
+    return c.html(await mediaDeletePage(c, asset, usage));
   });
 
   app.post("/admin/sites/:handle/media/:id/delete/", async (c) => {
     const site = c.get("site");
     const asset = await deletableAsset(c);
     if (asset instanceof Response) return asset;
-    const body = await c.req.parseBody();
-    const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
     const usage = await mediaUsage(c, site, asset);
-    if (usage.inText.length > 0) return c.html(await mediaDeletePage(c, asset, usage, page), 409);
+    if (usage.inText.length > 0) return c.html(await mediaDeletePage(c, asset, usage), 409);
     const erased = await deleteMedia(c, site, asset, usage);
     const notice = erased ? "media_deleted" : "media_delete_failed";
-    return c.redirect(`${siteViewerPath(site.slug, "media")}?page=${page}&notice=${notice}`, 303);
+    return redirectWithNotice(c, lastListPage(c, siteViewerPath(site.slug, "media")), notice);
   });
 
   app.post("/admin/sites/:handle/media/:id/convert/", async (c) => {
@@ -972,7 +983,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       });
     }
     const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
-    return c.redirect(`${mediaPath}?page=${page}&notice=video_retried`, 303);
+    return redirectWithNotice(c, pagePath(mediaPath, page), "video_retried");
   });
 
   app.post("/admin/sites/:handle/media/backfill-locations/", async (c) => {
@@ -1003,13 +1014,17 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     });
     const partial = body?.partial === "1" || summary.failed > 0;
     const notice = summary.status === "complete" && partial ? "partial" : summary.status;
-    const search = new URLSearchParams({ notice: `locations_${notice}` });
-    if (notice === "more" || notice === "throttled") {
-      search.set("after", String(summary.next));
-      if (partial) search.set("partial", "1");
+    // The Media page asks for the next batch itself, so only the last one needs a banner.
+    if (!wantsJsonResponse(c) || notice !== "more") {
+      setNotice(c, `locations_${notice}` as const, {
+        ...((notice === "more" || notice === "throttled") && {
+          after: String(summary.next),
+          partial: partial ? "1" : "0",
+        }),
+      });
     }
-    if (wantsJsonResponse(c)) return c.json({ ...summary, partial, search: search.toString() });
-    return c.redirect(`${mediaPath}?${search}`, 303);
+    if (wantsJsonResponse(c)) return c.json({ ...summary, partial });
+    return c.redirect(mediaPath, 303);
   });
 
   app.post("/admin/sites/:handle/media/backfill/", async (c) => {
@@ -1039,7 +1054,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         : summary.processed > 0
           ? "media_backfilled"
           : "media_backfill_noop";
-    return c.redirect(`${siteViewerPath(site.slug, "media")}?notice=${noticeKey}`, 302);
+    return redirectWithNotice(c, siteViewerPath(site.slug, "media"), noticeKey);
   });
 
   const siteTokensPath = (handle: string) => siteViewerPath(handle, "tokens");
@@ -1131,7 +1146,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     };
   };
 
-  app.get("/admin/sites/:handle/tokens/", async (c) => {
+  async function tokensPage(c: Context<AppEnv>, statusFilter: TokenStatusFilter) {
     const config = getAppConfig(c);
     const user = c.get("sessionUser");
     const { tokens: tokenRepo } = getAppRepos(c);
@@ -1148,12 +1163,16 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         site,
         tokens,
         serverBaseUrl: config.serverBaseUrl,
-        statusFilter: parseTokenStatusFilter(c.req.query("status")),
-        notice: resolveNotice(c.req.query("notice")),
+        statusFilter,
+        notice: resolveNotice(takeNotice(c).get("notice")),
         ...pageProps,
       }),
     );
-  });
+  }
+
+  app.get("/admin/sites/:handle/tokens/", (c) => tokensPage(c, "all"));
+  app.get("/admin/sites/:handle/tokens/active/", (c) => tokensPage(c, "active"));
+  app.get("/admin/sites/:handle/tokens/revoked/", (c) => tokensPage(c, "revoked"));
 
   app.post("/admin/sites/:handle/tokens/", async (c) => {
     const site = c.get("site");
@@ -1173,13 +1192,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const target = sites.find((s) => s.isDefault) ?? sites[0];
     if (!target) return c.redirect("/admin/sites", 302);
 
-    const query = new URLSearchParams();
-    for (const key of ["status", "notice"]) {
-      const value = c.req.query(key);
-      if (value) query.set(key, value);
-    }
-    const search = query.toString();
-    return c.redirect(`${siteTokensPath(target.slug)}${search ? `?${search}` : ""}`, 302);
+    return c.redirect(siteTokensPath(target.slug), 302);
   });
 
   app.post("/admin/tokens", requireAdminSession, requireAdminCsrf, async (c) => {
@@ -1208,16 +1221,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   });
 
   /** Where to send the browser after revoking or deleting a token. */
-  const tokenReturnPath = async (
-    c: Context<AppEnv>,
-    token: AccessTokenRecord | null,
-    notice: string,
-  ) => {
-    if (!token?.siteId) return `/admin/sites?notice=${notice}`;
+  const tokenReturnPath = async (c: Context<AppEnv>, token: AccessTokenRecord) => {
+    if (!token.siteId) return "/admin/sites";
     const site = await getAppRepos(c)
       .sites.findByIdForUser(token.siteId, token.userId)
       .catch(() => null);
-    return site ? `${siteTokensPath(site.slug)}?notice=${notice}` : `/admin/sites?notice=${notice}`;
+    return site ? siteTokensPath(site.slug) : "/admin/sites";
   };
 
   const tokenNotFound = (c: Context<AppEnv>) =>
@@ -1239,7 +1248,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (prefersJson(c)) {
       return c.json({ revoked: true }, 200);
     }
-    return c.redirect(await tokenReturnPath(c, token, "token_revoked"), 303);
+    return redirectWithNotice(c, await tokenReturnPath(c, token), "token_revoked");
   });
 
   const handleDeleteToken = async (c: Context<AppEnv>) => {
@@ -1252,7 +1261,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     if (prefersJson(c) || c.req.method === "DELETE") {
       return c.json({ deleted: true }, 200);
     }
-    return c.redirect(await tokenReturnPath(c, token, "token_deleted"), 303);
+    return redirectWithNotice(c, await tokenReturnPath(c, token), "token_deleted");
   };
 
   app.post("/admin/tokens/:id/delete", requireAdminSession, requireAdminCsrf, handleDeleteToken);

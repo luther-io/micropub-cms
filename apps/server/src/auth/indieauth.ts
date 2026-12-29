@@ -1,3 +1,4 @@
+import { redirectToLogin } from "./browser-state";
 import { Hono, type Context } from "hono";
 import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 import { sha256Base64Url, signPayload, timingSafeEqual, verifyPayload } from "../crypto";
@@ -396,13 +397,7 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     }
 
     const user = await getSessionUser(c, config);
-    if (!user) {
-      const url = new URL(c.req.url);
-      return c.redirect(
-        `/login?return_to=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
-        302,
-      );
-    }
+    if (!user) return redirectToLogin(c);
     if (site.userId !== user.id) {
       return c.html(
         renderErrorPage({
