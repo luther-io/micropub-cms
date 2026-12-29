@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.28](https://github.com/luther-io/micropub-cms/compare/v0.0.27...v0.0.28) (2026-12-29)
+
+
+### Features
+
+* **admin:** delete and restore posts, delete media, and keep published posts complete ([7ff6aea](https://github.com/luther-io/micropub-cms/commit/7ff6aea32f737eae4fa15dc1e44fb25faaa7d67f))
+* **admin:** delete and restore posts, delete media, and keep published posts complete ([c24ecce](https://github.com/luther-io/micropub-cms/commit/c24ecce166ff972ba8911fde768a58dea580331d))
+* move Bluesky and Threads sharing out of the CMS ([#223](https://github.com/luther-io/micropub-cms/issues/223)) ([c1abb16](https://github.com/luther-io/micropub-cms/commit/c1abb163c5feea26a86f5f6c840f16eaf841a020))
+
 ## [0.0.27](https://github.com/luther-io/micropub-cms/compare/v0.0.26...v0.0.27) (2026-12-27)
 
 
