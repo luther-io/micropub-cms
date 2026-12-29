@@ -229,6 +229,8 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
         post: {
           tags: ["Micropub"],
           summary: "Create, update, soft-delete, or undelete a post",
+          description:
+            "An update that would leave a published photo, video, bookmark or reply without its `photo`, `video`, `bookmark-of` or `in-reply-to` returns 400.",
           security: [{ bearerAuth: [] }],
           requestBody: {
             required: true,

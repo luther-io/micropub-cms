@@ -7,7 +7,8 @@ export type DeployHookEvent =
   | "post.unpublished"
   | "post.deleted"
   | "post.undeleted"
-  | "media.updated";
+  | "media.updated"
+  | "media.deleted";
 
 export interface DeployHookTrigger {
   siteId: string;

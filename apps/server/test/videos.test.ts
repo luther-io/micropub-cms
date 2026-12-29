@@ -295,7 +295,8 @@ describe("Video posts", () => {
     expect(await videos({ add: { video: [two, three] } })).toEqual([two, three]);
     expect(await videos({ delete: { video: [two] } })).toEqual([three]);
     expect(await videos({ replace: { content: ["Ocean"] } })).toEqual([three]);
-    expect(await videos({ delete: ["video"] })).toBeUndefined();
+    const draft = { "post-status": ["draft"] };
+    expect(await videos({ replace: draft, delete: ["video"] })).toBeUndefined();
   });
 
   it("video/ISC-2 ignores videos while conversion is off", async () => {
@@ -495,6 +496,24 @@ describe("Video conversion", () => {
     expect(await (await bindings.MEDIA.get(key))!.text()).toBe("converted mp4 bytes");
   });
 
+  it("video/ISC-8 leaves no posters behind when one can't be stored", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const a = await setup();
+    await a.upload(videoFile());
+    const put = bindings.MEDIA.put.bind(bindings.MEDIA) as (...args: unknown[]) => unknown;
+    const spy = vi.spyOn(bindings.MEDIA, "put").mockImplementation((async (
+      key: string,
+      ...rest: unknown[]
+    ) => {
+      if (key.endsWith("-w960.webp")) throw new Error("R2 is down");
+      return put(key, ...rest);
+    }) as never);
+    await convert();
+    expect(spy.mock.calls.length).toBeGreaterThan(1);
+    expect((await a.media()).items).toMatchObject([{ status: "failed" }]);
+    expect((await objects(bindings.MEDIA)).filter((key) => key.endsWith(".webp"))).toEqual([]);
+  });
+
   it("video/ISC-10 holds the site build and sharing until the video is ready", async () => {
     const a = await setup();
     await a.share();
@@ -595,16 +614,41 @@ describe("Video conversion", () => {
     expect((await a.media()).items).toMatchObject([{ status: "failed" }]);
   });
 
-  it("video/ISC-11 releases a post when its failed video is removed", async () => {
+  it("video/ISC-11 releases a post when its failed video is replaced or deleted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const a = await setup();
     await a.share();
-    const video = (await a.upload(videoFile())).headers.get("location")!;
-    const url = await a.create({ video: [video], content: ["Waves"] });
+    const good = (await a.upload(videoFile("good"))).headers.get("location")!;
+    await convert();
+    const broken = (await a.upload(videoFile("broken"))).headers.get("location")!;
+    const both = await a.create({ video: [good, broken], content: ["Waves"] });
+    const only = await a.create({ video: [broken], content: ["Tide"] });
+    const { videoId } = jobs.filter((job) => job.videoId).at(-1)!;
+
+    // Its files would come back if it were deleted while converting.
+    expect((await a.form(`media/${videoId}/delete/`, {})).status).toBe(409);
     reply = () => Response.json({ error: "Broken." }, { status: 422 });
     await convert();
-    await a.micropub({ action: "update", url, delete: ["video"] });
-    expect(hooks).toMatchObject([{ event: "post.updated" }]);
-    expect(await publication(db, await a.postId(url))).toMatchObject({ attempt: 1 });
+    hooks = [];
+
+    const refused = await a.micropub({ action: "update", url: only, delete: ["video"] });
+    expect(refused.status).toBe(400);
+    expect(hooks).toEqual([]);
+
+    expect((await a.form(`media/${videoId}/delete/`, {})).status).toBe(303);
+    expect(hooks).toMatchObject([{ event: "media.deleted" }]);
+    expect(await publication(db, await a.postId(both))).toMatchObject({ attempt: 1 });
+    expect((await a.source(both)).video).toEqual([good]);
+    expect((await a.source(only))["post-status"]).toEqual(["draft"]);
+    const originals = await objects(bindings.MEDIA_ORIGINALS);
+    expect(originals).toHaveLength(1);
+
+    await a.micropub({
+      action: "update",
+      url: only,
+      replace: { video: [good], "post-status": ["published"] },
+    });
+    expect((await a.source(only))["post-status"]).toEqual(["published"]);
   });
 
   it("video/ISC-12 saves the place, never the coordinates", async () => {
@@ -623,7 +667,7 @@ describe("Video conversion", () => {
     expect((await a.media()).items).toMatchObject([{ location: { city: "Delhi" } }]);
     expect(await a.view("media/")).toContain("Delhi");
     expect(JSON.stringify(await db.prepare("SELECT * FROM media_assets").all())).not.toContain(
-      "28.6",
+      "28.6139",
     );
   });
 

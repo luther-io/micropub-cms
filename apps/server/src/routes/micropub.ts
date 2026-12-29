@@ -1,4 +1,4 @@
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { requireBearerToken } from "../auth/bearer";
 import { assertTokenScopes, hasRequiredScopes, resolveTargetSiteOrError } from "../auth/guards";
 import {
@@ -10,11 +10,8 @@ import {
   type AppEnv,
 } from "../context";
 import type { DeployHookEvent } from "../deploy/deploy-hook";
-import { scheduleDeployHook } from "../deploy/schedule-hook";
-import { startWait as schedule } from "../publication/publication";
 import { createLocationLookup } from "../media/location";
-import { hasUnfinishedVideo, isSiteVideo } from "../media/video";
-import type { SiteRecord } from "../sites/site-repo";
+import { isSiteVideo } from "../media/video";
 import {
   buildMediaUrl,
   MediaError,
@@ -33,12 +30,13 @@ import {
 } from "../posts/mf2";
 import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/slug";
 import {
-  nextMonotonicTimestamp,
+  missingProperty,
   POST_TYPE_DEFINITIONS,
   type PhotoItem,
   type PostRecord,
   type VideoItem,
 } from "../posts/types";
+import { deletePost, restorePost, scheduleBuild, schedulePublication } from "./post-actions";
 
 function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Error && /unique constraint failed/i.test(error.message);
@@ -64,33 +62,6 @@ function hasPublicChange(before: PostRecord, after: PostRecord): boolean {
 function addVideos(videos: readonly VideoItem[], added: readonly VideoItem[]): VideoItem[] {
   const urls = new Set(videos.map(({ value }) => value));
   return [...videos, ...added.filter(({ value }) => !urls.has(value))];
-}
-
-/** Start the site build, unless the post's video is still converting. That starts it when ready. */
-async function scheduleBuild(
-  c: Context<AppEnv>,
-  site: SiteRecord,
-  event: DeployHookEvent,
-  post: PostRecord,
-) {
-  if (post.status === "published" && post.videos.length > 0) {
-    // The post is already saved, so a failed check must not make the client send it again.
-    const unfinished = await hasUnfinishedVideo(c.env.DB, post.id).catch(() => false);
-    if (unfinished) return;
-  }
-  scheduleDeployHook(c, site, event, post.canonicalUrl);
-}
-
-async function schedulePublication(c: Context<AppEnv>, post: PostRecord) {
-  try {
-    await schedule(c.env, post);
-  } catch (error) {
-    console.error("Could not schedule publication", {
-      siteId: post.siteId,
-      postId: post.id,
-      error: error instanceof Error ? error.name : "UnknownError",
-    });
-  }
 }
 
 export function createMicropubRoutes(): Hono<AppEnv> {
@@ -282,6 +253,15 @@ export function createMicropubRoutes(): Hono<AppEnv> {
                 patch.videos = addVideos(patch.videos ?? post.videos, embedded.videos);
               }
             }
+            const next = { ...post, ...patch };
+            const missing = next.status === "published" ? missingProperty(next) : null;
+            if (missing) {
+              throw new MicropubError(
+                400,
+                "invalid_request",
+                `A published ${post.type} post needs the ${missing} property. Add it, save the post as a draft, or delete the post.`,
+              );
+            }
             const updated = await postRepo.update(post.id, resolved.site.id, patch, post.updatedAt);
             if (updated) {
               if (
@@ -295,7 +275,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
                       ? "post.unpublished"
                       : "post.updated";
                 await scheduleBuild(c, resolved.site, hookEvent, updated);
-                // Removing a video that couldn't be converted also releases a held post.
+                // Replacing a video that couldn't be converted also releases a held post.
                 await schedulePublication(c, updated);
               }
               return c.json({ url: updated.canonicalUrl }, 200);
@@ -322,14 +302,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         if (!post) {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
         }
-        const deleted = await postRepo.softDelete(
-          post.id,
-          resolved.site.id,
-          new Date().toISOString(),
-        );
-        if (deleted && post.status === "published") {
-          scheduleDeployHook(c, resolved.site, "post.deleted", post.canonicalUrl);
-        }
+        await deletePost(c, resolved.site, post);
         return c.json({ deleted: true }, 200);
       }
 
@@ -341,17 +314,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         if (!post) {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
         }
-        if (post.deletedAt) {
-          const restored = await postRepo.undelete(
-            post.id,
-            resolved.site.id,
-            nextMonotonicTimestamp(post.updatedAt),
-          );
-          if (restored && post.status === "published") {
-            await scheduleBuild(c, resolved.site, "post.undeleted", post);
-            await schedulePublication(c, { ...post, deletedAt: null });
-          }
-        }
+        if (post.deletedAt) await restorePost(c, resolved.site, post);
         return c.json({ url: post.canonicalUrl }, 200);
       }
 

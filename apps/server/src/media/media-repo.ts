@@ -77,6 +77,11 @@ export interface ListMediaOptions {
 
 export interface MediaRepository {
   findBySha256(siteId: string, sha256: string): Promise<MediaAssetRecord | null>;
+  /** Look up an asset by id; callers must check Site ownership. */
+  findById(id: string): Promise<MediaAssetRecord | null>;
+  /** Stop uploads of the same file from reusing an asset that is being deleted. */
+  markDeleting(siteId: string, id: string): Promise<void>;
+  delete(siteId: string, id: string): Promise<void>;
   create(input: CreateMediaAssetInput): Promise<MediaAssetRecord>;
   list(
     siteId: string,
@@ -188,6 +193,11 @@ function mapMediaAssetRow(row: MediaAssetRow): MediaAssetRecord {
   };
 }
 
+const DELETING_PREFIX = "deleting-";
+
+/** Whether an earlier attempt to delete this asset was interrupted. */
+export const isDeleting = (asset: MediaAssetRecord) => asset.sha256.startsWith(DELETING_PREFIX);
+
 const MEDIA_COLS = `id, site_id, sha256, r2_key, filename, content_type, size_bytes, created_at,
   original_r2_key, original_content_type, original_size_bytes, width, height, variants_json, exif_json, location_json, rights_json,
   video_status, video_error, video_attempt, duration_seconds`;
@@ -209,6 +219,20 @@ export class D1MediaRepository implements MediaRepository {
       .bind(id)
       .first<MediaAssetRow>();
     return row ? mapMediaAssetRow(row) : null;
+  }
+
+  async markDeleting(siteId: string, id: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE media_assets SET sha256 = ? || id WHERE site_id = ? AND id = ?")
+      .bind(DELETING_PREFIX, siteId, id)
+      .run();
+  }
+
+  async delete(siteId: string, id: string): Promise<void> {
+    await this.db
+      .prepare("DELETE FROM media_assets WHERE site_id = ? AND id = ?")
+      .bind(siteId, id)
+      .run();
   }
 
   async create(input: CreateMediaAssetInput): Promise<MediaAssetRecord> {

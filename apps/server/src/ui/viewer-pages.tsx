@@ -6,9 +6,18 @@ import type { MediaVideo } from "../media/media-repo";
 import type { PublicMediaVariants } from "../media/media-service";
 import type { MediaRights, MediaRightsField } from "../media/rights";
 import type { PostVideoState } from "../media/video";
+import type { MediaUsage } from "../routes/post-actions";
 import type { PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
-import { AdminDialog, Breadcrumb, DialogClose, PageShell, renderDocument } from "./components";
+import {
+  AdminDialog,
+  Breadcrumb,
+  ConfirmDialog,
+  ConfirmTriggerButton,
+  DialogClose,
+  PageShell,
+  renderDocument,
+} from "./components";
 import type { NoticeBanner } from "./notices";
 
 /** Page position for a read-only viewer list. */
@@ -141,16 +150,26 @@ export function siteViewerPath(handle: string, section?: SiteSection): string {
   return section ? `${base}${section}/` : base;
 }
 
-const pageQuery = (page: number) => (page > 1 ? `?page=${page}` : "");
+export const POST_FILTERS = ["all", "published", "draft", "deleted"] as const;
+export type PostFilter = (typeof POST_FILTERS)[number];
 
-/** Admin path of a Post, remembering the list page it was opened from. */
+function pageQuery(page: number, filter: PostFilter = "all"): string {
+  const params = [
+    ...(filter === "all" ? [] : [`status=${filter}`]),
+    ...(page > 1 ? [`page=${page}`] : []),
+  ];
+  return params.length > 0 ? `?${params.join("&")}` : "";
+}
+
+/** Admin path of a Post, remembering the list page and filter it was opened from. */
 export function postDetailPath(
   handle: string,
   post: Pick<PostRecord, "type" | "slug">,
   listPage = 1,
+  filter: PostFilter = "all",
 ): string {
   const posts = siteViewerPath(handle, "posts");
-  return `${posts}${post.type}/${encodeURIComponent(post.slug)}/${pageQuery(listPage)}`;
+  return `${posts}${post.type}/${encodeURIComponent(post.slug)}/${pageQuery(listPage, filter)}`;
 }
 
 const SITE_SECTIONS: ReadonlyArray<{ key: SiteSection; label: string }> = [
@@ -167,6 +186,7 @@ export function SiteViewerHeader({
   subtitle,
   heading,
   parentPage,
+  parentFilter,
 }: {
   site: SiteRecord;
   active: SiteSection;
@@ -174,6 +194,7 @@ export function SiteViewerHeader({
   heading: string;
   /** Set on a page below the section: the section's list page to return to. */
   parentPage?: number;
+  parentFilter?: PostFilter;
 }) {
   const section = SITE_SECTIONS.find(({ key }) => key === active)!;
   const sectionHref = siteViewerPath(site.slug, active);
@@ -187,7 +208,10 @@ export function SiteViewerHeader({
             ...(parentPage === undefined
               ? [{ label: section.label }]
               : [
-                  { label: section.label, href: `${sectionHref}${pageQuery(parentPage)}` },
+                  {
+                    label: section.label,
+                    href: `${sectionHref}${pageQuery(parentPage, parentFilter)}`,
+                  },
                   { label: heading },
                 ]),
           ]}
@@ -215,12 +239,15 @@ function Pager({
   paging,
   basePath,
   noun,
+  filter = "all",
 }: {
   paging: ViewerPaging;
   basePath: string;
   noun: string;
+  filter?: PostFilter;
 }) {
-  const href = (page: number) => `${basePath}?page=${page}`;
+  const href = (page: number) =>
+    `${basePath}?${filter === "all" ? "" : `status=${filter}&`}page=${page}`;
   return (
     <div class="panel-footer pager">
       <span class="muted">
@@ -245,15 +272,24 @@ function Pager({
 export interface AdminPostsPageProps {
   site: SiteRecord;
   posts: readonly PostRecord[];
+  filter?: PostFilter;
   paging: ViewerPaging;
   csrfToken: string;
   showSettings?: boolean;
 }
 
-/** Read-only list of a Site's Posts, newest first, including drafts and deleted Posts. */
+const POST_FILTER_LABELS: Record<PostFilter, string> = {
+  all: "All",
+  published: "Published",
+  draft: "Drafts",
+  deleted: "Deleted",
+};
+
+/** A Site's Posts, newest first, optionally only the published, draft or deleted ones. */
 export function AdminPostsPage({
   site,
   posts,
+  filter = "all",
   paging,
   csrfToken,
   showSettings = false,
@@ -274,16 +310,33 @@ export function AdminPostsPage({
         subtitle="Create and edit posts from your Micropub client."
       />
 
+      <div class="page-header-row token-toolbar">
+        <nav class="filter-bar" aria-label="Post status filter">
+          {POST_FILTERS.map((key) => (
+            <a
+              key={key}
+              href={`${basePath}${pageQuery(1, key)}`}
+              class="filter-pill"
+              aria-current={key === filter ? "true" : undefined}
+            >
+              {POST_FILTER_LABELS[key]}
+            </a>
+          ))}
+        </nav>
+      </div>
+
       <section class="panel" aria-labelledby="posts-heading">
         <div class="panel-header">
           <h2 id="posts-heading">Posts</h2>
         </div>
         {posts.length === 0 ? (
-          <p class="empty-state">No posts on this site yet.</p>
+          <p class="empty-state">
+            {filter === "all" ? "No posts on this site yet." : `No ${filter} posts.`}
+          </p>
         ) : (
           <div class="token-list">
             {posts.map((post) => {
-              const details = postDetailPath(site.slug, post, paging.page);
+              const details = postDetailPath(site.slug, post, paging.page, filter);
               return (
                 <article key={post.id} class="token-item">
                   <div class="token-item-main">
@@ -325,7 +378,9 @@ export function AdminPostsPage({
             })}
           </div>
         )}
-        {paging.total > 0 && <Pager paging={paging} basePath={basePath} noun="posts" />}
+        {paging.total > 0 && (
+          <Pager paging={paging} basePath={basePath} noun="posts" filter={filter} />
+        )}
       </section>
     </PageShell>
   );
@@ -335,7 +390,7 @@ export function renderAdminPostsPage(props: AdminPostsPageProps): string {
   return renderDocument(<AdminPostsPage {...props} />);
 }
 
-/** Props for the read-only `/admin/sites/:id/posts/:postId` detail view. */
+/** Props for the Post Details page. */
 export interface AdminPostDetailPageProps {
   publication?: import("../publication/publication").Publication | null;
   /** Conversion status of the post's uploaded videos. */
@@ -344,6 +399,8 @@ export interface AdminPostDetailPageProps {
   post: PostRecord;
   /** The Posts page this Post was opened from. */
   listPage?: number;
+  listFilter?: PostFilter;
+  notice?: NoticeBanner | null;
   csrfToken: string;
   showSettings?: boolean;
 }
@@ -365,16 +422,25 @@ function ExternalLink({ href }: { href: string }) {
   );
 }
 
-/** Read-only view of one Post: stored properties, photos, and raw source. */
+/** One Post: stored properties, photos, and raw source, with delete and restore. */
 export function AdminPostDetailPage({
   publication,
   videoStates = [],
   site,
   post,
   listPage = 1,
+  listFilter = "all",
+  notice = null,
   csrfToken,
   showSettings = false,
 }: AdminPostDetailPageProps) {
+  const action = `${siteViewerPath(site.slug, "posts")}${post.type}/${encodeURIComponent(post.slug)}/`;
+  const hiddenFields = {
+    site_id: site.id,
+    post_id: post.id,
+    page: String(listPage),
+    status: listFilter,
+  };
   return (
     <PageShell
       title={`${postHeading(post)} — ${site.name} — Micropub CMS`}
@@ -382,19 +448,49 @@ export function AdminPostDetailPage({
       activeNav="sites"
       showSettings={showSettings}
       csrfToken={csrfToken}
+      notice={notice}
     >
       <SiteViewerHeader
         site={site}
         active="posts"
         heading={postHeading(post)}
         parentPage={listPage}
+        parentFilter={listFilter}
       />
       <div class="viewer-toolbar">
         <div class="token-title-row">
           <span class="tag tag-accent">{POST_TYPE_LABELS[post.type]}</span>
           <PostStatusTag post={post} />
         </div>
+        {post.deletedAt ? (
+          <form method="post" action={`${action}restore/`}>
+            <input type="hidden" name="csrf_token" value={csrfToken} />
+            {Object.entries(hiddenFields).map(([name, value]) => (
+              <input key={name} type="hidden" name={name} value={value} />
+            ))}
+            <button type="submit" class="btn btn-secondary">
+              Restore post
+            </button>
+          </form>
+        ) : (
+          <ConfirmTriggerButton
+            dialogId="delete-post"
+            label="Delete post"
+            className="btn btn-quiet-danger"
+          />
+        )}
       </div>
+      {!post.deletedAt && (
+        <ConfirmDialog
+          id="delete-post"
+          title="Delete this post?"
+          description={`${post.status === "published" ? "It leaves your site at the next build. " : ""}You can restore it later. Its photos and videos stay in Media.`}
+          action={`${action}delete/`}
+          csrfToken={csrfToken}
+          confirmLabel="Delete post"
+          hiddenFields={hiddenFields}
+        />
+      )}
 
       {publication && (
         <section class="panel" aria-label="Publication">
@@ -414,14 +510,11 @@ export function AdminPostDetailPage({
             </p>
             {publication.error && <p>{publication.error}</p>}
             {publication.status === "failed" && !post.deletedAt && post.status === "published" && (
-              <form
-                method="post"
-                action={`${siteViewerPath(site.slug, "posts")}${post.type}/${encodeURIComponent(post.slug)}/retry/`}
-              >
+              <form method="post" action={`${action}retry/`}>
                 <input type="hidden" name="csrf_token" value={csrfToken} />
-                <input type="hidden" name="site_id" value={site.id} />
-                <input type="hidden" name="post_id" value={post.id} />
-                <input type="hidden" name="page" value={listPage} />
+                {Object.entries(hiddenFields).map(([name, value]) => (
+                  <input key={name} type="hidden" name={name} value={value} />
+                ))}
                 <input type="hidden" name="attempt" value={publication.attempt} />
                 <button type="submit" class="btn btn-secondary">
                   Retry Publication
@@ -915,6 +1008,14 @@ export function AdminMediaPage({
                           {asset.video ? "Open video" : "Open image"}
                         </a>
                       )}
+                      {asset.video?.status !== "processing" && (
+                        <a
+                          class="btn btn-quiet-danger"
+                          href={`${basePath}${asset.id}/delete/${pageQuery(paging.page)}`}
+                        >
+                          {asset.video ? "Delete video" : "Delete image"}
+                        </a>
+                      )}
                       <DialogClose id={dialogId} label="Close" />
                     </div>
                   </AdminDialog>
@@ -931,4 +1032,134 @@ export function AdminMediaPage({
 
 export function renderAdminMediaPage(props: AdminMediaPageProps): string {
   return renderDocument(<AdminMediaPage {...props} />);
+}
+
+/** Props for the page that confirms deleting one Media Asset. */
+export interface AdminMediaDeletePageProps {
+  site: SiteRecord;
+  asset: { id: string; filename: string; isVideo: boolean; previewUrl: string | null };
+  usage: MediaUsage;
+  /** The Media page to return to. */
+  listPage: number;
+  csrfToken: string;
+  showSettings?: boolean;
+}
+
+function AffectedPosts({
+  site,
+  heading,
+  posts,
+}: {
+  site: SiteRecord;
+  heading: string;
+  posts: readonly PostRecord[];
+}) {
+  if (posts.length === 0) return null;
+  return (
+    <div class="stack-sm">
+      <p>{heading}</p>
+      <ul>
+        {posts.map((post) => (
+          <li key={post.id}>
+            <a href={postDetailPath(site.slug, post)}>{postHeading(post)}</a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Shows what deleting a Media Asset would change, or why it can't be deleted yet. */
+export function AdminMediaDeletePage({
+  site,
+  asset,
+  usage,
+  listPage,
+  csrfToken,
+  showSettings = false,
+}: AdminMediaDeletePageProps) {
+  const noun = asset.isVideo ? "video" : "image";
+  const mediaPath = siteViewerPath(site.slug, "media");
+  const blocked = usage.inText.length > 0;
+  return (
+    <PageShell
+      title={`Delete ${asset.filename} — ${site.name} — Micropub CMS`}
+      showNav
+      activeNav="sites"
+      showSettings={showSettings}
+      csrfToken={csrfToken}
+    >
+      <SiteViewerHeader
+        site={site}
+        active="media"
+        heading={`Delete ${asset.filename}`}
+        parentPage={listPage}
+      />
+      <section class="panel" aria-labelledby="media-delete-heading">
+        <div class="panel-header">
+          <h2 id="media-delete-heading">
+            {blocked ? `This ${noun} is still in use` : `Delete this ${noun}?`}
+          </h2>
+        </div>
+        <div class="panel-body stack-sm">
+          {asset.previewUrl && (
+            <img
+              class="preview-image"
+              src={asset.previewUrl}
+              alt={asset.filename}
+              referrerpolicy="no-referrer"
+            />
+          )}
+          {blocked ? (
+            <AffectedPosts
+              site={site}
+              heading={`Remove the ${noun} from the text of these posts first, then delete it:`}
+              posts={usage.inText}
+            />
+          ) : (
+            <>
+              <p>
+                This erases every size and your private original. It can't be undone. Browsers and
+                CDNs may keep a cached copy of the {noun} for a while.
+              </p>
+              <AffectedPosts
+                site={site}
+                heading="These published posts have nothing else to show, so they become drafts:"
+                posts={usage.drafted}
+              />
+              <AffectedPosts
+                site={site}
+                heading={`The ${noun} is also removed from these posts:`}
+                posts={usage.unlinked}
+              />
+              <AffectedPosts
+                site={site}
+                heading={`These deleted posts also use the ${noun}. It will be missing if you restore them:`}
+                posts={usage.deleted}
+              />
+            </>
+          )}
+          <div class="actions">
+            <a class="btn btn-secondary" href={`${mediaPath}${pageQuery(listPage)}`}>
+              {blocked ? "Back to Media" : "Cancel"}
+            </a>
+            {!blocked && (
+              <form method="post" action={`${mediaPath}${asset.id}/delete/`}>
+                <input type="hidden" name="csrf_token" value={csrfToken} />
+                <input type="hidden" name="site_id" value={site.id} />
+                <input type="hidden" name="page" value={listPage} />
+                <button type="submit" class="btn btn-danger">
+                  Delete {noun}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
+    </PageShell>
+  );
+}
+
+export function renderAdminMediaDeletePage(props: AdminMediaDeletePageProps): string {
+  return renderDocument(<AdminMediaDeletePage {...props} />);
 }

@@ -27,6 +27,7 @@ The video player, archive and place on luther.io, YouTube, TikTok, X and Mastodo
 - 2026-12-27 — Update the website loader first, because an unknown post type fails the site build. It skips videos until the website supports them.
 - 2026-12-27 — Keep the live-page check before sharing, so social posts never link to a missing page. Live video sharing therefore starts once the website has video pages.
 - 2026-12-29 — Sharing moved out of the CMS. Drop ISC-13 to ISC-16. See [POSSE](./posse.md).
+- 2026-12-29 — A published video post must keep a video, so an app can no longer release a held post by removing its only failed video. Replace the video, save the post as a draft, or delete the video in Media. See [Deleting](./deleting.md).
 
 ## Ideal State Criteria
 

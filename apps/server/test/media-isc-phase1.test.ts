@@ -1276,6 +1276,9 @@ describe("Image Handling", () => {
         let lookups = 0;
         return {
           media: {
+            findById: (id) => real.findById(id),
+            markDeleting: (sId, id) => real.markDeleting(sId, id),
+            delete: (sId, id) => real.delete(sId, id),
             findBySha256: async (sId, sha) => {
               lookups++;
               // First lookup simulates concurrent miss before upload 1 committed.

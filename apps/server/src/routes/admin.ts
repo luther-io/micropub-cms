@@ -34,6 +34,7 @@ import {
 import { randomHex, timingSafeEqual } from "../crypto";
 import { scheduleDeployHook } from "../deploy/schedule-hook";
 import { finishLocationOptOut } from "../media/location";
+import type { MediaAssetRecord } from "../media/media-repo";
 import { backfillLocations } from "../media/location-backfill";
 import {
   backfillSiteMediaAssets,
@@ -43,10 +44,11 @@ import {
 import { normalizeRights } from "../media/rights";
 import { postVideoStates, retryConversion } from "../media/video";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
-import type { PostType } from "../posts/types";
+import { missingProperty, type PostType } from "../posts/types";
 import { handleRuleError } from "../sites/handle";
 import { SiteEditConflictError, type SiteRecord } from "../sites/site-repo";
 import {
+  renderAdminMediaDeletePage,
   renderAdminMediaPage,
   renderAdminSiteEditPage,
   renderAdminPostDetailPage,
@@ -61,9 +63,16 @@ import {
   type SiteFormValues,
   type TokenStatusFilter,
 } from "../ui";
-import { postDetailPath, siteViewerPath, type MediaRightsForm } from "../ui/viewer-pages";
+import {
+  POST_FILTERS,
+  postDetailPath,
+  siteViewerPath,
+  type MediaRightsForm,
+  type PostFilter,
+} from "../ui/viewer-pages";
 import { publication, startWait } from "../publication/publication";
 import { adminError, adminPageProps, siteGuard, siteNotFound } from "./admin-request";
+import { deleteMedia, deletePost, mediaUsage, restorePost, type MediaUsage } from "./post-actions";
 
 export interface AdminRouteDeps {
   githubClient: GitHubOAuthClient;
@@ -87,6 +96,9 @@ function parsePageNumber(raw: string | undefined): number {
   );
   return Number.isSafeInteger(page) && page > 0 && page <= maxPage ? page : 1;
 }
+
+const parsePostFilter = (raw: unknown): PostFilter =>
+  POST_FILTERS.find((filter) => filter === raw) ?? "all";
 
 function locationCursor(value: unknown): number {
   const n = Number(value);
@@ -609,7 +621,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const url = new URL(c.req.url);
     return c.redirect(`${url.pathname}/${url.search}`, 301);
   };
-  for (const path of ["", "/edit", "/posts", "/media", "/tokens", "/posts/:type/:slug"]) {
+  for (const path of [
+    "",
+    "/edit",
+    "/posts",
+    "/media",
+    "/tokens",
+    "/posts/:type/:slug",
+    "/media/:id/delete",
+  ]) {
     app.get(`/admin/sites/:handle${path}`, slashRedirect);
   }
 
@@ -638,11 +658,14 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const site = c.get("site");
 
     const page = parsePageNumber(c.req.query("page"));
+    const filter = parsePostFilter(c.req.query("status"));
     const { items, total } = await postRepo.list(site.id, {
       limit: VIEWER_POSTS_PER_PAGE,
       offset: (page - 1) * VIEWER_POSTS_PER_PAGE,
       includeDrafts: true,
-      includeDeleted: true,
+      includeDeleted: filter === "all",
+      onlyDeleted: filter === "deleted",
+      statusOnly: filter === "published" || filter === "draft" ? filter : undefined,
     });
     const paging = {
       page,
@@ -650,7 +673,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       total,
     };
     if (page > paging.totalPages && !prefersJson(c)) {
-      return c.redirect(`${siteViewerPath(site.slug, "posts")}?page=${paging.totalPages}`, 302);
+      const status = filter === "all" ? "" : `status=${filter}&`;
+      return c.redirect(
+        `${siteViewerPath(site.slug, "posts")}?${status}page=${paging.totalPages}`,
+        302,
+      );
     }
 
     if (prefersJson(c)) {
@@ -661,27 +688,57 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       renderAdminPostsPage({
         site,
         posts: items,
+        filter,
         paging,
         ...pageProps,
       }),
     );
   });
 
-  app.post("/admin/sites/:handle/posts/:type/:slug/retry/", async (c) => {
+  /** The Post a Post Details form was submitted for, and the page to return to. */
+  async function submittedPost(c: Context<AppEnv>) {
     const site = c.get("site");
     const body = await c.req.parseBody();
-    const path = siteViewerPath(site.slug, "posts");
     const post = await getAppRepos(c).posts.findBySlug(
       site.id,
       c.req.param("type") as PostType,
-      c.req.param("slug"),
+      c.req.param("slug") ?? "",
     );
-    if (!post || post.id !== body.post_id) return postNotFound(c, path);
+    if (!post || post.id !== body.post_id) return null;
+    const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
+    const returnTo = postDetailPath(site.slug, post, page, parsePostFilter(body.status));
+    return { post, body, returnTo };
+  }
+
+  const withNotice = (path: string, notice: string) =>
+    `${path}${path.includes("?") ? "&" : "?"}notice=${notice}`;
+
+  app.post("/admin/sites/:handle/posts/:type/:slug/delete/", async (c) => {
+    const site = c.get("site");
+    const submitted = await submittedPost(c);
+    if (!submitted) return postNotFound(c, siteViewerPath(site.slug, "posts"));
+    if (!submitted.post.deletedAt) await deletePost(c, site, submitted.post);
+    return c.redirect(withNotice(submitted.returnTo, "post_deleted"), 303);
+  });
+
+  app.post("/admin/sites/:handle/posts/:type/:slug/restore/", async (c) => {
+    const site = c.get("site");
+    const submitted = await submittedPost(c);
+    if (!submitted) return postNotFound(c, siteViewerPath(site.slug, "posts"));
+    const { post, returnTo } = submitted;
+    if (post.deletedAt) await restorePost(c, site, post);
+    const notice = missingProperty(post) ? "post_restored_draft" : "post_restored";
+    return c.redirect(withNotice(returnTo, notice), 303);
+  });
+
+  app.post("/admin/sites/:handle/posts/:type/:slug/retry/", async (c) => {
+    const submitted = await submittedPost(c);
+    if (!submitted) return postNotFound(c, siteViewerPath(c.get("site").slug, "posts"));
+    const { post, body, returnTo } = submitted;
     const attempt = Number(body.attempt);
     if (!Number.isSafeInteger(attempt) || !(await startWait(c.env, post, attempt)))
       return c.text("Cannot retry. Reload the post and check its status.", 409);
-    const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
-    return c.redirect(postDetailPath(site.slug, post, page), 303);
+    return c.redirect(returnTo, 303);
   });
 
   app.get("/admin/sites/:handle/posts/:type/:slug/", async (c) => {
@@ -710,6 +767,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         publication: await publication(c.env.DB, post.id),
         videoStates: post.videos.length > 0 ? await postVideoStates(c.env.DB, post.id) : [],
         listPage: parsePageNumber(c.req.query("page")),
+        listFilter: parsePostFilter(c.req.query("status")),
+        notice: resolveNotice(c.req.query("notice")),
         ...pageProps,
       }),
     );
@@ -746,7 +805,11 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       total,
     };
     if (page > paging.totalPages && !prefersJson(c)) {
-      return c.redirect(`${siteViewerPath(site.slug, "media")}?page=${paging.totalPages}`, 302);
+      const notice = c.req.query("notice");
+      return c.redirect(
+        `${siteViewerPath(site.slug, "media")}?page=${paging.totalPages}${notice ? `&notice=${encodeURIComponent(notice)}` : ""}`,
+        302,
+      );
     }
 
     if (prefersJson(c)) {
@@ -821,6 +884,73 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     }
     if (result === "changed") scheduleDeployHook(c, site, "media.updated");
     return c.redirect(`${mediaPath}?page=${page}&notice=media_rights_saved`, 303);
+  });
+
+  /** The page that confirms deleting a Media Asset, or lists the Posts that prevent it. */
+  async function mediaDeletePage(
+    c: Context<AppEnv>,
+    asset: MediaAssetRecord,
+    usage: MediaUsage,
+    page: number,
+  ) {
+    const site = c.get("site");
+    const { variants } = asset;
+    const poster = variants["480"] ?? variants["960"];
+    const previewKey = poster?.r2Key ?? (asset.video ? null : asset.r2Key);
+    return renderAdminMediaDeletePage({
+      site,
+      asset: {
+        id: asset.id,
+        filename: asset.filename,
+        isVideo: asset.video !== null,
+        previewUrl: previewKey && buildMediaUrl(site, getAppConfig(c).mediaBaseUrl, previewKey),
+      },
+      usage,
+      listPage: page,
+      ...(await adminPageProps(c)),
+    });
+  }
+
+  /** The Site's Media Asset in the URL, or the error to answer with. */
+  async function deletableAsset(c: Context<AppEnv>) {
+    const site = c.get("site");
+    const back = { backHref: siteViewerPath(site.slug, "media"), backLabel: "Back to Media" };
+    const asset = await getAppRepos(c).media.findById(c.req.param("id") ?? "");
+    if (!asset || asset.siteId !== site.id) {
+      const heading = "Media not found";
+      return adminError(c, { status: 404, error: "not_found", heading, ...back });
+    }
+    if (asset.video?.status === "processing") {
+      // A running conversion would store its files again after they were erased.
+      return adminError(c, {
+        status: 409,
+        error: "conflict",
+        heading: "Video still converting",
+        message: "Wait for the conversion to finish, then delete the video.",
+        ...back,
+      });
+    }
+    return asset;
+  }
+
+  app.get("/admin/sites/:handle/media/:id/delete/", async (c) => {
+    const asset = await deletableAsset(c);
+    if (asset instanceof Response) return asset;
+    const usage = await mediaUsage(c, c.get("site"), asset);
+    return c.html(await mediaDeletePage(c, asset, usage, parsePageNumber(c.req.query("page"))));
+  });
+
+  app.post("/admin/sites/:handle/media/:id/delete/", async (c) => {
+    const site = c.get("site");
+    const asset = await deletableAsset(c);
+    if (asset instanceof Response) return asset;
+    const body = await c.req.parseBody();
+    const page = parsePageNumber(typeof body.page === "string" ? body.page : undefined);
+    const usage = await mediaUsage(c, site, asset);
+    if (usage.inText.length > 0) return c.html(await mediaDeletePage(c, asset, usage, page), 409);
+    const erased = await deleteMedia(c, site, asset, usage);
+    const notice = erased ? "media_deleted" : "media_delete_failed";
+    return c.redirect(`${siteViewerPath(site.slug, "media")}?page=${page}&notice=${notice}`, 303);
   });
 
   app.post("/admin/sites/:handle/media/:id/convert/", async (c) => {
