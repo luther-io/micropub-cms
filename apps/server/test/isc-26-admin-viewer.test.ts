@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings } from "../src/env";
 import { D1PostRepository } from "../src/posts/post-repo";
-import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } from "./helpers";
+import {
+  formatCookieHeader,
+  parseCookieJar,
+  createMockGitHubClient,
+  loginViaMockGitHub,
+  resetDb,
+  sampleImageFile,
+} from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 
@@ -87,10 +94,10 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
         properties["mp-destination"]?.[0] === siteB.siteUrl ? tokenB : token,
       );
 
-    async function page(path: string, accept = "text/html"): Promise<Response> {
+    async function page(path: string, accept = "text/html", cookie = ""): Promise<Response> {
       return app.fetch(
         new Request(`http://localhost:8787${path}`, {
-          headers: { Cookie: cookieHeader, Accept: accept },
+          headers: { Cookie: `${cookieHeader}; ${cookie}`, Accept: accept },
         }),
         testEnv,
       );
@@ -127,6 +134,11 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       published: ["2026-01-01T00:00:00Z"],
     });
     await createPost({
+      name: ["Newer Article"],
+      content: ["Second body"],
+      published: ["2026-01-02T00:00:00Z"],
+    });
+    await createPost({
       content: ["A draft note that is not public yet"],
       "post-status": ["draft"],
       published: ["2026-02-01T00:00:00Z"],
@@ -148,17 +160,17 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(res.headers.get("cache-control")).toContain("no-store");
     const html = await res.text();
 
-    // Newest first, including the draft and the soft-deleted post.
-    const order = ["Removed Bookmark", "A draft note that is not public yet", "Oldest Article"].map(
-      (text) => html.indexOf(text),
-    );
-    expect(order.every((index) => index > 0)).toBe(true);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-
-    expect(html).toContain('<span class="tag tag-danger">Deleted</span>');
-    expect(html).toContain('<span class="tag">Draft</span>');
+    const newer = html.indexOf("Newer Article");
+    expect(newer).toBeGreaterThan(0);
+    expect(html.indexOf("Oldest Article")).toBeGreaterThan(newer);
     expect(html).toContain('<span class="tag tag-success">Published</span>');
-    expect(html).toContain('<span class="tag tag-accent">Bookmark</span>');
+    expect(html).toContain('<span class="tag tag-accent">Article</span>');
+    const drafts = await (await page(`/admin/sites/${siteA.slug}/posts/drafts/`)).text();
+    expect(drafts).toContain("A draft note that is not public yet");
+    expect(drafts).toContain('<span class="tag">Draft</span>');
+    const deleted = await (await page(`/admin/sites/${siteA.slug}/posts/deleted/`)).text();
+    expect(deleted).toContain("Removed Bookmark");
+    expect(deleted).toContain('<span class="tag tag-danger">Deleted</span>');
     expect(html).toContain("https://site-a.example.com/articles/oldest-article/");
     expect(html).not.toContain("Only On Site B");
 
@@ -173,8 +185,8 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       posts: Array<{ title: string | null }>;
       paging: { page: number; totalPages: number; total: number };
     };
-    expect(json.posts).toHaveLength(3);
-    expect(json.paging).toEqual({ page: 1, totalPages: 1, total: 3 });
+    expect(json.posts).toHaveLength(2);
+    expect(json.paging).toEqual({ page: 1, totalPages: 1, total: 2 });
   });
 
   it("server/ISC-26: pages through Posts 25 at a time", async () => {
@@ -192,21 +204,21 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(first).toContain("Note number 26");
     expect(first).not.toContain("Note number 01");
     expect(first).toContain('rel="next"');
+    expect(first).toContain(`href="/admin/sites/${siteA.slug}/posts/page/2/"`);
     expect(first).not.toContain('rel="prev"');
 
-    const second = await (await page(`/admin/sites/${siteA.slug}/posts/?page=2`)).text();
+    const second = await (await page(`/admin/sites/${siteA.slug}/posts/page/2/`)).text();
     expect(second).toContain("Page 2 of 2 · 26 posts");
     expect(second).toContain("Note number 01");
     expect(second).not.toContain("Note number 26");
     expect(second).toContain('rel="prev"');
 
     // A page past the end, or an absurdly large one, lands on a real page instead of an empty list.
-    const past = await page(`/admin/sites/${siteA.slug}/posts/?page=5`);
+    const past = await page(`/admin/sites/${siteA.slug}/posts/page/5/`);
     expect(past.status).toBe(302);
-    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/posts/?page=2`);
-    const huge = await page(`/admin/sites/${siteA.slug}/posts/?page=1000000000000000000`);
-    expect(huge.status).toBe(200);
-    expect(await huge.text()).toContain("Page 1 of 2 · 26 posts");
+    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/posts/page/2/`);
+    const huge = await page(`/admin/sites/${siteA.slug}/posts/page/1000000000000000000/`);
+    expect(huge.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/posts/`);
   });
 
   it("server/ISC-26: shows one Post's properties, raw source, and photos, escaping stored content", async () => {
@@ -305,9 +317,9 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     expect(html).toContain("Page 1 of 1 · 2 files");
     expect(html).not.toContain(otherSiteUrl);
 
-    const past = await page(`/admin/sites/${siteA.slug}/media/?page=100`);
+    const past = await page(`/admin/sites/${siteA.slug}/media/page/100/`);
     expect(past.status).toBe(302);
-    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/media/?page=1`);
+    expect(past.headers.get("location")).toBe(`/admin/sites/${siteA.slug}/media/`);
 
     const siteBHtml = await (await page(`/admin/sites/${siteB.slug}/media/`)).text();
     expect(siteBHtml).toContain(`href="${otherSiteUrl}"`);
@@ -328,7 +340,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     ]) {
       const anon = await app.fetch(new Request(`http://localhost:8787${path}`), testEnv);
       expect(anon.status).toBe(302);
-      expect(anon.headers.get("location")).toContain("/login?return_to=");
+      expect(anon.headers.get("location")).toBe("/login");
       const anonJson = await app.fetch(
         new Request(`http://localhost:8787${path}`, { headers: { Accept: "application/json" } }),
         testEnv,
@@ -406,7 +418,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     }
 
     const postsHtml = await (await page(`/admin/sites/${siteA.slug}/posts/`)).text();
-    expect(postsHtml).toContain("No posts on this site yet.");
+    expect(postsHtml).toContain("No published posts.");
     expect(postsHtml).toContain(
       `<a href="/admin/sites/${siteA.slug}/media/" class="filter-pill">Media</a>`,
     );
@@ -472,11 +484,13 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
       });
     }
     const base = `/admin/sites/${siteA.slug}/posts/`;
-    const list = await (await page(`${base}?page=2`)).text();
+    const opened = await page(`${base}page/2/`);
+    const list = await opened.text();
     const detail = list.match(/class="viewer-title" href="([^"]+)"/)![1]!;
-    expect(detail).toMatch(/\/note\/n-\d+\/\?page=2$/);
-    const html = await (await page(detail)).text();
-    expect(html).toContain(`<li><a href="${base}?page=2">Posts</a></li>`);
+    expect(detail).toMatch(/\/note\/n-\d+\/$/);
+    const cookie = formatCookieHeader(parseCookieJar(opened));
+    const html = await (await page(detail, undefined, cookie)).text();
+    expect(html).toContain(`<li><a href="${base}page/2/">Posts</a></li>`);
     expect(html).toContain(`<a href="${base}" class="filter-pill" aria-current="true">Posts</a>`);
     expect(html).toMatch(/<li><span aria-current="page">Note \d+<\/span><\/li><\/ol>/);
   });

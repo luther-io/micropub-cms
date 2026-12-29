@@ -2,7 +2,13 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings } from "../src/env";
-import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } from "./helpers";
+import {
+  savedNotice,
+  createMockGitHubClient,
+  loginViaMockGitHub,
+  resetDb,
+  sampleImageFile,
+} from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 const BASE = "http://localhost:8787";
@@ -97,7 +103,8 @@ describe("server/ISC-39 & server/ISC-40: handle-based admin URLs", () => {
 
     const saved = await submit("https://garden.example.com");
     expect(saved.status).toBe(303);
-    expect(saved.headers.get("location")).toBe("/admin/sites?notice=site_updated");
+    expect(saved.headers.get("location")).toBe("/admin/sites");
+    expect(savedNotice(saved).get("notice")).toBe("site_updated");
     expect(await (await get(app, owner, "/admin/sites")).text()).toContain("Garden revised");
   });
 

@@ -4,6 +4,7 @@ Cloudflare Worker (Hono + `hono/jsx` + D1 + R2 + Images binding).
 
 - Verify with `pnpm check` (`format:check`, `lint`, `typecheck`, `test`, `test:scripts`).
 - Keep D1 migrations additive (expand-and-contract) and never hardcode personal domains or log secrets.
+- Admin URLs use paths, not query strings: `/posts/drafts/`, `/posts/page/2/`, `/tokens/active/`. Keep notices and return addresses in the cookies in `apps/server/src/auth/browser-state.ts`. This rule covers addresses the browser shows, not API calls or parameters that a standard requires, such as OAuth and Micropub.
 
 ## Code reviews
 

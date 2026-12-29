@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import type { DeployHookTrigger } from "../src/deploy/deploy-hook";
 import type { Bindings } from "../src/env";
-import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } from "./helpers";
+import {
+  savedNotice,
+  createMockGitHubClient,
+  loginViaMockGitHub,
+  resetDb,
+  sampleImageFile,
+} from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 const db = testEnv.DB;
@@ -167,23 +173,22 @@ describe("Deleting posts in the admin", () => {
 
     const response = await a.form(`${details}delete/`, {
       post_id: post.id!,
-      page: "2",
-      status: "published",
     });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(
-      `/admin/sites/${a.site.slug}/${details}?status=published&page=2&notice=post_deleted`,
-    );
+    expect(response.headers.get("location")).toBe(`/admin/sites/${a.site.slug}/${details}`);
+    expect(savedNotice(response).get("notice")).toBe("post_deleted");
     expect((await a.row(url)).deleted_at).not.toBeNull();
     expect(hooks).toMatchObject([{ event: "post.deleted", postUrl: url }]);
-    expect(await (await a.get(details)).text()).toContain("Restore post");
+    const deleted = await (await a.get(details)).text();
+    expect(deleted).toContain("Restore post");
+    expect(deleted).toContain(`<a href="/admin/sites/${a.site.slug}/posts/deleted/">Posts</a>`);
 
     await a.form(`${details}restore/`, { post_id: post.id! });
     expect(await a.row(url)).toMatchObject({ deleted_at: null, status: "published" });
     expect(hooks).toMatchObject([{ event: "post.deleted" }, { event: "post.undeleted" }]);
   });
 
-  it("deleting/ISC-4 filters posts by status and keeps the filter while browsing", async () => {
+  it("deleting/ISC-4 lists published posts by default, with drafts and deleted posts at their own URLs", async () => {
     const a = await setup();
     await a.create({ name: ["Live one"], content: ["x"] });
     await a.create({ name: ["Draft one"], content: ["x"], "post-status": ["draft"] });
@@ -198,15 +203,16 @@ describe("Deleting posts in the admin", () => {
       const html = await (await a.get(`posts/${query}`)).text();
       return ["Live one", "Draft one", "Gone one", "Gone draft"].filter((t) => html.includes(t));
     };
-    expect(await titles("")).toHaveLength(4);
-    expect(await titles("?status=published")).toEqual(["Live one"]);
-    expect(await titles("?status=draft")).toEqual(["Draft one"]);
-    expect(await titles("?status=deleted")).toEqual(["Gone one", "Gone draft"]);
-    expect(await titles("?status=nonsense")).toHaveLength(4);
-    const list = await (await a.get("posts/?status=deleted")).text();
-    expect(list).toContain("posts/article/gone-one/?status=deleted");
-    const past = await a.get("posts/?status=deleted&page=9");
-    expect(past.headers.get("location")).toContain("?status=deleted&page=1");
+    expect(await titles("")).toEqual(["Live one"]);
+    expect(await titles("drafts/")).toEqual(["Draft one"]);
+    expect(await titles("deleted/")).toEqual(["Gone one", "Gone draft"]);
+    const base = `/admin/sites/${a.site.slug}/posts/`;
+    for (const [from, to] of [
+      ["published/", base],
+      ["drafts", `${base}drafts/`],
+      ["deleted/page/9/", `${base}deleted/`],
+    ])
+      expect((await a.get(`posts/${from}`)).headers.get("location")).toBe(to);
   });
 });
 
@@ -229,7 +235,7 @@ describe("Deleting media in the admin", () => {
     const files = [await stored(testEnv.MEDIA), await stored(testEnv.MEDIA_ORIGINALS)];
     hooks = [];
 
-    const confirm = await (await a.get(`media/${first.id}/delete/?page=1`)).text();
+    const confirm = await (await a.get(`media/${first.id}/delete/`)).text();
     const [drafts, unlinked] = confirm.split("is also removed from these posts");
     expect(drafts).toContain("Only photo");
     expect(drafts).not.toContain("Two photos");
@@ -237,9 +243,9 @@ describe("Deleting media in the admin", () => {
     const [, deleted] = confirm.split("These deleted posts also use the image");
     expect(deleted).toContain("Deleted earlier");
 
-    const response = await a.form(`media/${first.id}/delete/`, { page: "1" });
+    const response = await a.form(`media/${first.id}/delete/`);
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toContain("notice=media_deleted");
+    expect(savedNotice(response).get("notice")).toBe("media_deleted");
     expect(hooks).toMatchObject([{ event: "media.deleted" }]);
     expect(await a.row(solo)).toMatchObject({ status: "draft", photos_json: "[]" });
     const kept = await a.row(pair);
@@ -255,7 +261,7 @@ describe("Deleting media in the admin", () => {
     // Its photo is gone, so the post can't come back as published.
     const { id, slug } = await a.row(gone);
     const restored = await a.form(`posts/photo/${slug}/restore/`, { post_id: id! });
-    expect(restored.headers.get("location")).toContain("notice=post_restored_draft");
+    expect(savedNotice(restored).get("notice")).toBe("post_restored_draft");
     expect(await a.row(gone)).toMatchObject({ status: "draft", deleted_at: null });
     expect(hooks).toHaveLength(1);
   });
@@ -290,7 +296,7 @@ describe("Deleting media in the admin", () => {
       .mockRejectedValueOnce(new Error("R2 is down"));
     const response = await a.form(`media/${id}/delete/`);
     failing.mockRestore();
-    expect(response.headers.get("location")).toContain("notice=media_delete_failed");
+    expect(savedNotice(response).get("notice")).toBe("media_delete_failed");
     expect(await stored(testEnv.MEDIA_ORIGINALS)).toBe(1);
 
     // Uploading the same file again must not return the half-erased one.
@@ -298,9 +304,7 @@ describe("Deleting media in the admin", () => {
     expect(again.id).not.toBe(id);
     expect((await a.app.fetch(new Request(again.url), testEnv)).status).toBe(200);
 
-    expect((await a.form(`media/${id}/delete/`)).headers.get("location")).toContain(
-      "notice=media_deleted",
-    );
+    expect(savedNotice(await a.form(`media/${id}/delete/`)).get("notice")).toBe("media_deleted");
     // The first attempt may have stopped before starting a build, so this one starts it too.
     expect(hooks).toHaveLength(2);
     expect(await stored(testEnv.MEDIA_ORIGINALS)).toBe(1);

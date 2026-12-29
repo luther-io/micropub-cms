@@ -578,21 +578,21 @@ export function AdminTokensPage({
       <div class="page-header-row token-toolbar">
         <nav class="filter-bar" aria-label="Token status filter">
           <a
-            href={`${tokensPath}?status=all`}
+            href={tokensPath}
             class="filter-pill"
             aria-current={statusFilter === "all" ? "true" : undefined}
           >
             All ({tokens.length})
           </a>
           <a
-            href={`${tokensPath}?status=active`}
+            href={`${tokensPath}active/`}
             class="filter-pill"
             aria-current={statusFilter === "active" ? "true" : undefined}
           >
             Active ({activeTokens.length})
           </a>
           <a
-            href={`${tokensPath}?status=revoked`}
+            href={`${tokensPath}revoked/`}
             class="filter-pill"
             aria-current={statusFilter === "revoked" ? "true" : undefined}
           >
@@ -738,7 +738,7 @@ export function MintedTokenPage({
         active="tokens"
         heading="Access token created"
         subtitle="Store this Bearer token securely in your client or CI environment."
-        parentPage={1}
+        parentHref={siteViewerPath(site.slug, "tokens")}
       />
 
       <div class="notice notice-warning" role="alert">

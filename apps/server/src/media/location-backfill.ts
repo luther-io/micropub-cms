@@ -36,7 +36,15 @@ async function checkPhoto(input: BackfillInput, asset: Candidate) {
   return lookupAndSaveLocation(input.db, input.key, input.siteId, asset.id, gps);
 }
 
-export async function backfillLocations(input: BackfillInput) {
+interface BackfillSummary {
+  processed: number;
+  skipped: number;
+  failed: number;
+  status: "more" | "complete" | "throttled" | "disabled";
+  next: number;
+}
+
+export async function backfillLocations(input: BackfillInput): Promise<BackfillSummary> {
   const { db, siteId, after } = input;
   // A successful lookup removes its row from this query, so OFFSET would skip images.
   const { results } = await db

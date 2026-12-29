@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings } from "../src/env";
 import { D1ReservedHandleRepository } from "../src/sites/reserved-handle-repo";
-import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
+import {
+  savedNotice,
+  formatCookieHeader,
+  parseCookieJar,
+  createMockGitHubClient,
+  loginViaMockGitHub,
+  resetDb,
+} from "./helpers";
 
 const testEnv = env as unknown as Bindings;
 const BASE = "http://localhost:8787";
@@ -122,7 +129,7 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
       revision: await revisionOf("weblog"),
     });
     expect(duplicate.status).toBe(303);
-    expect(duplicate.headers.get("location")).toContain("reserved_handle_conflict");
+    expect(savedNotice(duplicate).get("notice")).toBe("reserved_handle_conflict");
     expect(await availability(app, owner, "weblog")).toBe("reserved");
 
     await postForm(app, owner, "/admin/settings/reserved-handles/delete/", {
@@ -153,8 +160,8 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
       revision,
     });
     const remove = await postForm(app, owner, `${path}delete/`, { handle: "blog", revision });
-    expect(rename.headers.get("location")).toContain("reserved_handle_conflict");
-    expect(remove.headers.get("location")).toContain("reserved_handle_conflict");
+    expect(savedNotice(rename).get("notice")).toBe("reserved_handle_conflict");
+    expect(savedNotice(remove).get("notice")).toBe("reserved_handle_conflict");
     expect(await availability(app, owner, "blog")).toBe("reserved");
     expect(await availability(app, owner, "weblog")).toBe("available");
   });
@@ -165,7 +172,7 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
       handle: "Bad Handle",
     });
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toContain("reserved_handle_invalid");
+    expect(savedNotice(res).get("notice")).toBe("reserved_handle_invalid");
     expect(await availability(app, owner, "blog")).toBe("available");
   });
 
@@ -178,11 +185,15 @@ describe("server/ISC-44 & server/ISC-45: reserved handles managed in Settings", 
     });
     expect(reserve.status).toBe(303);
     const location = reserve.headers.get("location")!;
-    expect(location).toContain("notice=reserved_handle_added");
-    expect(location).toContain("reserved=garden");
+    expect(location).toBe("/admin/settings/");
+    expect(savedNotice(reserve).toString()).toBe("reserved=garden&notice=reserved_handle_added");
 
     const settings = await app.fetch(
-      new Request(`${BASE}${location}`, { headers: { Cookie: owner.cookieHeader } }),
+      new Request(`${BASE}${location}`, {
+        headers: {
+          Cookie: `${owner.cookieHeader}; ${formatCookieHeader(parseCookieJar(reserve))}`,
+        },
+      }),
       testEnv,
     );
     expect(await settings.text()).toContain("The site garden already uses this handle");

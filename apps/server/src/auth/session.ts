@@ -5,6 +5,7 @@ import { signPayload, verifyPayload } from "../crypto";
 import type { AppConfig, Bindings } from "../env";
 import type { UserRecord } from "./user-repo";
 import { renderErrorPage } from "../ui";
+import { redirectToLogin } from "./browser-state";
 
 export type { SessionVariables };
 
@@ -185,9 +186,7 @@ export const requireAdminSession: MiddlewareHandler<AppEnv> = async (c, next) =>
     if (prefersJson(c)) {
       return c.json({ error: "unauthorized", error_description: "Admin sign-in required" }, 401);
     }
-    const url = new URL(c.req.url);
-    const returnTo = `${url.pathname}${url.search}`;
-    return c.redirect(`/login?return_to=${encodeURIComponent(returnTo)}`, 302);
+    return redirectToLogin(c);
   }
   c.set("sessionUser", user);
   return next();

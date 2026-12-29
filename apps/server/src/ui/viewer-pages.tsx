@@ -150,26 +150,30 @@ export function siteViewerPath(handle: string, section?: SiteSection): string {
   return section ? `${base}${section}/` : base;
 }
 
-export const POST_FILTERS = ["all", "published", "draft", "deleted"] as const;
-export type PostFilter = (typeof POST_FILTERS)[number];
+/** The lists on the Posts page. A Post is always in exactly one. */
+export type PostList = "published" | "drafts" | "deleted";
 
-function pageQuery(page: number, filter: PostFilter = "all"): string {
-  const params = [
-    ...(filter === "all" ? [] : [`status=${filter}`]),
-    ...(page > 1 ? [`page=${page}`] : []),
-  ];
-  return params.length > 0 ? `?${params.join("&")}` : "";
+const POST_LISTS: ReadonlyArray<{ key: PostList; label: string }> = [
+  { key: "published", label: "Published" },
+  { key: "drafts", label: "Drafts" },
+  { key: "deleted", label: "Deleted" },
+];
+
+/** Path of one page of a list. The first page is the list itself. */
+export const pagePath = (listPath: string, page: number) =>
+  page > 1 ? `${listPath}page/${page}/` : listPath;
+
+/** Admin path of a list of Posts. Published Posts are the default, so they have no segment. */
+export function postListPath(handle: string, list: PostList): string {
+  const posts = siteViewerPath(handle, "posts");
+  return list === "published" ? posts : `${posts}${list}/`;
 }
 
-/** Admin path of a Post, remembering the list page and filter it was opened from. */
-export function postDetailPath(
-  handle: string,
-  post: Pick<PostRecord, "type" | "slug">,
-  listPage = 1,
-  filter: PostFilter = "all",
-): string {
-  const posts = siteViewerPath(handle, "posts");
-  return `${posts}${post.type}/${encodeURIComponent(post.slug)}/${pageQuery(listPage, filter)}`;
+export const postListOf = (post: PostRecord): PostList =>
+  post.deletedAt ? "deleted" : post.status === "draft" ? "drafts" : "published";
+
+export function postDetailPath(handle: string, post: Pick<PostRecord, "type" | "slug">): string {
+  return `${siteViewerPath(handle, "posts")}${post.type}/${encodeURIComponent(post.slug)}/`;
 }
 
 const SITE_SECTIONS: ReadonlyArray<{ key: SiteSection; label: string }> = [
@@ -185,19 +189,16 @@ export function SiteViewerHeader({
   active,
   subtitle,
   heading,
-  parentPage,
-  parentFilter,
+  parentHref,
 }: {
   site: SiteRecord;
   active: SiteSection;
   subtitle?: Child;
   heading: string;
-  /** Set on a page below the section: the section's list page to return to. */
-  parentPage?: number;
-  parentFilter?: PostFilter;
+  /** Set on a page below the section: the list page to return to. */
+  parentHref?: string;
 }) {
   const section = SITE_SECTIONS.find(({ key }) => key === active)!;
-  const sectionHref = siteViewerPath(site.slug, active);
   return (
     <div class="page-header">
       <div class="page-header-row">
@@ -205,15 +206,9 @@ export function SiteViewerHeader({
           items={[
             { label: "Sites", href: "/admin/sites" },
             { label: site.name, href: siteViewerPath(site.slug, "posts") },
-            ...(parentPage === undefined
+            ...(parentHref === undefined
               ? [{ label: section.label }]
-              : [
-                  {
-                    label: section.label,
-                    href: `${sectionHref}${pageQuery(parentPage, parentFilter)}`,
-                  },
-                  { label: heading },
-                ]),
+              : [{ label: section.label, href: parentHref }, { label: heading }]),
           ]}
         />
         <nav class="filter-bar" aria-label="Site sections">
@@ -222,7 +217,7 @@ export function SiteViewerHeader({
               key={key}
               href={siteViewerPath(site.slug, key)}
               class="filter-pill"
-              aria-current={key !== active ? undefined : parentPage === undefined ? "page" : "true"}
+              aria-current={key !== active ? undefined : parentHref === undefined ? "page" : "true"}
             >
               {label}
             </a>
@@ -239,15 +234,12 @@ function Pager({
   paging,
   basePath,
   noun,
-  filter = "all",
 }: {
   paging: ViewerPaging;
   basePath: string;
   noun: string;
-  filter?: PostFilter;
 }) {
-  const href = (page: number) =>
-    `${basePath}?${filter === "all" ? "" : `status=${filter}&`}page=${page}`;
+  const href = (page: number) => pagePath(basePath, page);
   return (
     <div class="panel-footer pager">
       <span class="muted">
@@ -272,29 +264,21 @@ function Pager({
 export interface AdminPostsPageProps {
   site: SiteRecord;
   posts: readonly PostRecord[];
-  filter?: PostFilter;
+  list: PostList;
   paging: ViewerPaging;
   csrfToken: string;
   showSettings?: boolean;
 }
 
-const POST_FILTER_LABELS: Record<PostFilter, string> = {
-  all: "All",
-  published: "Published",
-  draft: "Drafts",
-  deleted: "Deleted",
-};
-
-/** A Site's Posts, newest first, optionally only the published, draft or deleted ones. */
+/** A Site's published, draft or deleted Posts, newest first. */
 export function AdminPostsPage({
   site,
   posts,
-  filter = "all",
+  list,
   paging,
   csrfToken,
   showSettings = false,
 }: AdminPostsPageProps) {
-  const basePath = siteViewerPath(site.slug, "posts");
   return (
     <PageShell
       title={`Posts — ${site.name} — Micropub CMS`}
@@ -312,14 +296,14 @@ export function AdminPostsPage({
 
       <div class="page-header-row token-toolbar">
         <nav class="filter-bar" aria-label="Post status filter">
-          {POST_FILTERS.map((key) => (
+          {POST_LISTS.map(({ key, label }) => (
             <a
               key={key}
-              href={`${basePath}${pageQuery(1, key)}`}
+              href={postListPath(site.slug, key)}
               class="filter-pill"
-              aria-current={key === filter ? "true" : undefined}
+              aria-current={key === list ? "page" : undefined}
             >
-              {POST_FILTER_LABELS[key]}
+              {label}
             </a>
           ))}
         </nav>
@@ -330,13 +314,11 @@ export function AdminPostsPage({
           <h2 id="posts-heading">Posts</h2>
         </div>
         {posts.length === 0 ? (
-          <p class="empty-state">
-            {filter === "all" ? "No posts on this site yet." : `No ${filter} posts.`}
-          </p>
+          <p class="empty-state">{list === "drafts" ? "No drafts." : `No ${list} posts.`}</p>
         ) : (
           <div class="token-list">
             {posts.map((post) => {
-              const details = postDetailPath(site.slug, post, paging.page, filter);
+              const details = postDetailPath(site.slug, post);
               return (
                 <article key={post.id} class="token-item">
                   <div class="token-item-main">
@@ -379,7 +361,7 @@ export function AdminPostsPage({
           </div>
         )}
         {paging.total > 0 && (
-          <Pager paging={paging} basePath={basePath} noun="posts" filter={filter} />
+          <Pager paging={paging} basePath={postListPath(site.slug, list)} noun="posts" />
         )}
       </section>
     </PageShell>
@@ -397,9 +379,8 @@ export interface AdminPostDetailPageProps {
   videoStates?: PostVideoState[];
   site: SiteRecord;
   post: PostRecord;
-  /** The Posts page this Post was opened from. */
-  listPage?: number;
-  listFilter?: PostFilter;
+  /** The Posts page to return to. */
+  listHref: string;
   notice?: NoticeBanner | null;
   csrfToken: string;
   showSettings?: boolean;
@@ -428,18 +409,15 @@ export function AdminPostDetailPage({
   videoStates = [],
   site,
   post,
-  listPage = 1,
-  listFilter = "all",
+  listHref,
   notice = null,
   csrfToken,
   showSettings = false,
 }: AdminPostDetailPageProps) {
-  const action = `${siteViewerPath(site.slug, "posts")}${post.type}/${encodeURIComponent(post.slug)}/`;
+  const action = postDetailPath(site.slug, post);
   const hiddenFields = {
     site_id: site.id,
     post_id: post.id,
-    page: String(listPage),
-    status: listFilter,
   };
   return (
     <PageShell
@@ -454,8 +432,7 @@ export function AdminPostDetailPage({
         site={site}
         active="posts"
         heading={postHeading(post)}
-        parentPage={listPage}
-        parentFilter={listFilter}
+        parentHref={listHref}
       />
       <div class="viewer-toolbar">
         <div class="token-title-row">
@@ -1009,10 +986,7 @@ export function AdminMediaPage({
                         </a>
                       )}
                       {asset.video?.status !== "processing" && (
-                        <a
-                          class="btn btn-quiet-danger"
-                          href={`${basePath}${asset.id}/delete/${pageQuery(paging.page)}`}
-                        >
+                        <a class="btn btn-quiet-danger" href={`${basePath}${asset.id}/delete/`}>
                           {asset.video ? "Delete video" : "Delete image"}
                         </a>
                       )}
@@ -1040,7 +1014,7 @@ export interface AdminMediaDeletePageProps {
   asset: { id: string; filename: string; isVideo: boolean; previewUrl: string | null };
   usage: MediaUsage;
   /** The Media page to return to. */
-  listPage: number;
+  listHref: string;
   csrfToken: string;
   showSettings?: boolean;
 }
@@ -1074,7 +1048,7 @@ export function AdminMediaDeletePage({
   site,
   asset,
   usage,
-  listPage,
+  listHref,
   csrfToken,
   showSettings = false,
 }: AdminMediaDeletePageProps) {
@@ -1093,7 +1067,7 @@ export function AdminMediaDeletePage({
         site={site}
         active="media"
         heading={`Delete ${asset.filename}`}
-        parentPage={listPage}
+        parentHref={listHref}
       />
       <section class="panel" aria-labelledby="media-delete-heading">
         <div class="panel-header">
@@ -1140,14 +1114,13 @@ export function AdminMediaDeletePage({
             </>
           )}
           <div class="actions">
-            <a class="btn btn-secondary" href={`${mediaPath}${pageQuery(listPage)}`}>
+            <a class="btn btn-secondary" href={listHref}>
               {blocked ? "Back to Media" : "Cancel"}
             </a>
             {!blocked && (
               <form method="post" action={`${mediaPath}${asset.id}/delete/`}>
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 <input type="hidden" name="site_id" value={site.id} />
-                <input type="hidden" name="page" value={listPage} />
                 <button type="submit" class="btn btn-danger">
                   Delete {noun}
                 </button>

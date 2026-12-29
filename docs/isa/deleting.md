@@ -28,7 +28,7 @@ Deleting a post permanently, deleting files from an app, and deleting several it
 - **deleting/ISC-1** — An update that would leave a published photo, video, bookmark or reply without its photo, video or link returns 400 and names the property. The post doesn't change and no build starts. — eval: test
 - **deleting/ISC-2** — Only the final post is checked, so a photo can be swapped in one request. Drafts can be incomplete but can't be published that way. — eval: test
 - **deleting/ISC-3** — Post Details deletes a post after a confirmation, and restores it. A post whose required property is gone comes back as a draft. — eval: test
-- **deleting/ISC-4** — Posts can be filtered by published, draft and deleted, and the filter survives paging and opening a post. — eval: test
+- **deleting/ISC-4** — **Posts** shows published posts. Drafts and deleted posts have their own pages at `posts/drafts/` and `posts/deleted/`. Paging stays in the same list, and a post's breadcrumb leads to the list it belongs to. — eval: test
 - **deleting/ISC-5** — Deleting a file lists the affected posts first, then unlinks it from them and erases its files. The site builds once if a published post changed. — eval: test
 - **deleting/ISC-6** — A file used in a live post's text can't be deleted, and the page links to those posts. — eval: test
 - **deleting/ISC-7** — If a file can't be erased, the asset stays listed so it can be deleted again. Uploading the same file meanwhile stores a new copy. — eval: test

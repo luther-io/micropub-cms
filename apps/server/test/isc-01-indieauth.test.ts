@@ -67,19 +67,20 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     await createSite(app, cookieHeader, `https://${handle}.example.com`);
     const authPath = `/sites/${handle}/auth`;
 
-    // Unauthenticated Site authorization redirects to /login?return_to=...
+    // Unauthenticated Site authorization redirects to /login
     const unauthAuthRes = await app.fetch(
       new Request(`http://localhost:8787${authPath}?${authParams}`),
       testEnv,
     );
     expect(unauthAuthRes.status).toBe(302);
-    const loginLoc = unauthAuthRes.headers.get("location")!;
-    expect(loginLoc).toContain("/login?return_to=");
+    expect(unauthAuthRes.headers.get("location")).toBe("/login");
 
-    // Log in via GitHub OAuth preserving return_to
-    const returnTo = new URL(loginLoc, "http://localhost:8787").searchParams.get("return_to")!;
+    // Log in via GitHub OAuth and return to the authorization request
+    const returnTo = `${authPath}?${authParams}`;
     const startGitHubRes = await app.fetch(
-      new Request(`http://localhost:8787/auth/github?return_to=${encodeURIComponent(returnTo)}`),
+      new Request("http://localhost:8787/auth/github", {
+        headers: { Cookie: formatCookieHeader(parseCookieJar(unauthAuthRes)) },
+      }),
       testEnv,
     );
     const jar = parseCookieJar(startGitHubRes);
@@ -264,7 +265,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
 
     // Sign in and create a real Site, then pass an untrusted ?me=https://victim.example
     const startGitHubRes = await app.fetch(
-      new Request("http://localhost:8787/auth/github?return_to=%2Fadmin"),
+      new Request("http://localhost:8787/auth/github"),
       testEnv,
     );
     const jar = parseCookieJar(startGitHubRes);
@@ -380,7 +381,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
 
     // Log in to /admin
     const startGitHubRes = await app.fetch(
-      new Request("http://localhost:8787/auth/github?return_to=%2Fadmin"),
+      new Request("http://localhost:8787/auth/github"),
       testEnv,
     );
     const jar = parseCookieJar(startGitHubRes);
@@ -466,10 +467,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     const verifier = "pkce-verifier-for-consent-site-tests-12345";
 
     async function signIn(app: ReturnType<typeof createApp>): Promise<string> {
-      const startRes = await app.fetch(
-        new Request("http://localhost:8787/auth/github?return_to=%2Fadmin"),
-        testEnv,
-      );
+      const startRes = await app.fetch(new Request("http://localhost:8787/auth/github"), testEnv);
       const jar = parseCookieJar(startRes);
       const ghState = new URL(startRes.headers.get("location")!).searchParams.get("state")!;
       const cbRes = await app.fetch(
