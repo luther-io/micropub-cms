@@ -63,7 +63,7 @@ export const TOKEN_SCOPES: readonly TokenScopeDefinition[] = [
   { value: "delete", description: "Soft-delete and restore posts" },
   { value: "media", description: "Upload and list media assets" },
   { value: "read", description: "Read posts (q=source), config, and categories" },
-  { value: "draft", description: "Read and save draft posts" },
+  { value: "draft", description: "Read and save draft posts, and read private posts" },
 ] as const;
 
 export const TOKEN_SCOPE_VALUES: readonly string[] = TOKEN_SCOPES.map((scope) => scope.value);

@@ -32,6 +32,22 @@ Conversion runs `ffmpeg` in a [Cloudflare Container](https://developers.cloudfla
 
 Without it, the CMS doesn't list Video as a post type and rejects video uploads.
 
+## Private and unlisted posts
+
+Set a post's `visibility` when you create or update it:
+
+| Value              | Who sees it                                                              |
+| ------------------ | ------------------------------------------------------------------------ |
+| `public` (default) | Everyone                                                                 |
+| `unlisted`         | Anyone with the link. Your website must leave it out of lists and feeds. |
+| `private`          | Only you, in the CMS and your Micropub apps                              |
+
+`GET /micropub?q=source` leaves out unlisted and private posts. Add `visibility=unlisted`, `private` or `all` to get them. `private` and `all` need a token with the `draft`, `create` or `update` scope, so a read-only site build can't receive private posts.
+
+To publish unlisted posts, make your website also load `visibility=unlisted`. Until then, their links return a 404. Photos and videos keep their public addresses, even in a private post.
+
+For a private reading list in a Micropub client, follow the [read later guide](docs/read-later-client.md).
+
 ## Deleting posts and media
 
 Open a post in **Posts** and choose **Delete post**. It leaves your site at the next build. To bring it back, open it from **Posts → Deleted** and choose **Restore post**.

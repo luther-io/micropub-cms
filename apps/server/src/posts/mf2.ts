@@ -7,6 +7,8 @@ import {
   type PostRecord,
   type PostStatus,
   type PostType,
+  type PostVisibility,
+  POST_VISIBILITIES,
   type UpdatePostInput,
   type VideoItem,
 } from "./types";
@@ -23,6 +25,7 @@ export function toMicroformatsEntry(post: PostRecord): MicroformatsEntry {
     published: [post.publishedAt],
     updated: [post.updatedAt],
     "post-status": [post.status],
+    visibility: [post.visibility],
     "mp-slug": [post.slug],
   };
 
@@ -88,6 +91,7 @@ export class MicropubError extends Error {
 export interface ParsedMicropubCreate {
   type: PostType;
   status: PostStatus;
+  visibility: PostVisibility;
   mpSlug: string | null;
   mpDestination: string | null;
   title: string | null;
@@ -237,6 +241,14 @@ export function extractTags(values: unknown[]): string[] {
   return tags;
 }
 
+export function parseVisibility(raw: string | null): PostVisibility {
+  const visibility = POST_VISIBILITIES.find((value) => value === raw);
+  if (!visibility) {
+    throw new MicropubError(400, "invalid_request", `Unsupported visibility: ${raw ?? ""}`);
+  }
+  return visibility;
+}
+
 function classifyAndValidateProperties(
   props: Record<string, unknown[]>,
   files: PhotoFilePart[] = [],
@@ -301,6 +313,9 @@ function classifyAndValidateProperties(
     status = rawStatus;
   }
 
+  const visibility =
+    props.visibility === undefined ? "public" : parseVisibility(firstString(props.visibility));
+
   const rawPublished = firstString(props.published ?? []);
   let publishedAt = new Date().toISOString();
   if (rawPublished !== null) {
@@ -337,6 +352,7 @@ function classifyAndValidateProperties(
   return {
     type,
     status,
+    visibility,
     mpSlug,
     mpDestination,
     title,
@@ -588,6 +604,9 @@ export function applyMicropubUpdate(
         throw new MicropubError(400, "invalid_request", `Unsupported post-status: ${status ?? ""}`);
       }
       patch.status = status;
+    }
+    if (replace.visibility !== undefined) {
+      patch.visibility = parseVisibility(firstString(replace.visibility));
     }
     if (replace.published !== undefined) {
       const rawDate = firstString(replace.published);

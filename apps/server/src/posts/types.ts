@@ -28,6 +28,10 @@ export function nextMonotonicTimestamp(previousIso: string, nowMs = Date.now()):
 }
 
 export type PostStatus = "published" | "draft";
+
+export const POST_VISIBILITIES = ["public", "unlisted", "private"] as const;
+/** An unlisted Post is on the website but not in its lists. A private one never leaves the CMS. */
+export type PostVisibility = (typeof POST_VISIBILITIES)[number];
 export type ContentFormat = "markdown" | "html";
 
 export interface PhotoItem {
@@ -46,6 +50,7 @@ export interface PostRecord {
   slug: string;
   canonicalUrl: string;
   status: PostStatus;
+  visibility: PostVisibility;
   title: string | null;
   summary: string | null;
   content: string;
@@ -60,6 +65,10 @@ export interface PostRecord {
   deletedAt: string | null;
   createdAt: string;
 }
+
+/** Whether the website shows this Post, unless it is deleted. */
+export const isOnSite = (post: Pick<PostRecord, "status" | "visibility">): boolean =>
+  post.status === "published" && post.visibility !== "private";
 
 /** The property a Post of this type can't be published without, if the Post lacks it. */
 export function missingProperty(
@@ -78,6 +87,7 @@ export interface CreatePostInput {
   slug: string;
   canonicalUrl: string;
   status: PostStatus;
+  visibility?: PostVisibility;
   title?: string | null;
   summary?: string | null;
   content: string;
@@ -92,6 +102,7 @@ export interface CreatePostInput {
 
 export interface UpdatePostInput {
   status?: PostStatus;
+  visibility?: PostVisibility;
   title?: string | null;
   summary?: string | null;
   content?: string;
