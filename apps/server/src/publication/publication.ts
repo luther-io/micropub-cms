@@ -1,7 +1,7 @@
 import type { Bindings } from "../env";
 import { assertSafeDeployWebhookUrl } from "../http-url";
 import { D1PostRepository } from "../posts/post-repo";
-import type { PostRecord } from "../posts/types";
+import { isOnSite, type PostRecord } from "../posts/types";
 
 export type Job = { postId: string; attempt: number };
 export type Deployment = { source: string; id: string; startedAt: number };
@@ -51,7 +51,7 @@ export async function expireWaits(db: D1Database, now: number) {
 }
 
 export async function startWait(env: Bindings, post: PostRecord, retryAttempt?: number) {
-  if (post.deletedAt || post.status !== "published") return false;
+  if (post.deletedAt || !isOnSite(post)) return false;
   const now = new Date().toISOString();
   const held = new Date(Date.now() - 60_000).toISOString();
   const statement =
@@ -141,7 +141,7 @@ export async function probe(
   )
     return true;
   const post = await new D1PostRepository(env.DB).findById(job.postId);
-  if (!post || post.deletedAt || post.status !== "published") {
+  if (!post || post.deletedAt || !isOnSite(post)) {
     await failWait(env.DB, job, "Post is no longer published.");
     return true;
   }
@@ -163,7 +163,8 @@ export async function probe(
   }
   const claim = await env.DB.prepare(`UPDATE publication_waits SET status='ready',updated_at=?
     WHERE post_id=? AND attempt=? AND status='waiting' AND EXISTS(
-      SELECT 1 FROM posts WHERE id=post_id AND status='published' AND deleted_at IS NULL)`)
+      SELECT 1 FROM posts WHERE id=post_id AND status='published'
+        AND visibility<>'private' AND deleted_at IS NULL)`)
     .bind(new Date(Date.now()).toISOString(), job.postId, job.attempt)
     .run();
   if (!claim.meta.changes) await failWait(env.DB, job, "Post is no longer published.");

@@ -333,7 +333,7 @@ export async function releasePosts(
   deployHook: DeployHookNotifier = new HttpDeployHookNotifier(),
 ) {
   const { results } = await env.DB.prepare(`SELECT p.id FROM posts p
-      WHERE p.status='published' AND p.deleted_at IS NULL
+      WHERE p.status='published' AND p.visibility<>'private' AND p.deleted_at IS NULL
       AND p.id IN (SELECT post_id FROM post_videos WHERE asset_id=?)
       AND NOT EXISTS (SELECT 1 FROM post_videos v WHERE v.post_id=p.id AND v.status!='ready')`)
     .bind(videoId)

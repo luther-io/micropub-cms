@@ -4,7 +4,7 @@ import type { DeployHookEvent } from "../deploy/deploy-hook";
 import { scheduleDeployHook } from "../deploy/schedule-hook";
 import { isDeleting, type MediaAssetRecord } from "../media/media-repo";
 import { hasUnfinishedVideo } from "../media/video";
-import { missingProperty, nextMonotonicTimestamp, type PostRecord } from "../posts/types";
+import { isOnSite, missingProperty, nextMonotonicTimestamp, type PostRecord } from "../posts/types";
 import { startWait } from "../publication/publication";
 import type { SiteRecord } from "../sites/site-repo";
 
@@ -15,7 +15,7 @@ export async function scheduleBuild(
   event: DeployHookEvent,
   post: PostRecord,
 ) {
-  if (post.status === "published" && post.videos.length > 0) {
+  if (isOnSite(post) && post.videos.length > 0) {
     // The post is already saved, so a failed check must not make the client send it again.
     const unfinished = await hasUnfinishedVideo(c.env.DB, post.id).catch(() => false);
     if (unfinished) return;
@@ -38,7 +38,7 @@ export async function schedulePublication(c: Context<AppEnv>, post: PostRecord) 
 /** Soft-delete a Post and take it off the site. */
 export async function deletePost(c: Context<AppEnv>, site: SiteRecord, post: PostRecord) {
   const deleted = await getAppRepos(c).posts.softDelete(post.id, site.id, new Date().toISOString());
-  if (deleted && post.status === "published") {
+  if (deleted && isOnSite(post)) {
     scheduleDeployHook(c, site, "post.deleted", post.canonicalUrl);
   }
 }
@@ -52,7 +52,7 @@ export async function restorePost(c: Context<AppEnv>, site: SiteRecord, post: Po
     nextMonotonicTimestamp(post.updatedAt),
     status,
   );
-  if (restored && status === "published") {
+  if (restored && isOnSite({ ...post, status })) {
     await scheduleBuild(c, site, "post.undeleted", post);
     await schedulePublication(c, { ...post, deletedAt: null });
   }
@@ -112,9 +112,9 @@ export async function deleteMedia(
   await media.markDeleting(site.id, asset.id);
   await posts.unlinkMedia(site.id, keys, new Date().toISOString());
 
-  const published = usage.unlinked.filter((post) => post.status === "published");
+  const published = usage.unlinked.filter(isOnSite);
   // An interrupted attempt may have changed the posts without starting a build.
-  if (published.length + usage.drafted.length > 0 || isDeleting(asset))
+  if (published.length > 0 || usage.drafted.some(isOnSite) || isDeleting(asset))
     scheduleDeployHook(c, site, "media.deleted");
   for (const { id } of published) {
     // Deleting a video that couldn't be converted releases a Post that was held for it.

@@ -6,6 +6,7 @@ import type {
   PostRecord,
   PostStatus,
   PostType,
+  PostVisibility,
   UpdatePostInput,
   VideoItem,
 } from "./types";
@@ -15,6 +16,9 @@ export interface ListPostsOptions {
   offset: number;
   includeDrafts: boolean;
   statusOnly?: PostStatus;
+  visibility?: readonly PostVisibility[];
+  /** Leave out published posts that aren't public. */
+  hideNonPublic?: boolean;
   /** Only soft-deleted posts (admin viewer only; never for Micropub queries). */
   onlyDeleted?: boolean;
   /** Leave out posts whose uploaded video isn't converted yet. */
@@ -32,7 +36,8 @@ export interface PostRepository {
     includeDeleted?: boolean,
   ): Promise<PostRecord | null>;
   list(siteId: string, options: ListPostsOptions): Promise<{ items: PostRecord[]; total: number }>;
-  listDistinctTags(siteId: string, includeDrafts?: boolean): Promise<string[]>;
+  /** Tags of public posts, or of drafts and every other post too. */
+  listDistinctTags(siteId: string, includeAll?: boolean): Promise<string[]>;
   update(
     id: string,
     siteId: string,
@@ -55,6 +60,7 @@ interface PostRow {
   slug: string;
   canonical_url: string;
   status: string;
+  visibility: string;
   title: string | null;
   summary: string | null;
   content: string;
@@ -90,6 +96,7 @@ function mapPostRow(row: PostRow): PostRecord {
     slug: row.slug,
     canonicalUrl: row.canonical_url,
     status: row.status as PostStatus,
+    visibility: row.visibility as PostVisibility,
     title: row.title,
     summary: row.summary,
     content: row.content,
@@ -108,7 +115,7 @@ function mapPostRow(row: PostRow): PostRecord {
 
 const POST_COLS = `(SELECT json_group_array(DISTINCT url) FROM destination_deliveries
   WHERE post_id = posts.id AND status = 'published' AND url IS NOT NULL) AS syndication,
-  id, site_id, type, slug, canonical_url, status, title, summary, content, content_format,
+  id, site_id, type, slug, canonical_url, status, visibility, title, summary, content, content_format,
   photos_json, videos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at`;
 
 export class D1PostRepository implements PostRepository {
@@ -121,9 +128,9 @@ export class D1PostRepository implements PostRepository {
     await this.db
       .prepare(
         `INSERT INTO posts (
-          id, site_id, type, slug, canonical_url, status, title, summary, content, content_format,
+          id, site_id, type, slug, canonical_url, status, visibility, title, summary, content, content_format,
           photos_json, videos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
       )
       .bind(
         id,
@@ -132,6 +139,7 @@ export class D1PostRepository implements PostRepository {
         input.slug,
         input.canonicalUrl,
         input.status,
+        input.visibility ?? "public",
         input.title ?? null,
         input.summary ?? null,
         input.content,
@@ -154,6 +162,7 @@ export class D1PostRepository implements PostRepository {
       slug: input.slug,
       canonicalUrl: input.canonicalUrl,
       status: input.status,
+      visibility: input.visibility ?? "public",
       title: input.title ?? null,
       summary: input.summary ?? null,
       content: input.content,
@@ -230,6 +239,14 @@ export class D1PostRepository implements PostRepository {
       conditions.push("status = 'published'");
     }
 
+    if (options.visibility) {
+      conditions.push("visibility IN (SELECT value FROM json_each(?))");
+      bindings.push(JSON.stringify(options.visibility));
+    }
+    if (options.hideNonPublic) {
+      conditions.push("(status = 'draft' OR visibility = 'public')");
+    }
+
     const where = conditions.join(" AND ");
     const countRow = await this.db
       .prepare(`SELECT COUNT(*) AS count FROM posts WHERE ${where}`)
@@ -252,11 +269,11 @@ export class D1PostRepository implements PostRepository {
     };
   }
 
-  async listDistinctTags(siteId: string, includeDrafts = false): Promise<string[]> {
-    const statusClause = includeDrafts ? "" : "AND status = 'published'";
+  async listDistinctTags(siteId: string, includeAll = false): Promise<string[]> {
+    const publicClause = includeAll ? "" : "AND status = 'published' AND visibility = 'public'";
     const { results } = await this.db
       .prepare(
-        `SELECT tags_json FROM posts WHERE site_id = ? AND deleted_at IS NULL ${statusClause}`,
+        `SELECT tags_json FROM posts WHERE site_id = ? AND deleted_at IS NULL ${publicClause}`,
       )
       .bind(siteId)
       .all<{ tags_json: string }>();
@@ -283,6 +300,10 @@ export class D1PostRepository implements PostRepository {
     if (patch.status !== undefined) {
       sets.push("status = ?");
       bindings.push(patch.status);
+    }
+    if (patch.visibility !== undefined) {
+      sets.push("visibility = ?");
+      bindings.push(patch.visibility);
     }
     if (patch.title !== undefined) {
       sets.push("title = ?");

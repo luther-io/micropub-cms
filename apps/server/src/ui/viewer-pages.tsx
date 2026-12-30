@@ -7,7 +7,7 @@ import type { PublicMediaVariants } from "../media/media-service";
 import type { MediaRights, MediaRightsField } from "../media/rights";
 import type { PostVideoState } from "../media/video";
 import type { MediaUsage } from "../routes/post-actions";
-import type { PostRecord } from "../posts/types";
+import { isOnSite, type PostRecord } from "../posts/types";
 import type { SiteRecord } from "../sites/site-repo";
 import {
   AdminDialog,
@@ -74,8 +74,14 @@ function postHeading(post: PostRecord): string {
 
 function PostStatusTag({ post }: { post: PostRecord }) {
   if (post.deletedAt) return <span class="tag tag-danger">Deleted</span>;
-  if (post.status === "draft") return <span class="tag">Draft</span>;
-  return <span class="tag tag-success">Published</span>;
+  return (
+    <>
+      {post.status === "draft" && <span class="tag">Draft</span>}
+      {isOnSite(post) && <span class="tag tag-success">Published</span>}
+      {post.visibility === "unlisted" && <span class="tag">Unlisted</span>}
+      {post.visibility === "private" && <span class="tag">Private</span>}
+    </>
+  );
 }
 
 /** A player for a video that is ready, otherwise its conversion status. */
@@ -151,10 +157,11 @@ export function siteViewerPath(handle: string, section?: SiteSection): string {
 }
 
 /** The lists on the Posts page. A Post is always in exactly one. */
-export type PostList = "published" | "drafts" | "deleted";
+export type PostList = "published" | "private" | "drafts" | "deleted";
 
 const POST_LISTS: ReadonlyArray<{ key: PostList; label: string }> = [
   { key: "published", label: "Published" },
+  { key: "private", label: "Private" },
   { key: "drafts", label: "Drafts" },
   { key: "deleted", label: "Deleted" },
 ];
@@ -170,7 +177,13 @@ export function postListPath(handle: string, list: PostList): string {
 }
 
 export const postListOf = (post: PostRecord): PostList =>
-  post.deletedAt ? "deleted" : post.status === "draft" ? "drafts" : "published";
+  post.deletedAt
+    ? "deleted"
+    : post.status === "draft"
+      ? "drafts"
+      : post.visibility === "private"
+        ? "private"
+        : "published";
 
 export function postDetailPath(handle: string, post: Pick<PostRecord, "type" | "slug">): string {
   return `${siteViewerPath(handle, "posts")}${post.type}/${encodeURIComponent(post.slug)}/`;
@@ -461,7 +474,7 @@ export function AdminPostDetailPage({
         <ConfirmDialog
           id="delete-post"
           title="Delete this post?"
-          description={`${post.status === "published" ? "It leaves your site at the next build. " : ""}You can restore it later. Its photos and videos stay in Media.`}
+          description={`${isOnSite(post) ? "It leaves your site at the next build. " : ""}You can restore it later. Its photos and videos stay in Media.`}
           action={`${action}delete/`}
           csrfToken={csrfToken}
           confirmLabel="Delete post"
@@ -486,7 +499,7 @@ export function AdminPostDetailPage({
               · <RelativeTime iso={publication.updated_at} />
             </p>
             {publication.error && <p>{publication.error}</p>}
-            {publication.status === "failed" && !post.deletedAt && post.status === "published" && (
+            {publication.status === "failed" && !post.deletedAt && isOnSite(post) && (
               <form method="post" action={`${action}retry/`}>
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 {Object.entries(hiddenFields).map(([name, value]) => (

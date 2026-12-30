@@ -188,6 +188,14 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
               schema: { type: "string", enum: ["published", "draft", "all"] },
             },
             {
+              name: "visibility",
+              in: "query",
+              required: false,
+              description:
+                "Filter post visibility. Without it, published posts that aren't public are left out (all/private require draft, create, or update scope)",
+              schema: { type: "string", enum: ["public", "unlisted", "private", "all"] },
+            },
+            {
               name: "include_drafts",
               in: "query",
               required: false,
@@ -268,6 +276,16 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
                         "bookmark-of": ["https://micropub.spec.indieweb.org/"],
                         content: ["Great reference for Micropub."],
                         category: ["indieweb"],
+                      },
+                    },
+                  },
+                  createPrivateBookmark: {
+                    summary: "Create a private Bookmark",
+                    value: {
+                      type: ["h-entry"],
+                      properties: {
+                        "bookmark-of": ["https://example.org/read-later"],
+                        visibility: ["private"],
                       },
                     },
                   },

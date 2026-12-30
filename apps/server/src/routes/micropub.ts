@@ -24,6 +24,7 @@ import {
   filterProperties,
   MAX_MICROPUB_MULTIPART_BYTES,
   MicropubError,
+  parseVisibility,
   moveEmbeddedVideos,
   parseMicropubPostRequest,
   toMicroformatsEntry,
@@ -32,7 +33,10 @@ import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/
 import {
   missingProperty,
   POST_TYPE_DEFINITIONS,
+  isOnSite,
+  POST_VISIBILITIES,
   type PhotoItem,
+  type PostVisibility,
   type PostRecord,
   type VideoItem,
 } from "../posts/types";
@@ -46,6 +50,7 @@ function isUniqueConstraintError(error: unknown): boolean {
 function hasPublicChange(before: PostRecord, after: PostRecord): boolean {
   return (
     before.status !== after.status ||
+    before.visibility !== after.visibility ||
     before.title !== after.title ||
     before.summary !== after.summary ||
     before.content !== after.content ||
@@ -83,6 +88,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         "post-types": POST_TYPE_DEFINITIONS.filter(
           ({ type }) => type !== "video" || c.env.VIDEO_CONVERTER,
         ).map(({ type, name }) => ({ type, name })),
+        visibility: POST_VISIBILITIES,
         "syndicate-to": [],
       });
     }
@@ -119,13 +125,13 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         if (!post) {
           return c.json({ error: "invalid_request", error_description: "Post not found" }, 404);
         }
-        if (post.status === "draft" && !canReadDrafts) {
+        if ((post.status === "draft" || post.visibility === "private") && !canReadDrafts) {
           const denied = assertTokenScopes(
             c,
             authToken,
             ["draft"],
             "all",
-            "Draft access requires draft, create, or update scope",
+            "Draft and private posts require draft, create, or update scope",
           );
           if (denied) return denied;
         }
@@ -152,13 +158,25 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         postStatusParam === "all" ||
         postStatusParam === "draft";
 
-      if (wantsDrafts && !canReadDrafts) {
+      const visibilityParam = c.req.query("visibility");
+      let visibility: PostVisibility[] | undefined;
+      if (visibilityParam !== undefined && visibilityParam !== "all") {
+        try {
+          visibility = [parseVisibility(visibilityParam)];
+        } catch (error) {
+          if (!(error instanceof MicropubError)) throw error;
+          return c.json({ error: error.code, error_description: error.message }, error.status);
+        }
+      }
+      const wantsPrivate = visibilityParam === "all" || visibilityParam === "private";
+
+      if ((wantsDrafts || wantsPrivate) && !canReadDrafts) {
         const denied = assertTokenScopes(
           c,
           authToken,
           ["draft"],
           "all",
-          "Draft access requires draft, create, or update scope",
+          "Draft and private posts require draft, create, or update scope",
         );
         if (denied) return denied;
       }
@@ -177,6 +195,8 @@ export function createMicropubRoutes(): Hono<AppEnv> {
         // Site builds use read-only tokens. Another post's build must not publish a missing video.
         onlyPlayable: !canReadDrafts,
         statusOnly,
+        visibility,
+        hideNonPublic: visibilityParam === undefined,
       });
 
       return c.json({
@@ -264,16 +284,12 @@ export function createMicropubRoutes(): Hono<AppEnv> {
             }
             const updated = await postRepo.update(post.id, resolved.site.id, patch, post.updatedAt);
             if (updated) {
-              if (
-                (post.status === "published" || updated.status === "published") &&
-                hasPublicChange(post, updated)
-              ) {
-                const hookEvent: DeployHookEvent =
-                  post.status === "draft"
-                    ? "post.published"
-                    : updated.status === "draft"
-                      ? "post.unpublished"
-                      : "post.updated";
+              if ((isOnSite(post) || isOnSite(updated)) && hasPublicChange(post, updated)) {
+                const hookEvent: DeployHookEvent = !isOnSite(post)
+                  ? "post.published"
+                  : !isOnSite(updated)
+                    ? "post.unpublished"
+                    : "post.updated";
                 await scheduleBuild(c, resolved.site, hookEvent, updated);
                 // Replacing a video that couldn't be converted also releases a held post.
                 await schedulePublication(c, updated);
@@ -412,6 +428,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           slug,
           canonicalUrl,
           status: data.status,
+          visibility: data.visibility,
           title: data.title,
           summary: data.summary,
           content: data.content,
@@ -423,7 +440,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           tags: data.tags,
           publishedAt: data.publishedAt,
         });
-        if (data.status === "published") {
+        if (isOnSite(data)) {
           await scheduleBuild(c, resolved.site, "post.created", created);
           await schedulePublication(c, created);
         }

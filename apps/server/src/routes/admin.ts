@@ -634,9 +634,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     "/posts",
     "/media",
     "/tokens",
-    "/posts/:list{drafts|deleted|published}",
+    "/posts/:list{private|drafts|deleted|published}",
     "/posts/:type/:slug",
-    "/posts/:list{drafts|deleted}/page/:page",
+    "/posts/:list{private|drafts|deleted}/page/:page",
     "/media/page/:page",
     "/tokens/:status{active|revoked}",
     "/media/:id/delete",
@@ -677,6 +677,12 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       includeDrafts: true,
       onlyDeleted: list === "deleted",
       statusOnly: list === "deleted" ? undefined : list === "drafts" ? "draft" : "published",
+      visibility:
+        list === "private"
+          ? ["private"]
+          : list === "published"
+            ? ["public", "unlisted"]
+            : undefined,
     });
     const paging = {
       page,
@@ -705,6 +711,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
 
   for (const [path, list] of [
     ["", "published"],
+    ["private/", "private"],
     ["drafts/", "drafts"],
     ["deleted/", "deleted"],
   ] as const) {
