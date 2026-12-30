@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.31](https://github.com/luther-io/micropub-cms/compare/v0.0.30...v0.0.31) (2026-12-30)
+
+
+### Features
+
+* **micropub:** look up titles for bookmarks saved without one ([6b6f35e](https://github.com/luther-io/micropub-cms/commit/6b6f35e163e4e6921a46be8d8ecc4aaa4178cc39))
+* **micropub:** look up titles for bookmarks saved without one ([699efdc](https://github.com/luther-io/micropub-cms/commit/699efdcce703258e5b09d37ee749078f82cb59b9))
+
 ## [0.0.30](https://github.com/luther-io/micropub-cms/compare/v0.0.29...v0.0.30) (2026-12-30)
 
 
