@@ -48,6 +48,10 @@ To publish unlisted posts, make your website also load `visibility=unlisted`. Un
 
 For a private reading list in a Micropub client, follow the [read later guide](docs/read-later-client.md).
 
+## Bookmark titles
+
+If a new bookmark has no `name`, the CMS reads the page's title in the background and adds it. A title you send or add yourself is never replaced. Some sites refuse these requests, and their bookmarks stay untitled.
+
 ## Deleting posts and media
 
 Open a post in **Posts** and choose **Delete post**. It leaves your site at the next build. To bring it back, open it from **Posts → Deleted** and choose **Restore post**.

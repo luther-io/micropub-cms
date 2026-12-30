@@ -124,7 +124,7 @@ describe("Published posts keep what their type needs", () => {
     ["in-reply-to", "https://example.org/note"],
   ])("deleting/ISC-1 refuses to remove the last %s", async (property, value) => {
     const a = await setup();
-    const url = await a.create({ [property]: [value], content: ["Hello"] });
+    const url = await a.create({ [property]: [value], name: ["Title"], content: ["Hello"] });
     const before = await a.row(url);
     hooks = [];
     for (const change of [
