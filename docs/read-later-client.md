@@ -44,6 +44,8 @@ Save bookmarks privately, read them later, then share, reply, keep or delete. Th
 
 Returns `201`. The `Location` header is the post's URL. Keep it: every later request uses it. It doesn't open on the website while the post is private.
 
+`name` is optional. Send it if the client already knows the page title. Otherwise leave it out, and the CMS looks it up after saving, usually within a few seconds. Some sites refuse the lookup, so the list can contain bookmarks without `name`. Show the `bookmark-of` address for those.
+
 ### List saved bookmarks
 
 `GET /micropub?q=source&visibility=private&limit=20&offset=0`

@@ -198,6 +198,13 @@ function isDisallowedHostname(rawHostname: string): boolean {
   return false;
 }
 
+/** Parse an address the server may fetch: HTTP or HTTPS, on a public host, without credentials. */
+export function parsePublicHttpUrl(raw: string): URL | null {
+  const parsed = parseHttpUrl(raw);
+  if (!parsed || parsed.username || parsed.password) return null;
+  return isDisallowedHostname(parsed.hostname) ? null : parsed;
+}
+
 /** Validate a deploy webhook URL as a public HTTPS endpoint without embedded credentials. */
 export function assertSafeDeployWebhookUrl(raw: string): URL {
   const parsed = new URL(raw.trim());

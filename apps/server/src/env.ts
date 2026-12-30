@@ -2,14 +2,18 @@ import { z } from "zod";
 import { normalizeHttpUrl, parseHttpUrl } from "./http-url";
 import type { VideoJob } from "./media/video";
 import type { VideoContainer } from "./media/video-converter";
+import type { TitleJob } from "./posts/page-title";
 import type { Deployment } from "./publication/publication";
 
 export interface Bindings {
   CF_VERSION_METADATA?: WorkerVersionMetadata;
   CMS_BUILD?: { repository: string; revision: string };
-  /** Publication checks and video conversion. Renaming it would drop runs in progress. */
+  /** Publication checks, video conversion and bookmark titles. Renaming it would drop runs in progress. */
   BLUESKY: Workflow<
-    { postId: string; attempt: number; manual?: boolean } | { deployment: Deployment } | VideoJob
+    | { postId: string; attempt: number; manual?: boolean }
+    | { deployment: Deployment }
+    | VideoJob
+    | TitleJob
   >;
   BUILDS_QUEUE?: string;
   DEPLOYMENT_READ_TOKEN?: string;

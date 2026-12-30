@@ -29,6 +29,7 @@ import {
   parseMicropubPostRequest,
   toMicroformatsEntry,
 } from "../posts/mf2";
+import { scheduleTitle } from "../posts/page-title";
 import { allocateUniqueSlug, buildCanonicalUrl, deriveBaseSlug } from "../posts/slug";
 import {
   missingProperty,
@@ -444,6 +445,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           await scheduleBuild(c, resolved.site, "post.created", created);
           await schedulePublication(c, created);
         }
+        await scheduleTitle(c.env, created);
         return c.json({ url: canonicalUrl }, 201, { Location: canonicalUrl });
       } catch (error) {
         if (isUniqueConstraintError(error) && attempt < maxCreateAttempts - 1) {
