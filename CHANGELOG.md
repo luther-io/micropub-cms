@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.30](https://github.com/luther-io/micropub-cms/compare/v0.0.29...v0.0.30) (2026-12-30)
+
+
+### Features
+
+* **micropub:** add public, unlisted and private posts ([06acf92](https://github.com/luther-io/micropub-cms/commit/06acf925f3bef64032f3d561456f3ec0ea84ed2c))
+* **micropub:** add public, unlisted and private posts ([849b247](https://github.com/luther-io/micropub-cms/commit/849b247dcc94a8d43de0425bec0ec146afea90f6))
+
 ## [0.0.29](https://github.com/luther-io/micropub-cms/compare/v0.0.28...v0.0.29) (2026-12-29)
 
 
