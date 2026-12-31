@@ -5,7 +5,7 @@ import {
   handleReservedError,
   handleRuleError,
   handleTakenError,
-  siteIssuer,
+  defaultSiteUrl,
 } from "./handle";
 
 export interface SiteRecord {
@@ -204,7 +204,7 @@ export class D1SiteRepository implements SiteRepository {
     // Without a published URL, new Post URLs use the Site's Sign-in Address as their base.
     const siteUrl = input.siteUrl?.trim()
       ? normalizePublishedSiteUrl(input.siteUrl)
-      : siteIssuer(serverBaseUrl, slug);
+      : defaultSiteUrl(serverBaseUrl, slug);
 
     const id = randomHex(12);
     const now = new Date().toISOString();
@@ -290,7 +290,7 @@ export class D1SiteRepository implements SiteRepository {
       if (ruleError) throw new Error(ruleError);
     }
 
-    const previousDefault = options && siteIssuer(options.serverBaseUrl, existing.slug);
+    const previousDefault = options && defaultSiteUrl(options.serverBaseUrl, existing.slug);
     const resetSiteUrl = patch.siteUrl?.trim() === "";
     const submittedSiteUrl =
       patch.siteUrl === undefined || (options && resetSiteUrl)
@@ -303,7 +303,7 @@ export class D1SiteRepository implements SiteRepository {
           existing.siteUrl === previousDefault &&
           (submittedSiteUrl === undefined || submittedSiteUrl === previousDefault)));
     const siteUrl = useDefault
-      ? siteIssuer(options.serverBaseUrl, requestedHandle)
+      ? defaultSiteUrl(options.serverBaseUrl, requestedHandle)
       : submittedSiteUrl;
 
     // Keep an unchanged legacy webhook without revalidating it, and avoid writing

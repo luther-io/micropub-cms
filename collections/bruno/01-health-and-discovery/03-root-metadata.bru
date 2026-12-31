@@ -1,0 +1,29 @@
+meta {
+  name: Root Metadata
+  type: http
+  seq: 3
+  tags: [
+    smoke
+  ]
+}
+
+get {
+  url: {{baseUrl}}/.well-known/oauth-authorization-server
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("CMS metadata names the issuer, shared endpoints and S256", function () {
+    const base = bru.interpolate("{{baseUrl}}");
+    const metadata = res.getBody();
+    expect(metadata.issuer).to.equal(base);
+    expect(metadata.authorization_endpoint).to.equal(`${base}/auth`);
+    expect(metadata.token_endpoint).to.equal(`${base}/token`);
+    expect(metadata.code_challenge_methods_supported).to.include("S256");
+  });
+}

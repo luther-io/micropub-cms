@@ -49,12 +49,12 @@ function trimSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
-/** The Site's IndieAuth profile URL on the CMS host; returned to clients as `me`. */
+/** The Site's sign-in address on the CMS host. */
 export function signInAddress(serverBaseUrl: string, handle: string): string {
-  return `${trimSlash(serverBaseUrl)}/sites/${handle}/`;
+  return `${defaultSiteUrl(serverBaseUrl, handle)}/`;
 }
 
-/** The Site's issuer identifier: the sign-in address without the trailing slash. */
-export function siteIssuer(serverBaseUrl: string, handle: string): string {
+/** Base for post URLs when the Site has no separate public domain. */
+export function defaultSiteUrl(serverBaseUrl: string, handle: string): string {
   return `${trimSlash(serverBaseUrl)}/sites/${handle}`;
 }

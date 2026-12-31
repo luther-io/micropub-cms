@@ -90,10 +90,19 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
       "/sites/{handle}/.well-known/oauth-authorization-server": {
         get: {
           tags: ["Discovery"],
-          summary: "IndieAuth 1.1 authorization server metadata",
+          summary: "CMS IndieAuth metadata for an existing Site",
           parameters: [{ name: "handle", in: "path", required: true, schema: { type: "string" } }],
           responses: {
             "404": { description: "Site not found" },
+            "200": { $ref: "#/paths/~1.well-known~1oauth-authorization-server/get/responses/200" },
+          },
+        },
+      },
+      "/.well-known/oauth-authorization-server": {
+        get: {
+          tags: ["Discovery"],
+          summary: "IndieAuth 1.1 authorization server metadata",
+          responses: {
             "200": {
               description: "IndieAuth metadata document",
               content: {

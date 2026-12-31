@@ -95,7 +95,7 @@
           }
         },
         {
-          "name": "Root Sign-in Guidance",
+          "name": "Root Discovery",
           "event": [
             {
               "listen": "test",
@@ -105,10 +105,10 @@
                   "pm.test('Status is 200', function () {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Root explains Site sign-in without advertising discovery', function () {",
+                  "pm.test('Root advertises CMS discovery', function () {",
                   "  const link = pm.response.headers.get('Link') || '';",
-                  "  pm.expect(link).not.to.include('rel=\"indieauth-metadata\"');",
-                  "  pm.expect(link).not.to.include('rel=\"micropub\"');",
+                  "  pm.expect(link).to.include('rel=\"indieauth-metadata\"');",
+                  "  pm.expect(link).to.include('rel=\"micropub\"');",
                   "  pm.expect(pm.response.text()).to.include('Sign in to the CMS');",
                   "});"
                 ]
@@ -125,15 +125,18 @@
           }
         },
         {
-          "name": "Root Metadata Retired",
+          "name": "Root Metadata",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Root metadata returns 404', function () {",
-                  "  pm.response.to.have.status(404);",
+                  "pm.test('Root metadata identifies the CMS', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const base = pm.variables.get('baseUrl').replace(/\\/+$/, '');",
+                  "  pm.expect(pm.response.json().issuer).to.equal(base);",
+                  "  pm.expect(pm.response.json().authorization_endpoint).to.equal(base + '/auth');",
                   "});"
                 ]
               }

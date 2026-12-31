@@ -11,8 +11,8 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 ## Constraints
 
 - Keep the existing server-rendered Hono JSX, CSS tokens, and light and dark themes. [Admin UI ADR](../adr/0002-hono-jsx-and-token-css-admin-ui.md)
-- Preserve the current authentication, Site ownership, Super Admin permissions, CSRF checks, stale-form checks, and per-Site Access Token semantics. Keep the handle-based URLs, existing mutation endpoints, and JSON contracts compatible.
-- Preserve published URLs and public Sign-in Address discovery. A handle change keeps the existing warning, availability check, and credential invalidation rules.
+- Preserve Site ownership, Super Admin permissions, CSRF checks, stale-form checks and per-Site manual tokens. Keep the handle-based URLs, existing mutation endpoints and JSON contracts compatible except for the [CMS sign-in rollout](./cms-wide-indieauth.md#decisions).
+- Preserve published URLs, public Sign-in Address discovery and handle availability checks. Explain the effect of a handle change in the warning. Follow the credential rules for the active sign-in flow.
 - Media uses public Display Variants and supported legacy URLs. Carry forward the available Media Asset metadata and Site controls from the image-handling work once it lands.
 - Start implementation after the in-flight backend work lands. This initiative adds no schema migration or frontend build step.
 
@@ -31,6 +31,7 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 - 2026-12-10 — Default new Access Tokens to Read-only in the admin creation form. Keep the existing scope mappings for Read-write and Custom.
 - 2026-12-29 — Drop ISC-14. The CMS no longer shares posts, so Posts has no delivery outcomes. See [POSSE](./posse.md).
 - 2026-12-29 — Posts and media can be deleted in the admin. See [Deleting](./deleting.md).
+- 2026-12-31 — At [CMS sign-in rollout](./cms-wide-indieauth.md#decisions), show the CMS address first and keep the Site address copyable. App connections can cover multiple Sites; manual tokens stay on one Site. A handle change invalidates unfinished sign-ins using the old handle and keeps issued tokens working. The permanent destination replaces the public URL as `MPCMS_SITE`; keep the public URL separately labelled. These rules supersede the earlier connection details and credential invalidation rules at rollout.
 
 ## Ideal State Criteria
 

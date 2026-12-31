@@ -25,24 +25,14 @@ async function withMockServer(overrides, fn) {
       return;
     }
 
-    if (pathname === "/") {
-      const links = overrides.rootLinks ?? [];
-      res.writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        Link: links.join(", "),
-      });
-      res.end(
-        "<!doctype html><html><body>Sign in to the CMS. Open Edit site details for your site and copy its sign-in address under IndieWeb connection details. Enter that address in your app.</body></html>",
-      );
-      return;
-    }
-
-    if (overrides.site && pathname === `/sites/${overrides.site}/`) {
-      const metadata = `${baseUrl}/sites/${overrides.site}/.well-known/oauth-authorization-server`;
+    if (pathname === "/" || (overrides.site && pathname === `/sites/${overrides.site}/`)) {
+      const metadata = `${baseUrl}/.well-known/oauth-authorization-server`;
       const micropub = `${baseUrl}/micropub`;
       res.writeHead(200, {
         "Content-Type": "text/html",
-        Link: `<${metadata}>; rel="indieauth-metadata", <${micropub}>; rel="micropub"`,
+        Link: overrides.missingLinks
+          ? ""
+          : `<${metadata}>; rel="indieauth-metadata", <${micropub}>; rel="micropub"`,
       });
       res.end(
         `<link rel="indieauth-metadata" href="${metadata}"><link rel="micropub" href="${micropub}">`,
@@ -51,15 +41,19 @@ async function withMockServer(overrides, fn) {
     }
 
     if (
-      overrides.site &&
-      pathname === `/sites/${overrides.site}/.well-known/oauth-authorization-server`
+      pathname === "/.well-known/oauth-authorization-server" ||
+      (overrides.site &&
+        pathname === `/sites/${overrides.site}/.well-known/oauth-authorization-server`)
     ) {
-      const issuer = `${baseUrl}/sites/${overrides.site}`;
+      const issuer =
+        overrides.siteIssuer && pathname.startsWith("/sites/")
+          ? `${baseUrl}/sites/${overrides.site}`
+          : baseUrl;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
           issuer: overrides.trailingSlash ? `${issuer}/` : issuer,
-          authorization_endpoint: `${issuer}/auth`,
+          authorization_endpoint: `${baseUrl}/auth`,
           token_endpoint: `${baseUrl}/token`,
           code_challenge_methods_supported: ["S256"],
         }),
@@ -149,8 +143,8 @@ describe("cicd/ISC-28: Bruno smoke check CLI", () => {
       );
       for (const expectedRequest of [
         "01-health-and-discovery/01-health-check",
-        "01-health-and-discovery/02-root-sign-in-guidance",
-        "01-health-and-discovery/03-root-metadata-retired",
+        "01-health-and-discovery/02-root-discovery",
+        "01-health-and-discovery/03-root-metadata",
         "01-health-and-discovery/04-openapi-spec",
         "02-auth-checks/01-unauthenticated-401",
       ]) {
@@ -161,20 +155,18 @@ describe("cicd/ISC-28: Bruno smoke check CLI", () => {
     });
   });
 
-  it("fails non-zero when root still advertises discovery", async () => {
-    await withMockServer(
-      {
-        rootLinks: [
-          `<http://127.0.0.1/.well-known/oauth-authorization-server>; rel="indieauth-metadata"`,
-          `<http://127.0.0.1/auth>; rel="authorization_endpoint"`,
-          `<http://127.0.0.1/micropub>; rel="micropub"`,
-        ],
-      },
-      async (baseUrl) => {
-        const result = await runSmokeCheck(["--url", baseUrl]);
-        assert.notEqual(result.status, 0);
-      },
-    );
+  it("fails when root discovery headers are missing", async () => {
+    await withMockServer({ missingLinks: true }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl]);
+      assert.notEqual(result.status, 0);
+    });
+  });
+
+  it("rejects a Site that still names a different issuer", async () => {
+    await withMockServer({ site: "garden", siteIssuer: true }, async (baseUrl) => {
+      const result = await runSmokeCheck(["--url", baseUrl, "--site-handle", "garden"]);
+      assert.notEqual(result.status, 0);
+    });
   });
 
   it("fails non-zero when the configured Site is missing", async () => {

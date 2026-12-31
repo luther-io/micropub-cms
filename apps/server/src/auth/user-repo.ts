@@ -35,6 +35,8 @@ export interface UserWithStats {
 
 export interface UserRepository {
   countUsers(): Promise<number>;
+  getOrCreateProfileId(userId: string): Promise<string>;
+  hasProfile(profileId: string): Promise<boolean>;
   findById(id: string): Promise<UserRecord | null>;
   findByIdentity(provider: string, providerUserId: string): Promise<UserRecord | null>;
   createUserWithIdentity(input: CreateUserWithIdentityInput): Promise<UserRecord>;
@@ -72,6 +74,34 @@ const USER_COLS = `id, username, display_name, email, me_url, role, created_at, 
 
 export class D1UserRepository implements UserRepository {
   constructor(private readonly db: D1Database) {}
+
+  async getOrCreateProfileId(userId: string): Promise<string> {
+    const current = await this.db
+      .prepare("SELECT indieauth_profile_id FROM users WHERE id = ?")
+      .bind(userId)
+      .first<string>("indieauth_profile_id");
+    if (current) return current;
+
+    // Concurrent first exchanges must both return the same public identifier.
+    const id = await this.db
+      .prepare(
+        `UPDATE users SET indieauth_profile_id = COALESCE(indieauth_profile_id, ?)
+         WHERE id = ? RETURNING indieauth_profile_id`,
+      )
+      .bind(randomHex(16), userId)
+      .first<string>("indieauth_profile_id");
+    if (!id) throw new Error("Missing IndieAuth user");
+    return id;
+  }
+
+  async hasProfile(profileId: string): Promise<boolean> {
+    return Boolean(
+      await this.db
+        .prepare("SELECT 1 FROM users WHERE indieauth_profile_id = ?")
+        .bind(profileId)
+        .first(),
+    );
+  }
 
   async countUsers(): Promise<number> {
     const row = await this.db

@@ -24,35 +24,32 @@ describe("per-Site sign-in addresses", () => {
     await resetDb(testEnv.DB);
   });
 
-  it("server/ISC-31: the bare CMS does not advertise discovery", async () => {
+  it("cms-auth/ISC-2: even an empty CMS advertises discovery and explains both addresses", async () => {
     const app = createApp();
     const root = await app.fetch(new Request(`${BASE}/`), testEnv);
     expect(root.status).toBe(200);
-    expect(root.headers.get("link")).toBeNull();
-    expect(await root.text()).not.toMatch(/rel="(?:indieauth-metadata|micropub)"/);
+    expect(root.headers.get("link")).toContain('rel="indieauth-metadata"');
+    const html = await root.text();
+    expect(html).toContain('rel="micropub"');
+    expect(html).toContain("Enter this CMS address");
+    expect(html).toContain("copy its sign-in address");
+    expect(html).toMatch(/href="\/admin"[^>]*>Sign in to the CMS/);
     const metadata = await app.fetch(
       new Request(`${BASE}/.well-known/oauth-authorization-server`),
       testEnv,
     );
-    expect(metadata.status).toBe(404);
+    expect(metadata.status).toBe(200);
+    expect(await metadata.json()).toMatchObject({
+      issuer: BASE,
+      authorization_endpoint: `${BASE}/auth`,
+    });
   });
 
-  it("server/ISC-32: the home and legacy authorization pages link to Site sign-in guidance", async () => {
+  it("rejects an incomplete authorization request", async () => {
     const app = createApp();
-    for (const [path, status] of [
-      ["/", 200],
-      ["/auth", 400],
-    ] as const) {
-      const res = await app.fetch(new Request(`${BASE}${path}`), testEnv);
-      expect(res.status).toBe(status);
-      const html = await res.text();
-      expect(html).toContain("Sign in to the CMS.");
-      expect(html).toContain("Open Edit site details");
-      expect(html).toContain("Enter that address in your app");
-      expect(html).toMatch(/href="\/admin"[^>]*>Sign in to the CMS/);
-    }
-    const retiredPost = await app.fetch(new Request(`${BASE}/auth`, { method: "POST" }), testEnv);
-    expect(retiredPost.status).toBe(400);
+    const res = await app.fetch(new Request(`${BASE}/auth`), testEnv);
+    expect(res.status).toBe(400);
+    expect(res.headers.get("location")).toBeNull();
   });
 
   const setup = async () => {
@@ -100,7 +97,7 @@ describe("per-Site sign-in addresses", () => {
     expect(unknown.status).toBe(404);
   });
 
-  it("server/ISC-28: per-Site metadata names the Site issuer and endpoints", async () => {
+  it("cms-auth/ISC-2: the legacy Site metadata path serves the CMS issuer and endpoints", async () => {
     const { app } = await setup();
     const res = await app.fetch(
       new Request(`${BASE}/sites/garden/.well-known/oauth-authorization-server`),
@@ -108,8 +105,8 @@ describe("per-Site sign-in addresses", () => {
     );
     expect(res.status).toBe(200);
     const meta = (await res.json()) as Record<string, unknown>;
-    expect(meta.issuer).toBe(`${BASE}/sites/garden`);
-    expect(meta.authorization_endpoint).toBe(`${BASE}/sites/garden/auth`);
+    expect(meta.issuer).toBe(BASE);
+    expect(meta.authorization_endpoint).toBe(`${BASE}/auth`);
     expect(meta.token_endpoint).toBe(`${BASE}/token`);
     expect(meta.code_challenge_methods_supported).toContain("S256");
 
@@ -135,7 +132,7 @@ describe("per-Site sign-in addresses", () => {
     expect(html).not.toContain("garden.example.com");
   });
 
-  it("server/ISC-29: consent is locked to the Site and redirects with the Site issuer", async () => {
+  it("server/ISC-29: consent is locked to the Site and redirects with the CMS issuer", async () => {
     const { app, owner } = await setup();
     const challenge = await sha256Base64Url("per-site-consent-verifier");
     const consentRes = await app.fetch(
@@ -173,7 +170,7 @@ describe("per-Site sign-in addresses", () => {
     );
     expect(approveRes.status).toBe(302);
     const location = new URL(approveRes.headers.get("location")!);
-    expect(location.searchParams.get("iss")).toBe(`${BASE}/sites/garden`);
+    expect(location.searchParams.get("iss")).toBe(BASE);
     expect(location.searchParams.get("code")).toBeTruthy();
   });
 
@@ -255,7 +252,7 @@ describe("per-Site sign-in addresses", () => {
     expect(html).not.toMatch(/name="scope" value="create"[^>]*checked/);
   });
 
-  it("server/ISC-30: token exchange and lookup return the exact sign-in address as me", async () => {
+  it("cms-auth/ISC-3: legacy Site authorization and token lookup return the same user profile", async () => {
     const { app, owner } = await setup();
     const verifier = "per-site-token-verifier";
     const challenge = await sha256Base64Url(verifier);
@@ -304,7 +301,7 @@ describe("per-Site sign-in addresses", () => {
     );
     expect(tokenRes.status).toBe(200);
     const tokenJson = (await tokenRes.json()) as { access_token: string; me: string };
-    expect(tokenJson.me).toBe(`${BASE}/sites/garden/`);
+    expect(tokenJson.me).toMatch(/^http:\/\/localhost:8787\/profiles\/[a-f0-9]{32}\/$/);
 
     const lookupRes = await app.fetch(
       new Request(`${BASE}/token`, {
@@ -313,7 +310,7 @@ describe("per-Site sign-in addresses", () => {
       testEnv,
     );
     expect(lookupRes.status).toBe(200);
-    expect(((await lookupRes.json()) as { me: string }).me).toBe(`${BASE}/sites/garden/`);
+    expect(((await lookupRes.json()) as { me: string }).me).toBe(tokenJson.me);
   });
 
   it("server/ISC-38: content URLs use the published site URL, never the sign-in address", async () => {

@@ -189,8 +189,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         clientSecret: config.githubClientSecret,
         redirectUri,
       });
-    } catch (error) {
-      console.error("GitHub OAuth exchange error:", error);
+    } catch {
+      console.error("GitHub OAuth exchange failed");
       return c.html(
         renderErrorPage({
           heading: "GitHub sign-in failed",

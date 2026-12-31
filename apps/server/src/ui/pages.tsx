@@ -2,15 +2,12 @@ import { ErrorPage, GitHubIcon, PageShell, renderDocument } from "./components";
 import type { ErrorPageProps, HeadLink } from "./components";
 import type { NoticeBanner } from "./notices";
 
-/** Public root page: how to sign in to a Site. Advertises no IndieAuth endpoints (ADR 0003). */
-export function HomePage() {
+export function HomePage({ headLinks }: { headLinks: readonly HeadLink[] }) {
   return (
-    <PageShell title="Micropub CMS" layout="centered">
+    <PageShell title="Micropub CMS" layout="centered" headLinks={headLinks}>
       <div class="page-header">
         <h1>Micropub CMS</h1>
-        <p class="subtitle">
-          A headless Micropub server. Each site has its own sign-in address on this CMS.
-        </p>
+        <p class="subtitle">Publish to your sites from a Micropub app.</p>
       </div>
 
       <section class="panel" aria-labelledby="connect-heading">
@@ -19,12 +16,9 @@ export function HomePage() {
         </div>
         <div class="panel-body stack-sm">
           <ol class="stack-sm">
-            <li>Sign in to the CMS.</li>
-            <li>
-              Open Edit site details for your site and copy its sign-in address under IndieWeb
-              connection details.
-            </li>
-            <li>Enter that address in your app to sign in.</li>
+            <li>Enter this CMS address in your app to sign in.</li>
+            <li>To start with a specific site, copy its sign-in address from Sites in Admin.</li>
+            <li>Review the site and permissions before you authorize the app.</li>
           </ol>
           <div class="actions">
             <a href="/admin" class="btn btn-primary">
@@ -74,8 +68,45 @@ export function LoginPage({ authorizeHref, notice }: LoginPageProps) {
 }
 
 /** Renders the `/` landing HTML document. */
-export function renderHomePage(): string {
-  return renderDocument(<HomePage />);
+export function renderHomePage(headLinks: readonly HeadLink[]): string {
+  return renderDocument(<HomePage headLinks={headLinks} />);
+}
+
+export function renderUserProfilePage(headLinks: readonly HeadLink[]): string {
+  return renderDocument(
+    <PageShell
+      title="IndieAuth profile — Micropub CMS"
+      layout="centered"
+      headLinks={headLinks}
+      noindex
+    >
+      <h1>IndieAuth profile</h1>
+      <p>Writing apps use this address to verify your sign-in.</p>
+    </PageShell>,
+  );
+}
+
+export function renderSiteChoicePage(
+  clientHost: string,
+  choices: { name: string; handle: string; href: string }[],
+): string {
+  return renderDocument(
+    <PageShell title="Choose a site — Micropub CMS" layout="centered" authenticated>
+      <section class="panel">
+        <div class="panel-header">
+          <h1>Choose a site</h1>
+        </div>
+        <div class="panel-body stack-sm">
+          <p>Choose one site to review the permissions for {clientHost}.</p>
+          {choices.map(({ name, handle, href }) => (
+            <a key={handle} class="btn btn-secondary" href={href}>
+              {name} ({handle})
+            </a>
+          ))}
+        </div>
+      </section>
+    </PageShell>,
+  );
 }
 
 /** Renders the `/login` HTML document. */
