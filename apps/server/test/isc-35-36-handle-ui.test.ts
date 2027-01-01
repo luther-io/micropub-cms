@@ -125,6 +125,10 @@ describe("server/ISC-35 & server/ISC-36: handle availability and copyable sign-i
       [plain.id, "plain"],
     ]) {
       expect(copyIds).toContain(`site-${id}-signin`);
+      expect(copyIds).toContain(`site-${id}-destination`);
+      expect(html).toContain(
+        `id="site-${id}-destination" class="code-uri" translate="no">${BASE}/destinations/${id}</code>`,
+      );
       expect(html).toContain(
         `id="site-${id}-signin" class="code-uri" translate="no">${BASE}/sites/${handle}/</code>`,
       );

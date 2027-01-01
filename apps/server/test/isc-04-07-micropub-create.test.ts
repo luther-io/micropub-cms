@@ -114,7 +114,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
   }
 
   it("server/ISC-4: q=config and q=syndicate-to return media-endpoint, destinations, 5 post-types, and empty syndicate-to", async () => {
-    const { app, tokenA, tokenB } = await seedSitesAndTokens();
+    const { app, tokenA, tokenB, siteA, siteB } = await seedSitesAndTokens();
 
     const cfgRes = await app.fetch(
       new Request("http://localhost:8787/micropub?q=config", {
@@ -130,7 +130,9 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
       "syndicate-to": unknown[];
     };
     expect(cfg["media-endpoint"]).toBe("http://localhost:8787/media");
-    expect(cfg.destination).toEqual([{ uid: "https://site-a.example.com", name: "Site A" }]);
+    expect(cfg.destination).toEqual([
+      { uid: `http://localhost:8787/destinations/${siteA.id}`, name: "Site A", url: siteA.siteUrl },
+    ]);
     expect(cfg["post-types"].map((p) => p.type)).toEqual([
       "article",
       "note",
@@ -157,7 +159,9 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
     );
     expect(cfgBRes.status).toBe(200);
     const cfgB = (await cfgBRes.json()) as { destination: Array<{ uid: string; name: string }> };
-    expect(cfgB.destination).toEqual([{ uid: "https://site-b.example.com", name: "Site B" }]);
+    expect(cfgB.destination).toEqual([
+      { uid: `http://localhost:8787/destinations/${siteB.id}`, name: "Site B", url: siteB.siteUrl },
+    ]);
   });
 
   it("server/ISC-6: creates Article, Note, Photo, Bookmark, Reply, and drafts via JSON, form, and multipart with non-dated slugs", async () => {
@@ -417,6 +421,8 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
 
   it("server/ISC-5 & server/ISC-25: isolates posts and q=category tags per site via mp-destination and token pinning", async () => {
     const { app, siteA, siteB, tokenA, tokenB, pinnedAToken } = await seedSitesAndTokens();
+    const uidA = `http://localhost:8787/destinations/${siteA.id}`;
+    const uidB = `http://localhost:8787/destinations/${siteB.id}`;
 
     // Post to Site A with tag "alpha"
     await app.fetch(
@@ -429,7 +435,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
             name: ["Post A"],
             content: ["Hello A"],
             category: ["alpha"],
-            "mp-destination": [siteA.siteUrl],
+            "mp-destination": [uidA],
           },
         }),
       }),
@@ -447,7 +453,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
             name: ["Post B"],
             content: ["Hello B"],
             category: ["beta"],
-            "mp-destination": [siteB.siteUrl],
+            "mp-destination": [uidB],
           },
         }),
       }),
@@ -459,7 +465,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
     // Category queries are strictly isolated per site
     const catARes = await app.fetch(
       new Request(
-        `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteA.siteUrl)}`,
+        `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(uidA)}`,
         {
           headers: { Authorization: `Bearer ${tokenA}` },
         },
@@ -470,7 +476,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
 
     const catBRes = await app.fetch(
       new Request(
-        `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(siteB.siteUrl)}`,
+        `http://localhost:8787/micropub?q=category&mp-destination=${encodeURIComponent(uidB)}`,
         {
           headers: { Authorization: `Bearer ${tokenB}` },
         },
@@ -488,7 +494,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
           type: ["h-entry"],
           properties: {
             content: ["Forbidden cross-site"],
-            "mp-destination": [siteB.siteUrl],
+            "mp-destination": [uidB],
           },
         }),
       }),
@@ -505,7 +511,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
           type: ["h-entry"],
           properties: {
             content: ["Forbidden cross-site"],
-            "mp-destination": [siteB.siteUrl],
+            "mp-destination": [uidB],
           },
         }),
       }),
@@ -513,7 +519,7 @@ describe("server/ISC-4, server/ISC-5, server/ISC-6, server/ISC-7, server/ISC-25:
     );
     expect(crossFullRes.status).toBe(403);
     expect(await crossFullRes.json()).toMatchObject({
-      error_description: "Access token is pinned to a different site",
+      error_description: "This token cannot access the requested Site.",
     });
 
     // Parallel creates with identical titles allocate distinct slugs instead of failing

@@ -39,8 +39,7 @@ export function createMediaRoutes(): Hono<AppEnv> {
 
   app.get("/media", requireBearerToken(["media", "read", "create"], "any"), async (c) => {
     const config = getAppConfig(c);
-    const { sites: siteRepo, media: mediaRepo } = getAppRepos(c);
-    const authToken = c.get("authToken");
+    const { media: mediaRepo } = getAppRepos(c);
 
     const q = c.req.query("q");
     if (q !== "source") {
@@ -53,11 +52,7 @@ export function createMediaRoutes(): Hono<AppEnv> {
       );
     }
 
-    const resolved = await resolveTargetSiteOrError(c, siteRepo, {
-      userId: authToken.userId,
-      tokenSiteId: authToken.siteId,
-      mpDestination: c.req.query("mp-destination"),
-    });
+    const resolved = await resolveTargetSiteOrError(c);
     if (!resolved.ok) return resolved.response;
 
     const rawLimit = Number.parseInt(c.req.query("limit") ?? "20", 10);
@@ -91,7 +86,7 @@ export function createMediaRoutes(): Hono<AppEnv> {
 
   app.post("/media", requireBearerToken(["media", "create"], "any"), async (c) => {
     const config = getAppConfig(c);
-    const { sites: siteRepo, media: mediaRepo } = getAppRepos(c);
+    const { tokens, media: mediaRepo } = getAppRepos(c);
     const authToken = c.get("authToken");
 
     const acceptsVideo = Boolean(c.env.VIDEO_CONVERTER);
@@ -121,7 +116,7 @@ export function createMediaRoutes(): Hono<AppEnv> {
 
     const originalsStore = getOriginalsStore(c);
     let file: File | StagedVideo | undefined;
-    let formDestination = "";
+    let formDestination: string | null = null;
     let saved = false;
     try {
       for await (const part of readMultipart(c.req.raw, maxBodyBytes)) {
@@ -129,13 +124,23 @@ export function createMediaRoutes(): Hono<AppEnv> {
           file = await receiveFile(part.filename, part.body, (type, chunks) =>
             stageVideo(originalsStore, authToken.siteId, part.filename!, type, chunks),
           );
-        } else if (part.name === "mp-destination" && part.filename === undefined) {
+        } else if (part.name === "mp-destination" || part.name === "mp-destination[]") {
+          if (part.filename !== undefined) throw new MalformedMultipartError();
           const chunks: Uint8Array[] = [];
+          let bytes = 0;
           for await (const chunk of part.body) {
+            bytes += chunk.length;
+            if (bytes > 4096) throw new MalformedMultipartError();
             chunks.push(chunk);
-            if (chunks.length > 1024) throw new MalformedMultipartError();
           }
-          formDestination = Buffer.concat(chunks).toString();
+          const value = Buffer.concat(chunks).toString();
+          if (formDestination !== null && value !== formDestination) {
+            return c.json(
+              { error: "invalid_request", error_description: "Conflicting mp-destination fields" },
+              400,
+            );
+          }
+          formDestination = value;
         } else {
           for await (const _ of part.body);
         }
@@ -147,11 +152,10 @@ export function createMediaRoutes(): Hono<AppEnv> {
         );
       }
 
-      const resolved = await resolveTargetSiteOrError(c, siteRepo, {
-        userId: authToken.userId,
-        tokenSiteId: authToken.siteId,
-        mpDestination: formDestination.trim() ? formDestination : c.req.query("mp-destination"),
-      });
+      // A large upload can outlive the grant that started it.
+      const current = await tokens.findByIdForUser(authToken.id, authToken.userId);
+      if (!current || current.revokedAt) return c.json({ error: "unauthorized" }, 401);
+      const resolved = await resolveTargetSiteOrError(c, formDestination);
       if (!resolved.ok) return resolved.response;
 
       let asset: MediaAssetRecord;
@@ -166,8 +170,8 @@ export function createMediaRoutes(): Hono<AppEnv> {
           file,
         });
       } else {
-        // From here the asset owns the staged original.
-        saved = true;
+        // Only pinned uploads already have their permanent storage key.
+        saved = authToken.siteId !== null;
         asset = await createVideoAsset({
           env: c.env,
           mediaRepo,

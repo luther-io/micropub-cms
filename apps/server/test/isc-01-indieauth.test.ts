@@ -59,12 +59,12 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       state: "client-state-123",
       code_challenge: codeChallenge,
       code_challenge_method: "S256",
-      scope: "create update delete media read",
+      scope: "create update delete media read draft",
     });
 
     const { cookieHeader } = await loginViaMockGitHub(app, testEnv);
     const handle = `site-${crypto.randomUUID().slice(0, 12)}`;
-    await createSite(app, cookieHeader, `https://${handle}.example.com`);
+    const siteId = await createSite(app, cookieHeader, `https://${handle}.example.com`);
     authParams.set("me", `http://localhost:8787/sites/${handle}/`);
     const authPath = "/auth";
 
@@ -122,6 +122,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
         },
         body: new URLSearchParams({
           csrf_token: csrfMatch![1]!,
+          site_id: siteId,
           client_id: "https://outpost.example.test/",
           redirect_uri: "https://outpost.example.test/callback",
           state: "client-state-123",
@@ -314,7 +315,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
           state: "s2",
           code_challenge: challenge,
           code_challenge_method: "S256",
-          scope: "create read",
+          scope: "read",
           me: "https://victim.example.com",
           decision: "approve",
         }).toString(),
@@ -436,6 +437,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
           state: "default-scope",
           code_challenge: challenge,
           code_challenge_method: "S256",
+          scope: "read",
           decision: "approve",
         }).toString(),
       }),
@@ -549,7 +551,9 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       const { app, cookie, postConsent } = await setup();
       const siteA = await createSite(app, cookie, "https://site-a.example.com");
       const siteB = await createSite(app, cookie, "https://site-b.example.com");
-      const res = await postConsent("site-b", { decision: "approve", site_id: siteA });
+      const tampered = await postConsent("site-b", { decision: "approve", site_id: siteA });
+      expect(tampered.status).toBe(400);
+      const res = await postConsent("site-b", { decision: "approve" });
       expect(res.status).toBe(302);
       const code = new URL(res.headers.get("location")!).searchParams.get("code")!;
       const tokenRes = await app.fetch(

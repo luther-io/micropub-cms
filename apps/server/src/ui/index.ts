@@ -67,7 +67,6 @@ export {
   renderErrorPage,
   renderHomePage,
   renderLoginPage,
-  renderSiteChoicePage,
   renderSiteProfilePage,
   renderUserProfilePage,
   type LoginPageProps,

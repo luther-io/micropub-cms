@@ -44,7 +44,14 @@ Save bookmarks privately, read them later, then share, reply, keep or delete. Th
 
 Returns `201`. The `Location` header is the post's URL. Keep it: every later request uses it. It doesn't open on the website while the post is private.
 
-`name` is optional. Send it if the client already knows the page title. Otherwise leave it out, and the CMS looks it up after saving, usually within a few seconds. Some sites refuse the lookup, so the list can contain bookmarks without `name`. Show the `bookmark-of` address for those.
+`name` is optional, but send it whenever the client has a title. Without it, the CMS looks the title up after saving, and many news sites refuse that request. The list can contain bookmarks without `name`; show the `bookmark-of` address for those.
+
+#### Get the title when a URL is pasted
+
+- Look the title up on the device as soon as the URL is pasted, and put it in an editable title field. On macOS and iOS, use `LPMetadataProvider` from LinkPresentation. Create a new one for each URL, because each works only once. A sandboxed Mac app needs the outgoing network connections permission.
+- Never replace a title the owner typed. Ignore a result for a URL that has since been changed.
+- Let the owner save before the lookup finishes. Leave out `name` if there is no title yet.
+- Treat a title that is only the site's name, such as "X", as no title.
 
 ### List saved bookmarks
 
@@ -147,3 +154,6 @@ Errors are JSON with `error` and `error_description`. Show the description.
 - **read-later/ISC-5** — Delete asks for confirmation, then removes the bookmark.
 - **read-later/ISC-6** — A failed request keeps the bookmark and the typed text, and shows the server's description.
 - **read-later/ISC-7** — A bookmark becomes public only after the owner chooses Share.
+- **read-later/ISC-8** — Pasting a URL fills in the page's title, and saving sends it as `name`. A title the owner typed is never replaced.
+- **read-later/ISC-9** — Saving never waits for the title. If the lookup is unfinished, fails or returns only the site's name, the client saves without `name`.
+- **read-later/ISC-10** — If the URL changes during a lookup, the old page's title is never used.

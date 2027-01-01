@@ -60,14 +60,15 @@ export interface StagedVideo {
 /** Stream an original into private storage. The caller must create its asset or delete it. */
 export async function stageVideo(
   originalsStore: MediaStore,
-  siteId: string,
+  siteId: string | null,
   filename: string,
   contentType: VideoContentType,
   chunks: AsyncIterable<Uint8Array>,
 ): Promise<StagedVideo> {
   const extension = VIDEO_TYPE_EXTENSIONS[contentType];
   // The hash is unknown until the upload ends, so the key can't include it.
-  const key = `originals/${siteId}/${yearMonthPrefix(new Date())}/${randomHex(12)}-${sanitizeMediaName(filename)}.${extension}`;
+  const prefix = siteId ? `originals/${siteId}` : "pending";
+  const key = `${prefix}/${yearMonthPrefix(new Date())}/${randomHex(12)}-${sanitizeMediaName(filename)}.${extension}`;
   const hash = createHash("sha256");
   let size = 0;
   async function* measured() {
@@ -94,7 +95,8 @@ export async function createVideoAsset(deps: {
   const { env, mediaRepo, originalsStore, siteId, staged } = deps;
   const { sha256, filename } = staged;
   const reuse = async (existing: MediaAssetRecord) => {
-    await originalsStore.delete(staged.key);
+    // The route always cleans up temporary copies in its finally block.
+    if (!staged.key.startsWith("pending/")) await originalsStore.delete(staged.key);
     // Uploading a failed video again is another way to retry it.
     if (existing.video?.status === "failed")
       await retryConversion(env, siteId, existing.id, existing.video.attempt);
@@ -102,6 +104,15 @@ export async function createVideoAsset(deps: {
   };
   const existing = await mediaRepo.findBySha256(siteId, sha256);
   if (existing) return reuse(existing);
+
+  // A multipart destination may come after the video. Copy only a new, authorized
+  // upload into its Site's directory, streaming from private storage.
+  const originalR2Key = staged.key.replace(/^pending\//, `originals/${siteId}/`);
+  if (originalR2Key !== staged.key) {
+    const pending = await originalsStore.get(staged.key);
+    if (!pending) throw new MediaError(502, "server_error", "Video upload unavailable");
+    await originalsStore.putStream(originalR2Key, pending.body, staged.contentType);
+  }
 
   const uploadedAt = new Date();
   const name = sanitizeMediaName(filename);
@@ -116,7 +127,7 @@ export async function createVideoAsset(deps: {
       contentType: "video/mp4",
       sizeBytes: staged.size,
       createdAt: uploadedAt.toISOString(),
-      originalR2Key: staged.key,
+      originalR2Key,
       originalContentType: staged.contentType,
       originalSizeBytes: staged.size,
       video: true,
@@ -126,7 +137,10 @@ export async function createVideoAsset(deps: {
     // Without a row, keep the original: the row may still appear.
     const saved = await mediaRepo.findBySha256(siteId, sha256);
     if (!saved) throw error;
-    if (saved.originalR2Key !== staged.key) return reuse(saved);
+    if (saved.originalR2Key !== originalR2Key) {
+      if (originalR2Key !== staged.key) await originalsStore.delete(originalR2Key);
+      return reuse(saved);
+    }
     asset = saved;
   }
   await startConversion(env, asset.id, 1);

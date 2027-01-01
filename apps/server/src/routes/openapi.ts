@@ -2,6 +2,15 @@ import { Hono } from "hono";
 import { getAppConfig, type AppEnv } from "../context";
 
 export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown> {
+  const destination = {
+    name: "mp-destination",
+    in: "query",
+    required: false,
+    description:
+      "Exact destination uid from q=config. Omit for the sole authorized Site or the authorized Admin default. All supplied values must agree.",
+    schema: { type: "string", format: "uri" },
+  };
+  const exampleUid = `${serverBaseUrl}/destinations/0123456789abcdef01234567`;
   return {
     openapi: "3.0.3",
     info: {
@@ -142,6 +151,8 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
         get: {
           tags: ["Micropub"],
           summary: "Query Micropub capabilities, categories, or posts",
+          description:
+            "q=config returns the authorized Sites. Use each permanent uid for requests and the public url for display.",
           security: [{ bearerAuth: [] }],
           parameters: [
             {
@@ -154,13 +165,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
                 enum: ["config", "syndicate-to", "category", "source"],
               },
             },
-            {
-              name: "mp-destination",
-              in: "query",
-              required: false,
-              description: "Target site URL when managing multiple sites",
-              schema: { type: "string", format: "uri" },
-            },
+            destination,
             {
               name: "url",
               in: "query",
@@ -215,7 +220,21 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
           responses: {
             "200": {
               description: "Query result (shape varies by q parameter)",
-              content: { "application/json": { schema: { type: "object" } } },
+              content: {
+                "application/json": {
+                  schema: { type: "object" },
+                  examples: {
+                    config: {
+                      summary: "Site destinations in q=config",
+                      value: {
+                        destination: [
+                          { uid: exampleUid, name: "Notes", url: "https://notes.example.com" },
+                        ],
+                      },
+                    },
+                  },
+                },
+              },
             },
             "400": {
               description: "Invalid query parameter or unknown destination",
@@ -246,6 +265,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
         post: {
           tags: ["Micropub"],
           summary: "Create, update, soft-delete, or undelete a post",
+          parameters: [destination],
           description:
             "An update that would leave a published photo, video, bookmark or reply without its `photo`, `video`, `bookmark-of` or `in-reply-to` returns 400.",
           security: [{ bearerAuth: [] }],
@@ -302,7 +322,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
                     summary: "Create a Draft on a specific site",
                     value: {
                       type: ["h-entry"],
-                      "mp-destination": "https://notes.example.com",
+                      "mp-destination": exampleUid,
                       properties: {
                         content: ["Draft note for second site"],
                         "post-status": ["draft"],
@@ -470,7 +490,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
               required: true,
               schema: { type: "string", enum: ["source"] },
             },
-            { name: "mp-destination", in: "query", schema: { type: "string", format: "uri" } },
+            destination,
             { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
             { name: "offset", in: "query", schema: { type: "integer", minimum: 0 } },
           ],
@@ -551,6 +571,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
         post: {
           tags: ["Media"],
           summary: "Upload an image (JPEG, PNG, WebP, GIF, or AVIF up to 20 MB) or a video",
+          parameters: [destination],
           description:
             "Requires the media or create scope. Identical bytes uploaded to the same site return the existing asset. Servers with video conversion turned on also accept MP4 and MOV files up to 90 MB; the returned URL works once the video is converted.",
           security: [{ bearerAuth: [] }],

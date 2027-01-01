@@ -240,7 +240,7 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
 
     const res = await upload(sampleImageFile("image/jpeg", "harbor.jpeg"), {
       bearer: tokenB,
-      destination: siteB.siteUrl,
+      destination: `http://localhost:8787/destinations/${siteB.id}`,
     });
     expect(res.status).toBe(201);
     const location = res.headers.get("location") ?? "";
@@ -325,12 +325,13 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
 
   it("server/ISC-25: routes media by mp-destination or token pinning and isolates Media Assets between sites", async () => {
     const { siteA, siteB, tokenB, pinnedAToken, upload, listMedia } = await seed();
+    const uidB = `http://localhost:8787/destinations/${siteB.id}`;
 
     // The same bytes uploaded to two sites are stored once per site, never shared.
     const resA = await upload(sampleImageFile("image/webp", "shared.webp"));
     const resB = await upload(sampleImageFile("image/webp", "shared.webp"), {
       bearer: tokenB,
-      destination: siteB.siteUrl,
+      destination: uidB,
     });
     expect(resA.status).toBe(201);
     expect(resB.status).toBe(201);
@@ -345,7 +346,7 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
     expect(listA.items.map((i) => i.url)).toEqual([urlA]);
 
     const listB = (await (
-      await listMedia(`&mp-destination=${encodeURIComponent(siteB.siteUrl)}`, tokenB)
+      await listMedia(`&mp-destination=${encodeURIComponent(uidB)}`, tokenB)
     ).json()) as List;
     expect(listB.items.map((i) => i.url)).toEqual([urlB]);
 
@@ -358,12 +359,12 @@ describe("server/ISC-12, server/ISC-13, server/ISC-25: per-site R2 media uploads
 
     const crossSiteUpload = await upload(sampleImageFile("image/gif", "cross.gif", "cross"), {
       bearer: pinnedAToken,
-      destination: siteB.siteUrl,
+      destination: uidB,
     });
     expect(crossSiteUpload.status).toBe(403);
 
     const crossSiteList = await listMedia(
-      `&mp-destination=${encodeURIComponent(siteB.siteUrl)}`,
+      `&mp-destination=${encodeURIComponent(uidB)}`,
       pinnedAToken,
     );
     expect(crossSiteList.status).toBe(403);

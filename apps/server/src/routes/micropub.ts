@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireBearerToken } from "../auth/bearer";
+import { authorizedSites, destinationUid } from "../sites/resolve-site";
 import { assertTokenScopes, hasRequiredScopes, resolveTargetSiteOrError } from "../auth/guards";
 import {
   getAppConfig,
@@ -14,6 +15,7 @@ import { createLocationLookup } from "../media/location";
 import { isSiteVideo } from "../media/video";
 import {
   buildMediaUrl,
+  isMediaKey,
   MediaError,
   prepareMediaUpload,
   storePreparedMediaAsset,
@@ -70,22 +72,44 @@ function addVideos(videos: readonly VideoItem[], added: readonly VideoItem[]): V
   return [...videos, ...added.filter(({ value }) => !urls.has(value))];
 }
 
+function checkMediaOwner(siteId: string, url: string) {
+  // Match the key even when a Site has changed its media origin.
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(url).pathname);
+  } catch {
+    return;
+  }
+  const key = path.split("/").slice(-4).join("/");
+  if (isMediaKey(key) && !key.startsWith(`${siteId}/`)) {
+    throw new MicropubError(403, "forbidden", "Media belongs to another Site.");
+  }
+}
+
 export function createMicropubRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
-  app.get("/micropub", requireBearerToken(["read", "create", "update"], "any"), async (c) => {
+  app.get("/micropub", requireBearerToken([]), async (c) => {
     const config = getAppConfig(c);
     const { sites: siteRepo, posts: postRepo } = getAppRepos(c);
     const authToken = c.get("authToken");
     const q = c.req.query("q");
 
+    if (q !== "config" || !authToken.clientId) {
+      const denied = assertTokenScopes(c, authToken, ["read", "create", "update"], "any");
+      if (denied) return denied;
+    }
     if (q === "config") {
-      const allSites = await siteRepo.listByUser(authToken.userId);
-      const visibleSites = allSites.filter((s) => s.id === authToken.siteId);
+      const visibleSites = await authorizedSites(siteRepo, authToken);
+      if (!visibleSites.length) return c.json({ error: "unauthorized" }, 401);
 
       return c.json({
         "media-endpoint": `${config.serverBaseUrl}/media`,
-        destination: visibleSites.map((s) => ({ uid: s.siteUrl, name: s.name })),
+        destination: visibleSites.map((s) => ({
+          uid: destinationUid(config.serverBaseUrl, s.id),
+          name: s.name,
+          url: s.siteUrl,
+        })),
         "post-types": POST_TYPE_DEFINITIONS.filter(
           ({ type }) => type !== "video" || c.env.VIDEO_CONVERTER,
         ).map(({ type, name }) => ({ type, name })),
@@ -101,11 +125,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     const canReadDrafts = hasRequiredScopes(authToken.scopes, ["draft", "create", "update"], "any");
 
     if (q === "category") {
-      const resolved = await resolveTargetSiteOrError(c, siteRepo, {
-        userId: authToken.userId,
-        tokenSiteId: authToken.siteId,
-        mpDestination: c.req.query("mp-destination"),
-      });
+      const resolved = await resolveTargetSiteOrError(c);
       if (!resolved.ok) return resolved.response;
 
       const categories = await postRepo.listDistinctTags(resolved.site.id, canReadDrafts);
@@ -113,11 +133,7 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     }
 
     if (q === "source") {
-      const resolved = await resolveTargetSiteOrError(c, siteRepo, {
-        userId: authToken.userId,
-        tokenSiteId: authToken.siteId,
-        mpDestination: c.req.query("mp-destination"),
-      });
+      const resolved = await resolveTargetSiteOrError(c);
       if (!resolved.ok) return resolved.response;
 
       const targetUrl = c.req.query("url")?.trim();
@@ -222,9 +238,12 @@ export function createMicropubRoutes(): Hono<AppEnv> {
 
   app.post("/micropub", requireBearerToken(["create", "update", "delete"], "any"), async (c) => {
     const authToken = c.get("authToken");
-    const { sites: siteRepo, posts: postRepo, media: mediaRepo } = getAppRepos(c);
+    const { posts: postRepo, media: mediaRepo } = getAppRepos(c);
 
-    const isUploaded = (siteId: string) => (url: string) => isSiteVideo(c.env.DB, siteId, url);
+    const isUploaded = (siteId: string) => (url: string) => {
+      checkMediaOwner(siteId, url);
+      return isSiteVideo(c.env.DB, siteId, url);
+    };
     let payload;
     try {
       payload = await parseMicropubPostRequest(c.req.raw, Boolean(c.env.VIDEO_CONVERTER));
@@ -235,6 +254,12 @@ export function createMicropubRoutes(): Hono<AppEnv> {
       throw error;
     }
 
+    const resolved = await resolveTargetSiteOrError(
+      c,
+      payload.kind === "action" ? payload.mpDestination : payload.data.mpDestination,
+    );
+    if (!resolved.ok) return resolved.response;
+
     if (payload.kind === "action") {
       const targetUrl = typeof payload.raw.url === "string" ? payload.raw.url.trim() : "";
       if (!targetUrl) {
@@ -243,13 +268,6 @@ export function createMicropubRoutes(): Hono<AppEnv> {
           400,
         );
       }
-
-      const resolved = await resolveTargetSiteOrError(c, siteRepo, {
-        userId: authToken.userId,
-        tokenSiteId: authToken.siteId,
-        mpDestination: payload.mpDestination ?? c.req.query("mp-destination"),
-      });
-      if (!resolved.ok) return resolved.response;
 
       if (payload.action === "update") {
         const denied = assertTokenScopes(c, authToken, ["update"]);
@@ -264,6 +282,9 @@ export function createMicropubRoutes(): Hono<AppEnv> {
 
           try {
             const patch = applyMicropubUpdate(post, payload.raw);
+            for (const item of [...(patch.photos ?? []), ...(patch.videos ?? [])]) {
+              checkMediaOwner(resolved.site.id, item.value);
+            }
             if (patch.content) {
               const embedded = await moveEmbeddedVideos(
                 patch.content,
@@ -344,15 +365,19 @@ export function createMicropubRoutes(): Hono<AppEnv> {
     const denied = assertTokenScopes(c, authToken, ["create"]);
     if (denied) return denied;
 
-    const resolved = await resolveTargetSiteOrError(c, siteRepo, {
-      userId: authToken.userId,
-      tokenSiteId: authToken.siteId,
-      mpDestination: payload.data.mpDestination ?? c.req.query("mp-destination"),
-    });
-    if (!resolved.ok) return resolved.response;
-
     let data = payload.data;
-    const embedded = await moveEmbeddedVideos(data.content, isUploaded(resolved.site.id));
+    let embedded;
+    try {
+      for (const item of [...data.photos, ...data.videos]) {
+        checkMediaOwner(resolved.site.id, item.value);
+      }
+      embedded = await moveEmbeddedVideos(data.content, isUploaded(resolved.site.id));
+    } catch (error) {
+      if (error instanceof MicropubError) {
+        return c.json({ error: error.code, error_description: error.message }, error.status);
+      }
+      throw error;
+    }
     if (embedded.videos.length > 0) {
       const type = data.type === "bookmark" || data.type === "reply" ? data.type : "video";
       data = {

@@ -5,6 +5,7 @@ import { version } from "../../package.json";
 import { TOKEN_SCOPES, TOKEN_SCOPE_VALUES } from "../auth/token-repo";
 import type { Bindings } from "../env";
 import { signInAddress } from "../sites/handle";
+import { destinationUid } from "../sites/resolve-site";
 import type { NoticeBanner } from "./notices";
 import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
@@ -167,6 +168,25 @@ const UI_RUNTIME_SCRIPT = [
   '      if(matches(READ_ONLY_VALUES)){pick("read-only");setCustomVisible(false);}',
   '      else if(matches(READ_WRITE_VALUES)){pick("read-write");setCustomVisible(false);}',
   '      else{setCustomVisible(true);pick("custom");}',
+  "    });",
+  "  });",
+  '  document.querySelectorAll("[data-consent-sites]").forEach(function(group){',
+  '    var all=group.querySelector("input[name=all_sites]");',
+  '    var sites=Array.from(group.querySelectorAll("input[name=site_id]"));',
+  '    var error=group.querySelector(".field-error");',
+  '    group.addEventListener("change",function(event){',
+  '      error.textContent="";',
+  "      if(!event.target.checked){return;}",
+  "      if(event.target===all){sites.forEach(function(site){site.checked=false;});}",
+  "      else{all.checked=false;}",
+  "    });",
+  '    group.form.addEventListener("submit",function(event){',
+  '      if(event.submitter&&event.submitter.hasAttribute("formnovalidate")){return;}',
+  "      if(!all.checked&&!sites.some(function(site){return site.checked;})){",
+  "        event.preventDefault();",
+  '        error.textContent="Select at least one Site.";',
+  "        sites[0].focus();",
+  "      }",
   "    });",
   "  });",
   '  document.querySelectorAll("form[data-require-scopes]").forEach(function(form){',
@@ -500,7 +520,14 @@ export function CopyButton({
 }
 
 /** Connection address kinds shared by the Sites list, editor, Tokens, and token reveal pages. */
-export type ConnectionKind = "cms" | "signin" | "micropub" | "media" | "base" | "site";
+export type ConnectionKind =
+  | "cms"
+  | "signin"
+  | "micropub"
+  | "media"
+  | "base"
+  | "site"
+  | "destination";
 
 const CONNECTION_LABELS: Record<ConnectionKind, { label: string; hint: string }> = {
   cms: { label: "CMS sign-in address", hint: "For writing apps like OutPost and Studio" },
@@ -508,7 +535,8 @@ const CONNECTION_LABELS: Record<ConnectionKind, { label: string; hint: string }>
   micropub: { label: "Micropub endpoint", hint: "Use with a manually created access token" },
   media: { label: "Media endpoint", hint: "For images and their metadata" },
   base: { label: "CMS base URL", hint: "MPCMS_URL for the Astro loader" },
-  site: { label: "Public URL", hint: "MPCMS_SITE for the Astro loader" },
+  site: { label: "Public URL", hint: "Where posts are published" },
+  destination: { label: "Site destination", hint: "MPCMS_SITE for the Astro loader" },
 };
 
 /** One labelled, copyable connection address; `external` renders it as a public-site link. */
@@ -559,6 +587,7 @@ export function ConnectionDetails({
   kinds,
   handle,
   siteUrl,
+  siteId,
 }: {
   serverBaseUrl: string;
   /** DOM id prefix; rows use `${idPrefix}-${kind}`. */
@@ -566,8 +595,8 @@ export function ConnectionDetails({
   kinds: readonly ConnectionKind[];
   /** Site handle; required when showing the sign-in address. */
   handle?: string;
-  /** The Site's published URL; value of the `site` row (MPCMS_SITE). */
   siteUrl?: string;
+  siteId?: string;
 }) {
   const values: Record<ConnectionKind, string> = {
     cms: `${serverBaseUrl}/`,
@@ -576,6 +605,7 @@ export function ConnectionDetails({
     media: `${serverBaseUrl}/media?q=source`,
     base: serverBaseUrl,
     site: siteUrl ?? "",
+    destination: siteId ? destinationUid(serverBaseUrl, siteId) : "",
   };
   return (
     <div class="site-connections">

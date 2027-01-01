@@ -91,7 +91,9 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     const createPost = (properties: Record<string, unknown[]>) =>
       micropub(
         { type: ["h-entry"], properties },
-        properties["mp-destination"]?.[0] === siteB.siteUrl ? tokenB : token,
+        properties["mp-destination"]?.[0] === `http://localhost:8787/destinations/${siteB.id}`
+          ? tokenB
+          : token,
       );
 
     async function page(path: string, accept = "text/html", cookie = ""): Promise<Response> {
@@ -152,7 +154,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     await createPost({
       name: ["Only On Site B"],
       content: ["Other site"],
-      "mp-destination": [siteB.siteUrl],
+      "mp-destination": [`http://localhost:8787/destinations/${siteB.id}`],
     });
 
     const res = await page(`/admin/sites/${siteA.slug}/posts/`);
@@ -285,7 +287,7 @@ describe("server/ISC-26: read-only /admin Posts and Media Asset viewer", () => {
     const secondUrl = await upload(sampleImageFile("image/gif", "second.gif", "second"));
     const otherSiteUrl = await upload(
       sampleImageFile("image/webp", "other-site.webp", "other"),
-      siteB.siteUrl,
+      `http://localhost:8787/destinations/${siteB.id}`,
     );
 
     const res = await page(`/admin/sites/${siteA.slug}/media/`);

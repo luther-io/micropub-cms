@@ -6,9 +6,23 @@ Author Articles, Notes, Photos, Videos, Bookmarks, and Replies from native clien
 
 ## Connect a writing app
 
-In **Admin → Sites**, copy the **CMS sign-in address** and enter it in your app. To start with a specific Site, copy its **IndieAuth endpoint** (`/sites/{handle}/`). If the CMS asks you to choose a Site, select one before reviewing the permissions. Each authorization covers one Site.
+In **Admin → Sites**, copy the **CMS sign-in address** and enter it in your app. To start with a specific Site, copy its **IndieAuth endpoint** (`/sites/{handle}/`). Both addresses return the same user profile (`me`).
 
-Both addresses return the same user profile (`me`). Changing a Site’s handle still revokes that Site’s tokens. Reconnect the app and replace any build tokens for that Site.
+Review the Sites and permissions before approving. **All current and future Sites** includes Sites you add later. Checking individual Sites keeps the list fixed, even if you check every Site today. If the app leaves out the sign-in address, choose the Sites yourself. Uncheck any permissions the app doesn’t need.
+
+`GET /micropub?q=config` lists each authorized Site with a permanent `uid`, a `name` and a public `url`. Send the exact `uid` as `mp-destination` for post and media requests. For example:
+
+```json
+{
+  "mp-destination": "https://cms.example.com/destinations/0123456789abcdef01234567",
+  "type": ["h-entry"],
+  "properties": { "content": ["Testing a note"] }
+}
+```
+
+Use the query string for reads. Writes also accept the destination in JSON or a form field, including after an uploaded file. If omitted, the CMS uses the sole authorized Site or, for multiple Sites, the authorized Admin default. If the default is outside the grant, supply a destination. Empty, conflicting, stale and unauthorized destinations fail.
+
+For the Astro loader, copy **Site destination** from Admin into `MPCMS_SITE`. Existing clients using a public URL as the UID need to refresh configuration. Changing a handle still revokes tokens pinned to that Site.
 
 ## Photo locations
 

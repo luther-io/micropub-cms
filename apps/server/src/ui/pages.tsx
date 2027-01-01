@@ -86,29 +86,6 @@ export function renderUserProfilePage(headLinks: readonly HeadLink[]): string {
   );
 }
 
-export function renderSiteChoicePage(
-  clientHost: string,
-  choices: { name: string; handle: string; href: string }[],
-): string {
-  return renderDocument(
-    <PageShell title="Choose a site — Micropub CMS" layout="centered" authenticated>
-      <section class="panel">
-        <div class="panel-header">
-          <h1>Choose a site</h1>
-        </div>
-        <div class="panel-body stack-sm">
-          <p>Choose one site to review the permissions for {clientHost}.</p>
-          {choices.map(({ name, handle, href }) => (
-            <a key={handle} class="btn btn-secondary" href={href}>
-              {name} ({handle})
-            </a>
-          ))}
-        </div>
-      </section>
-    </PageShell>,
-  );
-}
-
 /** Renders the `/login` HTML document. */
 export function renderLoginPage(props: LoginPageProps): string {
   return renderDocument(<LoginPage {...props} />);

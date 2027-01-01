@@ -211,8 +211,11 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     await expect(
       codes.createCode({
         userId: previous.userId,
-        siteId: previous.id,
-        siteAuthRevision: previous.authRevision,
+        consentId: "stale-consent",
+        grant: {
+          mode: "selected",
+          sites: [{ id: previous.id, authRevision: previous.authRevision }],
+        },
         clientId: "https://outpost.example.test/",
         redirectUri: "https://outpost.example.test/callback",
         codeChallenge: await sha256Base64Url(verifier),

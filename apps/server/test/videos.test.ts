@@ -2,6 +2,8 @@ import { env } from "cloudflare:workers";
 import type { WorkflowStep } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import { D1TokenRepository } from "../src/auth/token-repo";
+import { D1SiteRepository } from "../src/sites/site-repo";
 import { sha256Hex } from "../src/crypto";
 import type { DeployHookTrigger } from "../src/deploy/deploy-hook";
 import type { Bindings } from "../src/env";
@@ -333,6 +335,73 @@ describe("Video posts", () => {
 });
 
 describe("Video uploads", () => {
+  it("cms-auth/ISC-11, 13: waits for the last destination before assigning storage and conversion", async () => {
+    const a = await setup();
+    const sites = new D1SiteRepository(db);
+    const owner = (await db
+      .prepare("SELECT user_id FROM sites WHERE id=?")
+      .bind(a.site.id)
+      .first<string>("user_id"))!;
+    const b = await sites.create(owner, { name: "Videos" }, origin);
+    const tokens = new D1TokenRepository(db);
+    const { record, plaintext } = await tokens.mintToken({
+      name: "Studio",
+      userId: owner,
+      clientId: "https://writer.example.test/",
+      scopes: ["media"],
+      grant: {
+        mode: "selected",
+        sites: (await sites.listByUser(owner)).map(({ id, authRevision }) => ({
+          id,
+          authRevision,
+        })),
+      },
+    });
+    const c = await sites.create(owner, { name: "Elsewhere" }, origin);
+    const uid = (id: string) => `${origin}/destinations/${id}`;
+    const send = (file: File, query?: string, ...fields: string[]) => {
+      const body = new FormData();
+      body.append("file", file);
+      for (const field of fields) body.append("mp-destination", field);
+      return a.authorized(query ? `/media?mp-destination=${query}` : "/media", {
+        method: "POST",
+        body,
+        headers: { Authorization: `Bearer ${plaintext}` },
+      });
+    };
+    expect((await send(videoFile(), uid(a.site.id), uid(b.id))).status).toBe(400);
+    expect((await send(videoFile(), undefined, uid(c.id))).status).toBe(403);
+    expect((await send(videoFile(), undefined, uid(b.id), uid(a.site.id))).status).toBe(400);
+    await sites.setDefault(c.id, owner);
+    expect((await send(videoFile())).status).toBe(400);
+    expect(await objects(bindings.MEDIA_ORIGINALS)).toEqual([]);
+    expect(await objects(bindings.MEDIA)).toEqual([]);
+    expect(jobs).toEqual([]);
+
+    const file = videoFile("large", "Testing a video.mov", 9 * 1024 * 1024);
+    const uploaded = await send(file, undefined, uid(b.id));
+    expect(uploaded.status).toBe(201);
+    const url = uploaded.headers.get("location")!;
+    expect(url).toContain(`/${b.id}/`);
+    expect((await send(file, uid(b.id))).headers.get("location")).toBe(url);
+    expect(jobs).toHaveLength(1);
+    const asset = (await new D1MediaRepository(db).findById(jobs[0]!.videoId))!;
+    expect(asset.siteId).toBe(b.id);
+    expect(asset.originalR2Key).toMatch(`originals/${b.id}/`);
+    expect(await objects(bindings.MEDIA_ORIGINALS)).toEqual([asset.originalR2Key]);
+    expect((await a.media()).items).toEqual([]);
+    expect((await a.micropub({ properties: { video: [url] } })).status).toBe(403);
+    await convert();
+    expect(conversions).toEqual([await sha256Hex(new Uint8Array(await file.arrayBuffer()))]);
+    const keys = await objects(bindings.MEDIA);
+    expect(keys).toContain(asset.r2Key);
+    expect(keys.length).toBeGreaterThan(1);
+    expect(keys.every((key) => key.startsWith(`${b.id}/`))).toBe(true);
+    await tokens.revoke(record.id, owner);
+    expect((await send(videoFile(), uid(b.id))).status).toBe(401);
+    expect(await objects(bindings.MEDIA_ORIGINALS)).toEqual([asset.originalR2Key]);
+  });
+
   it("video/ISC-9 stores the original unchanged and private", async () => {
     const a = await setup();
     // Larger than one storage part.
