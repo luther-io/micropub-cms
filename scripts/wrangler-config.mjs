@@ -150,9 +150,16 @@ export function buildWranglerConfig(env, baseConfig = {}) {
 
   const repository = readTrimmed(env, "CMS_REPOSITORY");
   const revision = readTrimmed(env, "CMS_REVISION");
-  if (repository || revision) {
+  const environment = readTrimmed(env, "CMS_ENVIRONMENT");
+  if (repository || revision || environment) {
     if (!/^[\w-]+\/[\w.-]+$/.test(repository)) errors.push("Invalid CMS_REPOSITORY");
     if (!/^(?:v[^/]*|[0-9a-f]{40})$/.test(revision)) errors.push("Invalid CMS_REVISION");
+    if (environment && environment !== "production" && environment !== "staging") {
+      errors.push("Invalid CMS_ENVIRONMENT");
+    }
+    if (environment === "staging" && revision.startsWith("v")) {
+      errors.push("Staging requires a full commit SHA for CMS_REVISION");
+    }
   }
 
   const workerName = readTrimmed(env, "WORKER_NAME");
@@ -160,6 +167,12 @@ export function buildWranglerConfig(env, baseConfig = {}) {
     errors.push("WORKER_NAME is required");
   } else if (!WORKER_NAME_RE.test(workerName)) {
     errors.push("WORKER_NAME must be 1-63 lowercase alphanumeric characters or hyphens");
+  }
+
+  // Renaming a Worker leaves its existing Cloudflare Workflow under the original name.
+  const workflow = readTrimmed(env, "CMS_WORKFLOW_NAME") || workflowName(workerName);
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(workflow)) {
+    errors.push("CMS_WORKFLOW_NAME must be 1-64 lowercase alphanumeric characters or hyphens");
   }
 
   const d1DatabaseName = readTrimmed(env, "D1_DATABASE_NAME");
@@ -279,9 +292,7 @@ export function buildWranglerConfig(env, baseConfig = {}) {
           },
         }
       : {}),
-    workflows: [
-      { name: workflowName(workerName), binding: "BLUESKY", class_name: "BlueskyWorkflow" },
-    ],
+    workflows: [{ name: workflow, binding: "BLUESKY", class_name: "BlueskyWorkflow" }],
     ...(videoEnabled
       ? {
           containers: [
@@ -325,7 +336,9 @@ export function buildWranglerConfig(env, baseConfig = {}) {
       binding: baseConfig?.images?.binding ?? "IMAGES",
     },
     vars: {
-      ...(revision ? { CMS_BUILD: { repository, revision } } : {}),
+      ...(revision
+        ? { CMS_BUILD: { repository, revision, ...(environment && { environment }) } }
+        : {}),
       ...(queue ? { BUILDS_QUEUE: queue } : {}),
       SERVER_BASE_URL: serverBaseUrl,
       MEDIA_BASE_URL: mediaBaseUrl,

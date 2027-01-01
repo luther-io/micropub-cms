@@ -127,12 +127,13 @@ Publish a new post and check **Post Details**. Each [verified production deploym
 
 ## Deployment
 
-Set the repository variable `DEPLOY_ENABLED=true` to enable release automation and production deployments. Configure the `release` and `production` GitHub environments as described below. Keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as Cloudflare Worker secrets.
+Set the repository variable `DEPLOY_ENABLED=true` to enable release automation and deployments. Configure the `staging`, `release` and `production` GitHub environments as described below. Keep `SESSION_SECRET` and `GITHUB_CLIENT_SECRET` as separate Cloudflare Worker secrets for each deployment environment.
 
 - **Before merge:** Require `tests_before_deploy` and resolve all review conversations. AI review is optional.
 - **On merge:** [CI](./.github/workflows/ci.yml) runs `pnpm check` and a Worker dry run. [Release Please](./.github/workflows/release-please.yml) updates the release PR or publishes a release when that PR merges.
+- **Staging:** After CI passes on `main`, [Deploy Staging](./.github/workflows/deploy-staging.yml) applies D1 migrations, deploys the tested commit and runs `pnpm smoke:check`. This includes release merges. A queued job or rerun refuses to deploy if `main` has moved. To retry, rerun the deployment for the current `main` commit.
 - **Production:** Publishing or promoting a stable GitHub Release (`v*`) triggers [Deploy Production](./.github/workflows/deploy-production.yml). It verifies the release commit, waits for reviewer approval, renders the Wrangler config, applies D1 migrations, deploys that commit and runs `pnpm smoke:check`.
-- **Running version:** The signed-in admin footer links to the CMS release. For manual deployments, the version includes a short SHA (e.g. `v0.0.19+abc1234`) and links to the deployed commit. **Deployed** shows when Cloudflare uploaded the Worker version serving the page, in your browser's time zone. A rollback shows the restored version's original timestamp.
+- **Running version:** The signed-in Admin footer links to the CMS release or the deployed commit (e.g. `v0.0.19+abc1234`). Staging shows **Staging** next to the commit. **Deployed** shows when Cloudflare uploaded the Worker version serving the page, in your browser's time zone. A rollback shows the restored version's original timestamp.
 - **Rollback:** Use Cloudflare Workers [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) (`wrangler rollback`) and [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
 
 ### Optional PR reviews
@@ -144,6 +145,12 @@ Set the repository variable `DEPLOY_ENABLED=true` to enable release automation a
 3. Set the **repository** variable `PR_AGENT_USER` to your GitHub login. Remove it to disable reviews.
 
 PR-Agent reviews your same-repository PRs targeting `main` when you open or reopen a ready PR or mark a draft ready. Comment `/review` on the PR to request another review, including on a draft.
+
+### Staging setup
+
+Restrict the `staging` GitHub environment to the `main` branch. Store `CLOUDFLARE_ACCOUNT_ID`, a dedicated `CLOUDFLARE_API_TOKEN` and `D1_DATABASE_ID` as environment secrets. Set the variables in [Deploy Staging](./.github/workflows/deploy-staging.yml) here, including `SMOKE_SITE_HANDLE`. Use a separate Worker, database, buckets, OAuth app and custom domain. Set the OAuth callback to `/auth/github/callback` on the staging host. Keep any build notifications and sharing destinations isolated from production.
+
+If you rename the Worker, set `CMS_WORKFLOW_NAME` to the existing Cloudflare Workflow name alongside the new `WORKER_NAME`. Otherwise the renderer derives the Workflow name from the Worker name. All staging deploy jobs must share the `deploy-staging` concurrency group through smoke testing. When rendering staging config, pass `CMS_ENVIRONMENT=staging`, `CMS_REPOSITORY=owner/repo` and the full deployed commit SHA as `CMS_REVISION`.
 
 ### Production release setup
 

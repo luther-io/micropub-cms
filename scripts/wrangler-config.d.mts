@@ -54,7 +54,7 @@ export interface RenderedWranglerConfig {
     binding: string;
   };
   vars: {
-    CMS_BUILD?: { repository: string; revision: string };
+    CMS_BUILD?: { repository: string; revision: string; environment?: "staging" | "production" };
     BUILDS_QUEUE?: string;
     SERVER_BASE_URL: string;
     MEDIA_BASE_URL: string;
