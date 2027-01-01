@@ -152,6 +152,31 @@ Restrict the `staging` GitHub environment to the `main` branch. Store `CLOUDFLAR
 
 If you rename the Worker, set `CMS_WORKFLOW_NAME` to the existing Cloudflare Workflow name alongside the new `WORKER_NAME`. Otherwise the renderer derives the Workflow name from the Worker name. All staging deploy jobs must share the `deploy-staging` concurrency group through smoke testing. When rendering staging config, pass `CMS_ENVIRONMENT=staging`, `CMS_REPOSITORY=owner/repo` and the full deployed commit SHA as `CMS_REVISION`.
 
+### On-demand staging publishing test
+
+Choose **Actions → Test staging publishing → Run workflow → main**, or run `gh workflow run publishing-e2e.yml --ref main`. Follow the steps in the Actions log. This manual check is independent of deployments and release checks.
+
+The [runner](./scripts/publishing-e2e.mjs) publishes “Testing a photo” with a unique marker, edits it, then removes it. It checks the index, permalink, archive, RSS and public journal after each change. A draft, private post, unlisted post and second Site post must remain absent. Each rebuild has five minutes. The test reuses a staging WebP and soft-deletes only its own posts, including after failed checks. If the job is forcibly cancelled or cleanup fails, check the logged run ID in both staging Sites before removing anything.
+
+Use two isolated synthetic Sites with sharing disabled. Only the first should have an Astro deploy hook. In the **main-only staging environment**, set these secrets:
+
+- `PUBLISHING_WRITER`: a token for the Astro Site with `create update delete`.
+- `PUBLISHING_CONTROL_WRITER`: a separate token for the control Site with `create delete`.
+- `PUBLISHING_TARGETS`: a JSON object like the one below. Keep these values in one environment secret so Actions does not print hostnames. Copy each Site UID and public URL from its `q=config` entry. Use a `staging-` or `staging.` CMS host, a reserved `.invalid` control origin, and an existing synthetic 960px display variant served by the staging CMS.
+
+```json
+{
+  "SERVER_BASE_URL": "https://staging-cms.example",
+  "MPCMS_SITE": "https://staging-cms.example/destinations/aaaaaaaaaaaaaaaaaaaaaaaa",
+  "MPCMS_PUBLIC_URL": "https://journal.example",
+  "CONTROL_SITE": "https://staging-cms.example/destinations/bbbbbbbbbbbbbbbbbbbbbbbb",
+  "CONTROL_URL": "https://control.invalid",
+  "PHOTO_URL": "https://staging-cms.example/media-files/aaaaaaaaaaaaaaaaaaaaaaaa/2026/12/0123456789ab-lake-123-w960.webp"
+}
+```
+
+Keep the read-only build token and deploy hook out of the runner. Run `pnpm test:scripts` for offline checks.
+
 ### Production release setup
 
 GitHub runs release workflows from the tagged commit. Before allowing `v*` tags in the `production` environment:
