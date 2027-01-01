@@ -22,7 +22,9 @@ Review the Sites and permissions before approving. **All current and future Site
 
 Use the query string for reads. Writes also accept the destination in JSON or a form field, including after an uploaded file. If omitted, the CMS uses the sole authorized Site or, for multiple Sites, the authorized Admin default. If the default is outside the grant, supply a destination. Empty, conflicting, stale and unauthorized destinations fail.
 
-For the Astro loader, copy **Site destination** from Admin into `MPCMS_SITE`. Existing clients using a public URL as the UID need to refresh configuration. Changing a handle still revokes tokens pinned to that Site.
+For the Astro loader, copy **Site destination** from Admin into `MPCMS_SITE`. Existing clients using a public URL as the UID need to refresh configuration.
+
+Changing a handle keeps connected apps and manual tokens on the original Site. Restart unfinished sign-ins that used the old address. Deleting a Site removes access to it. Connections keep access to any remaining approved Sites. Deleting your last Site revokes all your Micropub tokens, including all-Sites connections. Creating a new Site cannot restore revoked access.
 
 ## Photo locations
 

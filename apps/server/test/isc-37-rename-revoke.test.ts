@@ -21,7 +21,7 @@ const jsonHeaders = (auth: Auth) => ({
   Accept: "application/json",
 });
 
-describe("server/ISC-37: renaming a Site revokes credentials granted under the old address", () => {
+describe("server/ISC-37: Site handle changes", () => {
   beforeEach(async () => {
     await resetDb(testEnv.DB);
   });
@@ -146,7 +146,7 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
       testEnv,
     );
 
-  it("server/ISC-37: a rename revokes app and Admin tokens and burns unused codes", async () => {
+  it("cms-auth/ISC-17: a rename keeps issued tokens on the original Site and burns unused codes", async () => {
     const { app, owner } = await setup();
     const garden = await createSite(app, owner, "garden", "https://garden.example.com");
     const adminToken = await mintToken(app, owner, garden.id, "Script");
@@ -162,18 +162,27 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     const renameRes = await rename(app, owner, garden.id, "orchard");
     expect(renameRes.status).toBe(200);
 
-    expect(await tokenWorks(app, adminToken)).toBe(401);
-    expect(await tokenWorks(app, appToken)).toBe(401);
+    await createSite(app, owner, "garden", "https://other.example.com");
+    for (const token of [adminToken, appToken]) {
+      const config = await app.fetch(
+        new Request(`${BASE}/micropub?q=config`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        testEnv,
+      );
+      expect(config.status).toBe(200);
+      expect(await config.json()).toMatchObject({
+        destination: [{ uid: `${BASE}/destinations/${garden.id}` }],
+      });
+    }
     expect((await exchange(app, pendingCode, "pending-code-verifier")).status).toBe(400);
-
-    const replacement = await mintToken(app, owner, garden.id, "Replacement");
-    expect(await tokenWorks(app, replacement)).toBe(200);
   });
 
-  it("server/ISC-37: reusing a released handle never restores old credentials", async () => {
+  it("cms-auth/ISC-17: reusing a released handle never restores revoked credentials", async () => {
     const { app, owner } = await setup();
     const garden = await createSite(app, owner, "garden", "https://garden.example.com");
     const oldToken = await mintToken(app, owner, garden.id, "Old");
+    expect(await new D1TokenRepository(testEnv.DB).revokeByPlaintext(oldToken)).toBe(true);
     expect((await rename(app, owner, garden.id, "orchard")).status).toBe(200);
     expect(await tokenWorks(app, oldToken)).toBe(401);
 
@@ -192,6 +201,7 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
       testEnv,
     );
     expect((await rename(app, owner, garden.id, "garden")).status).toBe(200);
+    expect(await tokenWorks(app, otherToken)).toBe(401);
     expect(await tokenWorks(app, oldToken)).toBe(401);
     const fresh = await mintToken(app, owner, garden.id, "Fresh");
     expect(await tokenWorks(app, fresh)).toBe(200);
@@ -390,7 +400,7 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
       slug: "orchard",
       siteUrl: replacementUrl,
     });
-    expect(await tokenWorks(app, token)).toBe(401);
+    expect(await tokenWorks(app, token)).toBe(200);
   });
 
   it("server/ISC-37: an invalid, reserved, or taken rename keeps the handle and credentials", async () => {
@@ -447,11 +457,11 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     const pondToken = await mintToken(app, owner, pond.id, "Pond");
 
     expect((await rename(app, owner, garden.id, "orchard")).status).toBe(200);
-    expect(await tokenWorks(app, gardenToken)).toBe(401);
+    expect(await tokenWorks(app, gardenToken)).toBe(200);
     expect(await tokenWorks(app, pondToken)).toBe(200);
   });
 
-  it("server/ISC-37: the edit form shows the handle and warns about re-signing in", async () => {
+  it("server/ISC-37: the edit form explains which sign-ins a rename affects", async () => {
     const { app, owner } = await setup();
     await createSite(app, owner, "garden", "https://garden.example.com");
     const page = await app.fetch(
@@ -460,6 +470,7 @@ describe("server/ISC-37: renaming a Site revokes credentials granted under the o
     );
     const html = await page.text();
     expect(html).toContain('value="garden"');
-    expect(html).toContain("apps must sign in again and scripts need new tokens");
+    expect(html).toContain("Restart unfinished sign-ins that used the old address.");
+    expect(html).toContain("Connected apps and API tokens keep working.");
   });
 });
