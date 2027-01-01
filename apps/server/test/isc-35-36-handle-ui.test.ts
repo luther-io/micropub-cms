@@ -92,8 +92,8 @@ describe("server/ISC-35 & server/ISC-36: handle availability and copyable sign-i
     expect(html).toContain("https://garden.example.com");
   });
 
-  it("admin-ui/ISC-5: a default site's public URL row carries MPCMS_SITE", async () => {
-    const { app, owner } = await setup();
+  it("cms-auth/ISC-1, cms-auth/ISC-22 and admin-ui/ISC-5: copy the CMS first, then each Site and loader URL", async () => {
+    const { app, owner, site } = await setup();
     const createRes = await app.fetch(
       new Request(`${BASE}/admin/sites`, {
         method: "POST",
@@ -114,6 +114,21 @@ describe("server/ISC-35 & server/ISC-36: handle availability and copyable sign-i
       testEnv,
     );
     const html = await res.text();
+    const copyIds = Array.from(
+      html.matchAll(/command="--copy" commandfor="([^"]+)"/g),
+      (m) => m[1],
+    );
+    expect(copyIds[0]).toBe("signin-cms");
+    expect(html).toContain(`id="signin-cms" class="code-uri" translate="no">${BASE}/</code>`);
+    for (const [id, handle] of [
+      [site.id, "garden"],
+      [plain.id, "plain"],
+    ]) {
+      expect(copyIds).toContain(`site-${id}-signin`);
+      expect(html).toContain(
+        `id="site-${id}-signin" class="code-uri" translate="no">${BASE}/sites/${handle}/</code>`,
+      );
+    }
     expect(html).toContain(`commandfor="site-${plain.id}-site"`);
     expect(html).toContain("MPCMS_SITE for the Astro loader");
     expect(html).toContain("MPCMS_URL for the Astro loader");

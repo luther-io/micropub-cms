@@ -65,7 +65,8 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     const { cookieHeader } = await loginViaMockGitHub(app, testEnv);
     const handle = `site-${crypto.randomUUID().slice(0, 12)}`;
     await createSite(app, cookieHeader, `https://${handle}.example.com`);
-    const authPath = `/sites/${handle}/auth`;
+    authParams.set("me", `http://localhost:8787/sites/${handle}/`);
+    const authPath = "/auth";
 
     // Unauthenticated Site authorization redirects to /login
     const unauthAuthRes = await app.fetch(
@@ -137,7 +138,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     const redirectUrl = new URL(approveRes.headers.get("location")!);
     expect(redirectUrl.origin + redirectUrl.pathname).toBe("https://outpost.example.test/callback");
     expect(redirectUrl.searchParams.get("state")).toBe("client-state-123");
-    expect(redirectUrl.searchParams.get("iss")).toBe(`http://localhost:8787/sites/${handle}`);
+    expect(redirectUrl.searchParams.get("iss")).toBe("http://localhost:8787");
     const code = redirectUrl.searchParams.get("code");
     expect(code).toBeTruthy();
     return { code: code!, state: "client-state-123" };
@@ -238,7 +239,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     expect(afterRevokeRes.status).toBe(401);
   });
 
-  it("rejects cross-origin redirect_uri and ignores unverified client-supplied me", async () => {
+  it("rejects cross-origin redirect_uri and ignores a substituted me on approval", async () => {
     const githubClient = createMockGitHubClient({
       "owner-code": { id: "1001", login: "owner" },
     });
@@ -263,7 +264,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     );
     expect(crossOriginRes.status).toBe(400);
 
-    // Sign in and create a real Site, then pass an untrusted ?me=https://victim.example
+    // Sign in for the owner's Site and substitute an unrelated me on approval.
     const startGitHubRes = await app.fetch(
       new Request("http://localhost:8787/auth/github"),
       testEnv,
@@ -289,7 +290,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
           state: "s2",
           code_challenge: challenge,
           code_challenge_method: "S256",
-          me: "https://victim.example.com",
+          me: "http://localhost:8787/sites/real-owner/",
         }).toString()}`,
         { headers: { Cookie: cookieHeader } },
       ),
@@ -339,7 +340,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
     );
     expect(tokenRes.status).toBe(200);
     const tokenJson = (await tokenRes.json()) as { me: string };
-    expect(tokenJson.me).toBe("http://localhost:8787/sites/real-owner/");
+    expect(tokenJson.me).toMatch(/^http:\/\/localhost:8787\/profiles\/[a-f0-9]{32}\/$/);
   });
 
   it("admin-ui/ISC-15 shows deployment details on signed-in consent without account actions", async () => {
@@ -567,7 +568,7 @@ describe("server/ISC-1: built-in IndieAuth 1.1 PKCE discovery, consent, and toke
       );
       expect(tokenRes.status).toBe(200);
       const tokenBody = (await tokenRes.json()) as { me: string };
-      expect(tokenBody.me).toBe("http://localhost:8787/sites/site-b/");
+      expect(tokenBody.me).toMatch(/^http:\/\/localhost:8787\/profiles\/[a-f0-9]{32}\/$/);
       const row = await testEnv.DB.prepare("SELECT site_id FROM access_tokens").first<{
         site_id: string;
       }>();

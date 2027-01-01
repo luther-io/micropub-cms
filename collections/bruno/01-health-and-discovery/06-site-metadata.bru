@@ -22,12 +22,11 @@ assert {
 }
 
 tests {
-  test("Metadata names the Site issuer, authorization endpoint, shared token endpoint and S256", function () {
+  test("Site metadata names the CMS issuer, shared endpoints and S256", function () {
     const base = bru.interpolate("{{baseUrl}}");
-    const issuer = `${base}/sites/${bru.interpolate("{{siteHandle}}")}`;
     const metadata = res.getBody();
-    expect(metadata.issuer).to.equal(issuer);
-    expect(metadata.authorization_endpoint).to.equal(`${issuer}/auth`);
+    expect(metadata.issuer).to.equal(base);
+    expect(metadata.authorization_endpoint).to.equal(`${base}/auth`);
     expect(metadata.token_endpoint).to.equal(`${base}/token`);
     expect(metadata.code_challenge_methods_supported).to.include("S256");
   });

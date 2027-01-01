@@ -24,9 +24,8 @@ assert {
 tests {
   test("Site advertises both discovery endpoints in HTML and HTTP headers", function () {
     const base = bru.interpolate("{{baseUrl}}");
-    const site = bru.interpolate("{{siteHandle}}");
     const links = {
-      "indieauth-metadata": `${base}/sites/${site}/.well-known/oauth-authorization-server`,
+      "indieauth-metadata": `${base}/.well-known/oauth-authorization-server`,
       micropub: `${base}/micropub`
     };
     for (const [rel, url] of Object.entries(links)) {

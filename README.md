@@ -4,6 +4,12 @@ A lightweight, self-hostable headless CMS speaking [W3C Micropub](https://www.w3
 
 Author Articles, Notes, Photos, Videos, Bookmarks, and Replies from native clients like [OutPost](https://jimmitchell.dev/outpost/), store private originals alongside upfront WebP Display Variants and camera EXIF, and build your website with any static site generator via `GET /micropub?q=source` and `GET /media?q=source`.
 
+## Connect a writing app
+
+In **Admin → Sites**, copy the **CMS sign-in address** and enter it in your app. To start with a specific Site, copy its **IndieAuth endpoint** (`/sites/{handle}/`). If the CMS asks you to choose a Site, select one before reviewing the permissions. Each authorization covers one Site.
+
+Both addresses return the same user profile (`me`). Changing a Site’s handle still revokes that Site’s tokens. Reconnect the app and replace any build tokens for that Site.
+
 ## Photo locations
 
 Set `MAPS_CO_GEOCODE_KEY` as a Cloudflare Worker secret and apply the D1 migrations. Under **Edit site details**, enable **Look up photo locations with Maps.co** for each Site that should use it. The setting defaults to off.

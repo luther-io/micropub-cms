@@ -1,5 +1,5 @@
 import { env, withEnv } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../package.json";
 import { createApp } from "../src/app";
 import type { GitHubOAuthClient } from "../src/auth/github";
@@ -59,6 +59,12 @@ describe("Issue #15: shared URL/slug/post helpers and request-scoped repositorie
         users: {
           async countUsers() {
             return 0;
+          },
+          async getOrCreateProfileId() {
+            throw new Error("not used");
+          },
+          async hasProfile() {
+            return false;
           },
           async findById() {
             return null;
@@ -205,6 +211,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     );
     const state = new URL(startRes.headers.get("location")!).searchParams.get("state")!;
     const setCookie = startRes.headers.get("set-cookie") ?? "";
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
     const oauthErrRes = await appWithOAuthFailure.fetch(
       new Request(
         `http://localhost:8787/auth/github/callback?code=bad&state=${encodeURIComponent(state)}`,
@@ -212,6 +219,8 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
       ),
       testEnv,
     );
+    expect(errorLog.mock.calls).toEqual([["GitHub OAuth exchange failed"]]);
+    errorLog.mockRestore();
     expect(oauthErrRes.status).toBe(401);
     const oauthErrHtml = await oauthErrRes.text();
     expect(oauthErrHtml).toContain('href="/login"');
@@ -288,7 +297,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     );
     expect(authErrRes.status).toBe(400);
     expect(authErrRes.headers.get("content-type")).toContain("text/html");
-    expect(await authErrRes.text()).toContain("Sign in to the CMS");
+    expect(await authErrRes.text()).toContain("Invalid authorization request");
   });
 
   it("renders PageShell nav, AccessPicker, and native ConfirmDialog without redundant modal ARIA", () => {

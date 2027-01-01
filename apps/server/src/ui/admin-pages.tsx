@@ -191,6 +191,9 @@ export function AdminSitesPage({
           Add site
         </a>
       </div>
+      <section class="panel panel-body" aria-label="Connect a writing app">
+        <ConnectionDetails serverBaseUrl={serverBaseUrl} idPrefix="signin" kinds={["cms"]} />
+      </section>
       <section class="panel" aria-label="Publishing sites">
         {sites.length === 0 ? (
           <p class="empty-state">No sites yet.</p>
@@ -412,7 +415,7 @@ export function renderAdminSiteEditPage({
           handle={site.slug}
           siteUrl={site.siteUrl}
           idPrefix={`site-${site.id}`}
-          kinds={["signin", "site", "base"]}
+          kinds={["cms", "signin", "site", "base"]}
         />
       </details>
 
@@ -650,7 +653,7 @@ export function AdminTokensPage({
           handle={site.slug}
           siteUrl={site.siteUrl}
           idPrefix={`site-${site.id}`}
-          kinds={["signin", "micropub", "site", "base"]}
+          kinds={["cms", "signin", "micropub", "site", "base"]}
         />
       </details>
       <AdminDialog id="mint-token" title="New access token" open={Boolean(mintError)}>
