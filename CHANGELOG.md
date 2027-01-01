@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.32](https://github.com/luther-io/micropub-cms/compare/v0.0.31...v0.0.32) (2027-01-01)
+
+
+### Features
+
+* **auth:** enforce approved Sites for posts and media ([#240](https://github.com/luther-io/micropub-cms/issues/240), [#256](https://github.com/luther-io/micropub-cms/issues/256), [#257](https://github.com/luther-io/micropub-cms/issues/257), [#243](https://github.com/luther-io/micropub-cms/issues/243), [#246](https://github.com/luther-io/micropub-cms/issues/246)) ([e7eb77f](https://github.com/luther-io/micropub-cms/commit/e7eb77f4b5badc2c63af793455f8b56fd4e64dc3))
+* **auth:** limit posts and media to the Sites approved at sign-in ([62b9ce7](https://github.com/luther-io/micropub-cms/commit/62b9ce769331bf605adce6d8520ea933b14decc1))
+* **auth:** support CMS and Site sign-in with a stable profile ([4058330](https://github.com/luther-io/micropub-cms/commit/40583301cd2f261e34cbb5b7ed0f2c1e060957fc))
+* **auth:** support CMS and Site sign-in with a stable profile ([#239](https://github.com/luther-io/micropub-cms/issues/239)) ([accff4b](https://github.com/luther-io/micropub-cms/commit/accff4bd05d051bf314e02f4dbf30cf4f1720dcb))
+* **ci:** deploy passing main builds to staging and show the revision in Admin ([#250](https://github.com/luther-io/micropub-cms/issues/250), [#251](https://github.com/luther-io/micropub-cms/issues/251)) ([b164b44](https://github.com/luther-io/micropub-cms/commit/b164b4414009f4cc2680c1916017fc7ac7f1cfdf))
+
+
+### Bug Fixes
+
+* **auth:** disclose media access and validate draft consent ([#257](https://github.com/luther-io/micropub-cms/issues/257)) ([f0afc0c](https://github.com/luther-io/micropub-cms/commit/f0afc0c6e16061fe44f203191916769403c6030d))
+
 ## [0.0.31](https://github.com/luther-io/micropub-cms/compare/v0.0.30...v0.0.31) (2026-12-30)
 
 
