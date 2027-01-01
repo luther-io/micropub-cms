@@ -11,7 +11,7 @@ import { BRAND_MARK_SVG, FAVICON_PATH } from "./brand-mark";
 import { UI_STYLESHEET } from "./styles";
 
 /** Navigation tab identifier in the authenticated admin shell. */
-export type AdminNavSection = "sites" | "settings";
+export type AdminNavSection = "sites" | "connected-apps" | "settings";
 
 /** Page layout width mode: focused centered card or wide workspace. */
 export type PageLayout = "centered" | "wide";
@@ -906,6 +906,7 @@ export function PageShell({
 }: PageShellProps) {
   const navItems: ReadonlyArray<{ key: AdminNavSection; href: string; label: string }> = [
     { key: "sites", href: "/admin/sites", label: "Sites" },
+    { key: "connected-apps", href: "/admin/connected-apps/", label: "Connected Apps" },
     ...(showSettings
       ? [{ key: "settings" as const, href: "/admin/settings/", label: "Settings" }]
       : []),

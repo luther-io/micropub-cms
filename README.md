@@ -24,6 +24,8 @@ Use the query string for reads. Writes also accept the destination in JSON or a 
 
 For the Astro loader, copy **Site destination** from Admin into `MPCMS_SITE`. Existing clients using a public URL as the UID need to refresh configuration.
 
+In **Admin → Connected Apps**, each active sign-in appears separately, even for the same app. Check the date, last activity, permissions and Sites before choosing **Revoke**. Only that connection loses access. Older connections show the connection date when the approval date is unavailable. Manage manual API tokens under **Sites → Tokens**.
+
 Changing a handle keeps connected apps and manual tokens on the original Site. Restart unfinished sign-ins that used the old address. Deleting a Site removes access to it. Connections keep access to any remaining approved Sites. Deleting your last Site revokes all your Micropub tokens, including all-Sites connections. Creating a new Site cannot restore revoked access.
 
 ## Photo locations

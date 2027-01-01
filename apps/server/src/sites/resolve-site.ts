@@ -7,16 +7,20 @@ export function destinationUid(serverBaseUrl: string, siteId: string) {
   return `${serverBaseUrl}/destinations/${encodeURIComponent(siteId)}`;
 }
 
+export function grantedSites(owned: SiteRecord[], token: SiteAccess) {
+  if (token.siteId) return owned.filter((site) => site.id === token.siteId);
+  if (!token.grant) return [];
+  if (token.grant.mode === "all") return owned;
+  const selected = new Set(token.grant.sites.map(({ id }) => id));
+  return owned.filter(({ id }) => selected.has(id));
+}
+
 export async function authorizedSites(sites: SiteRepository, token: SiteAccess) {
   if (token.siteId) {
     const site = await sites.findByIdForUser(token.siteId, token.userId);
     return site ? [site] : [];
   }
-  if (!token.grant) return [];
-  const owned = await sites.listByUser(token.userId);
-  if (token.grant.mode === "all") return owned;
-  const selected = new Set(token.grant.sites.map(({ id }) => id));
-  return owned.filter(({ id }) => selected.has(id));
+  return grantedSites(await sites.listByUser(token.userId), token);
 }
 
 export type ResolveSiteResult =

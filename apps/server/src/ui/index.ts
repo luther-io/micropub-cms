@@ -1,3 +1,4 @@
+export { renderConnectedAppsPage } from "./connected-apps";
 export {
   AdminSettingsPage,
   AdminSitesPage,

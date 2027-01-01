@@ -1565,7 +1565,8 @@ dialog .actions {
   }
 
   .nav-tabs a {
-    flex: 1;
+    flex: 1 1 auto;
+    padding-inline: 0.45rem;
     justify-content: center;
   }
 
@@ -1633,7 +1634,7 @@ dialog .actions {
 }
 
 .site-item-header { align-items: center; }
-.site-item-main { overflow-wrap: anywhere; }
+.site-item-main, .token-item-main, .token-item dialog { overflow-wrap: anywhere; }
 .add-site:not(:target):not([open]) { display: none; }
 
 .account-menu { position: relative; }

@@ -15,6 +15,7 @@ export interface AccessTokenRecord {
   name: string;
   scopes: string[];
   clientId: string | null;
+  approvedAt?: string;
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -26,7 +27,7 @@ export type MintTokenInput = {
   scopes: string[];
 } & (
   | { siteId: string; siteAuthRevision?: number; clientId?: string | null; grant?: never }
-  | { grant: SiteGrant; clientId: string }
+  | { grant: SiteGrant; clientId: string; approvedAt?: string }
 );
 
 export class TokenSiteChangedError extends Error {
@@ -37,7 +38,7 @@ export class TokenSiteChangedError extends Error {
 
 export interface TokenRepository {
   mintToken(input: MintTokenInput): Promise<{ record: AccessTokenRecord; plaintext: string }>;
-  listByUser(userId: string): Promise<AccessTokenRecord[]>;
+  listByUser(userId: string, kind: "manual" | "connected"): Promise<AccessTokenRecord[]>;
   findByIdForUser(id: string, userId: string): Promise<AccessTokenRecord | null>;
   findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null>;
   revoke(id: string, userId: string): Promise<boolean>;
@@ -54,6 +55,7 @@ interface AccessTokenRow {
   name: string;
   scopes: string;
   client_id: string | null;
+  approved_at: string | null;
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
@@ -117,13 +119,14 @@ function mapTokenRow(row: AccessTokenRow): AccessTokenRecord {
     name: row.name,
     scopes: normalizeScopes(row.scopes),
     clientId: row.client_id,
+    approvedAt: row.approved_at ?? undefined,
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     revokedAt: row.revoked_at,
   };
 }
 
-const TOKEN_COLS = `id, user_id, site_id, site_grant, name, scopes, client_id, created_at, last_used_at, revoked_at`;
+const TOKEN_COLS = `id, user_id, site_id, site_grant, name, scopes, client_id, approved_at, created_at, last_used_at, revoked_at`;
 
 export class D1TokenRepository implements TokenRepository {
   constructor(private readonly db: D1Database) {}
@@ -153,13 +156,14 @@ export class D1TokenRepository implements TokenRepository {
     const grant =
       !siteId && input.grant ? { mode: input.grant.mode, sites: input.grant.sites } : null;
     const revision = input.grant ? null : (input.siteAuthRevision ?? null);
+    const approvedAt = input.grant ? input.approvedAt : undefined;
     const guard = input.grant
       ? CURRENT_SITES
       : "EXISTS (SELECT 1 FROM sites WHERE id = ? AND user_id = ? AND (? IS NULL OR auth_revision = ?))";
     const result = await this.db
       .prepare(
-        `INSERT INTO access_tokens (id, user_id, site_id, site_grant, name, token_hash, scopes, client_id, created_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+        `INSERT INTO access_tokens (id, user_id, site_id, site_grant, name, token_hash, scopes, client_id, created_at, approved_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
       )
       .bind(
         id,
@@ -171,6 +175,7 @@ export class D1TokenRepository implements TokenRepository {
         scopes.join(" "),
         input.clientId ?? null,
         now,
+        approvedAt ?? null,
         ...(input.grant
           ? [grantRevisions(input.grant), input.userId]
           : [siteId, input.userId, revision, revision]),
@@ -188,6 +193,7 @@ export class D1TokenRepository implements TokenRepository {
         name,
         scopes,
         clientId: input.clientId ?? null,
+        approvedAt,
         createdAt: now,
         lastUsedAt: null,
         revokedAt: null,
@@ -195,9 +201,13 @@ export class D1TokenRepository implements TokenRepository {
     };
   }
 
-  async listByUser(userId: string): Promise<AccessTokenRecord[]> {
+  async listByUser(userId: string, kind: "manual" | "connected"): Promise<AccessTokenRecord[]> {
+    const filter =
+      kind === "manual" ? "client_id IS NULL" : "client_id IS NOT NULL AND revoked_at IS NULL";
     const { results } = await this.db
-      .prepare(`SELECT ${TOKEN_COLS} FROM access_tokens WHERE user_id = ? ORDER BY created_at DESC`)
+      .prepare(
+        `SELECT ${TOKEN_COLS} FROM access_tokens WHERE user_id = ? AND ${filter} ORDER BY created_at DESC, id`,
+      )
       .bind(userId)
       .all<AccessTokenRow>();
     return results.map(mapTokenRow);
