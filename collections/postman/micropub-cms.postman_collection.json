@@ -283,8 +283,9 @@
                   "  const siteUrl = pm.collectionVariables.get('siteUrl');",
                   "  pm.expect(json['media-endpoint']).to.be.a('string').and.not.empty;",
                   "  pm.expect(json['post-types']).to.be.an('array').with.length.of.at.least(5);",
-                  "  const destinations = (json.destination || []).map(function (d) { return d.uid; });",
-                  "  pm.expect(destinations).to.include(siteUrl);",
+                  "  pm.expect(json.destination).to.have.lengthOf(1);",
+                  "  pm.expect(json.destination[0].url).to.eql(siteUrl);",
+                  "  pm.expect(json.destination[0].uid).to.include('/destinations/');",
                   "});"
                 ]
               }
@@ -434,6 +435,34 @@
           }
         },
         {
+          "name": "Discover Second Site UID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Second token discovers its Site', function () {",
+                  "  const sites = pm.response.json().destination;",
+                  "  pm.expect(sites).to.have.lengthOf(1);",
+                  "  pm.expect(sites[0].url).to.eql(pm.collectionVariables.get('secondSiteUrl'));",
+                  "  pm.expect(sites[0].uid).to.include('/destinations/');",
+                  "  pm.collectionVariables.set('secondSiteUid', sites[0].uid);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/micropub?q=config",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{mpcmsNotesToken}}", "type": "string" }]
+            }
+          }
+        },
+        {
           "name": "Create Draft (Second Site)",
           "event": [
             {
@@ -465,7 +494,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"mp-destination\": \"{{secondSiteUrl}}\",\n  \"properties\": {\n    \"content\": [\"Draft note for second site\"],\n    \"post-status\": [\"draft\"]\n  }\n}"
+              "raw": "{\n  \"type\": [\"h-entry\"],\n  \"mp-destination\": \"{{secondSiteUid}}\",\n  \"properties\": {\n    \"content\": [\"Draft note for second site\"],\n    \"post-status\": [\"draft\"]\n  }\n}"
             },
             "url": "{{baseUrl}}/micropub",
             "auth": {
@@ -604,7 +633,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/micropub?q=source&mp-destination={{secondSiteUrl}}&post-status=all",
+            "url": "{{baseUrl}}/micropub?q=source&mp-destination={{secondSiteUid}}&post-status=all",
             "auth": {
               "type": "bearer",
               "bearer": [

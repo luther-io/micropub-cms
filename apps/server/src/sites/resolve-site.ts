@@ -1,4 +1,23 @@
-import { normalizeSiteUrl, type SiteRecord, type SiteRepository } from "./site-repo";
+import type { AccessTokenRecord } from "../auth/token-repo";
+import type { SiteRecord, SiteRepository } from "./site-repo";
+
+type SiteAccess = Pick<AccessTokenRecord, "userId" | "siteId" | "grant">;
+
+export function destinationUid(serverBaseUrl: string, siteId: string) {
+  return `${serverBaseUrl}/destinations/${encodeURIComponent(siteId)}`;
+}
+
+export async function authorizedSites(sites: SiteRepository, token: SiteAccess) {
+  if (token.siteId) {
+    const site = await sites.findByIdForUser(token.siteId, token.userId);
+    return site ? [site] : [];
+  }
+  if (!token.grant) return [];
+  const owned = await sites.listByUser(token.userId);
+  if (token.grant.mode === "all") return owned;
+  const selected = new Set(token.grant.sites.map(({ id }) => id));
+  return owned.filter(({ id }) => selected.has(id));
+}
 
 export type ResolveSiteResult =
   | { ok: true; site: SiteRecord }
@@ -6,56 +25,46 @@ export type ResolveSiteResult =
 
 export async function resolveTargetSite(
   siteRepo: SiteRepository,
-  params: {
-    userId: string;
-    tokenSiteId: string;
-    mpDestination?: string | null;
-  },
+  token: SiteAccess,
+  serverBaseUrl: string,
+  destinations: readonly string[],
 ): Promise<ResolveSiteResult> {
-  const destinationRaw = params.mpDestination?.trim();
-  if (destinationRaw) {
-    let normalizedDest: string;
-    try {
-      normalizedDest = normalizeSiteUrl(destinationRaw);
-    } catch {
-      return {
-        ok: false,
-        status: 400,
-        error: "invalid_request",
-        errorDescription: `Invalid mp-destination URL: ${destinationRaw}`,
-      };
-    }
-
-    const site = await siteRepo.findByUserAndUrl(params.userId, normalizedDest);
-    if (!site) {
-      return {
-        ok: false,
-        status: 400,
-        error: "invalid_request",
-        errorDescription: `Unknown mp-destination site: ${destinationRaw}`,
-      };
-    }
-
-    if (site.id !== params.tokenSiteId) {
-      return {
-        ok: false,
-        status: 403,
-        error: "forbidden",
-        errorDescription: "Access token is pinned to a different site",
-      };
-    }
-
-    return { ok: true, site };
-  }
-
-  const pinnedSite = await siteRepo.findByIdForUser(params.tokenSiteId, params.userId);
-  if (!pinnedSite) {
+  const requested = destinations[0];
+  if (
+    requested !== undefined &&
+    (!requested.startsWith(`${serverBaseUrl}/destinations/`) ||
+      destinations.some((value) => value !== requested))
+  ) {
     return {
       ok: false,
       status: 400,
       error: "invalid_request",
-      errorDescription: "Site pinned to this access token no longer exists",
+      errorDescription: "Use one exact mp-destination UID from q=config.",
     };
   }
-  return { ok: true, site: pinnedSite };
+
+  const sites = await authorizedSites(siteRepo, token);
+  if (requested === undefined && sites.length > 1 && !sites.some((site) => site.isDefault)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_request",
+      errorDescription: "Specify mp-destination to choose an authorized Site.",
+    };
+  }
+  const site =
+    requested !== undefined
+      ? sites.find(({ id }) => destinationUid(serverBaseUrl, id) === requested)
+      : sites.length === 1
+        ? sites[0]
+        : sites.find((s) => s.isDefault);
+  if (!site) {
+    return {
+      ok: false,
+      status: 403,
+      error: "forbidden",
+      errorDescription: "This token cannot access the requested Site.",
+    };
+  }
+  return { ok: true, site };
 }

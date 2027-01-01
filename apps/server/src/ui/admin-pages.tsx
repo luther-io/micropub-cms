@@ -1,4 +1,4 @@
-import type { AccessTokenRecord } from "../auth/token-repo";
+import { TOKEN_SCOPES, type AccessTokenRecord } from "../auth/token-repo";
 import type { UserWithStats } from "../auth/user-repo";
 import type { ReservedHandle } from "../sites/reserved-handle-repo";
 import type { SiteRecord } from "../sites/site-repo";
@@ -227,8 +227,9 @@ export function AdminSitesPage({
                   serverBaseUrl={serverBaseUrl}
                   handle={site.slug}
                   siteUrl={site.siteUrl}
+                  siteId={site.id}
                   idPrefix={`site-${site.id}`}
-                  kinds={["signin", "site", "base"]}
+                  kinds={["signin", "site", "base", "destination"]}
                 />
               </li>
             ))}
@@ -414,8 +415,9 @@ export function renderAdminSiteEditPage({
           serverBaseUrl={serverBaseUrl}
           handle={site.slug}
           siteUrl={site.siteUrl}
+          siteId={site.id}
           idPrefix={`site-${site.id}`}
-          kinds={["cms", "signin", "site", "base"]}
+          kinds={["cms", "signin", "site", "base", "destination"]}
         />
       </details>
 
@@ -652,8 +654,9 @@ export function AdminTokensPage({
           serverBaseUrl={serverBaseUrl}
           handle={site.slug}
           siteUrl={site.siteUrl}
+          siteId={site.id}
           idPrefix={`site-${site.id}`}
-          kinds={["cms", "signin", "micropub", "site", "base"]}
+          kinds={["cms", "signin", "micropub", "site", "base", "destination"]}
         />
       </details>
       <AdminDialog id="mint-token" title="New access token" open={Boolean(mintError)}>
@@ -788,8 +791,9 @@ export function MintedTokenPage({
           <ConnectionDetails
             serverBaseUrl={serverBaseUrl}
             siteUrl={site.siteUrl}
+            siteId={site.id}
             idPrefix="minted"
-            kinds={["micropub", "media", "site", "base"]}
+            kinds={["micropub", "media", "site", "base", "destination"]}
           />
         </div>
 
@@ -816,7 +820,10 @@ export interface IndieAuthConsentPageProps {
   state: string;
   codeChallenge: string;
   codeChallengeMethod: string;
-  site: SiteRecord;
+  sites: readonly SiteRecord[];
+  allSites?: boolean;
+  selectedSiteId?: string;
+  scopes: readonly string[];
   consentCsrfToken: string;
   formAction: string;
 }
@@ -829,7 +836,10 @@ export function IndieAuthConsentPage({
   state,
   codeChallenge,
   codeChallengeMethod,
-  site,
+  sites,
+  allSites,
+  selectedSiteId,
+  scopes,
   consentCsrfToken,
   formAction,
 }: IndieAuthConsentPageProps) {
@@ -878,12 +888,6 @@ export function IndieAuthConsentPage({
             </div>
           </div>
 
-          <div class="notice notice-info">
-            <span>
-              Authorizing access to <strong>{site.name}</strong> only.
-            </span>
-          </div>
-
           <form
             id="indieauth-consent-form"
             method="post"
@@ -892,19 +896,74 @@ export function IndieAuthConsentPage({
             class="stack-sm"
           >
             <input type="hidden" name="csrf_token" value={consentCsrfToken} />
-            <input type="hidden" name="scope_submitted" value="1" />
             <input type="hidden" name="client_id" value={clientId} />
             <input type="hidden" name="redirect_uri" value={redirectUri} />
             <input type="hidden" name="state" value={state} />
             <input type="hidden" name="code_challenge" value={codeChallenge} />
             <input type="hidden" name="code_challenge_method" value={codeChallengeMethod} />
 
-            <AccessPicker
-              idPrefix="consent"
-              name="scope"
-              selectedScopes={READ_ONLY_SCOPES}
-              errorId="consent-scopes-error"
-            />
+            {formAction === "/auth" ? (
+              <fieldset
+                class="checkbox-list"
+                data-consent-sites
+                aria-describedby="consent-sites-error"
+              >
+                <legend>Sites</legend>
+                <label class="checkbox-row">
+                  <input type="checkbox" name="all_sites" value="1" checked={allSites} />
+                  <strong>All current and future Sites</strong>
+                </label>
+                <p class="muted">
+                  Or choose specific Sites. This app won’t get access to Sites you add later.
+                </p>
+                {sites.map((site) => (
+                  <label key={site.id} class="checkbox-row">
+                    <input
+                      type="checkbox"
+                      name="site_id"
+                      value={site.id}
+                      checked={site.id === selectedSiteId}
+                    />
+                    <span>
+                      {site.name} <span class="muted">({site.slug})</span>
+                    </span>
+                  </label>
+                ))}
+                <output id="consent-sites-error" class="field-error" />
+              </fieldset>
+            ) : (
+              <div class="notice notice-info">
+                <span>
+                  Authorizing access to <strong>{sites[0]!.name}</strong> only.
+                </span>
+              </div>
+            )}
+
+            <fieldset class="access-picker" aria-describedby="consent-scopes-error">
+              <legend>Requested permissions</legend>
+              {TOKEN_SCOPES.filter(({ value }) => scopes.includes(value)).map(
+                ({ value, description }) => (
+                  <label key={value} class="checkbox-row">
+                    <input
+                      id={`consent-scope-${value}`}
+                      type="checkbox"
+                      name="scope"
+                      value={value}
+                      checked
+                    />
+                    <span>
+                      {description} <code>{value}</code>
+                    </span>
+                  </label>
+                ),
+              )}
+              {scopes.some((s) => s === "create" || s === "update") && (
+                <p class="muted">
+                  Creating or editing posts also allows reading drafts and private posts.
+                </p>
+              )}
+              <output id="consent-scopes-error" class="field-error" />
+            </fieldset>
           </form>
         </div>
 

@@ -181,32 +181,21 @@ describe("server/ISC-24: multi-site management in /admin", () => {
 
     const siteRepo = new D1SiteRepository(testEnv.DB);
 
-    const byDest = await resolveTargetSite(siteRepo, {
-      userId: s1.site.userId,
-      tokenSiteId: s2.site.id,
-      mpDestination: "https://two.example.com/",
-    });
+    const base = "http://localhost:8787";
+    const destination = `${base}/destinations/${s2.site.id}`;
+    const pinned = (siteId: string, ...values: string[]) =>
+      resolveTargetSite(siteRepo, { userId: s1.site.userId, siteId }, base, values);
+    const byDest = await pinned(s2.site.id, destination);
     expect(byDest.ok && byDest.site.id).toBe(s2.site.id);
 
-    const byPinned = await resolveTargetSite(siteRepo, {
-      userId: s1.site.userId,
-      tokenSiteId: s2.site.id,
-    });
+    const byPinned = await pinned(s2.site.id);
     expect(byPinned.ok && byPinned.site.id).toBe(s2.site.id);
 
-    const mismatch = await resolveTargetSite(siteRepo, {
-      userId: s1.site.userId,
-      tokenSiteId: s1.site.id,
-      mpDestination: "https://two.example.com",
-    });
+    const mismatch = await pinned(s1.site.id, destination);
     expect(mismatch.ok).toBe(false);
     if (!mismatch.ok) expect(mismatch.status).toBe(403);
 
-    const unknown = await resolveTargetSite(siteRepo, {
-      userId: s1.site.userId,
-      tokenSiteId: s1.site.id,
-      mpDestination: "https://missing.example.com",
-    });
+    const unknown = await pinned(s1.site.id, "https://missing.example.com");
     expect(unknown.ok).toBe(false);
     if (!unknown.ok) expect(unknown.status).toBe(400);
   });
@@ -484,7 +473,7 @@ describe("server/ISC-24: multi-site management in /admin", () => {
           state: "site-del",
           code_challenge: challenge,
           code_challenge_method: "S256",
-          scope: "create read",
+          scope: "read",
           site_id: site2.id,
           decision: "approve",
         }).toString(),

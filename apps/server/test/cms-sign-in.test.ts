@@ -4,8 +4,9 @@ import { createApp } from "../src/app";
 import { D1UserRepository } from "../src/auth/user-repo";
 import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
+import { D1MediaRepository } from "../src/media/media-repo";
 import { D1SiteRepository, type SiteRecord } from "../src/sites/site-repo";
-import { createMockGitHubClient, loginViaMockGitHub, resetDb } from "./helpers";
+import { createMockGitHubClient, loginViaMockGitHub, resetDb, sampleImageFile } from "./helpers";
 
 const bindings = env as unknown as Bindings;
 const base = "http://localhost:8787";
@@ -31,6 +32,14 @@ const app = createApp({
 
 const request = (url: string, init?: RequestInit) => app.fetch(new Request(url, init), bindings);
 const siteAddress = (site: SiteRecord) => `${base}/sites/${site.slug}/`;
+const uid = (site: SiteRecord) => `${base}/destinations/${site.id}`;
+const json = (data: object) => new Blob([JSON.stringify(data)], { type: "application/json" });
+const photo = (...targets: string[]) => {
+  const body = new FormData();
+  body.append("file", sampleImageFile("image/png", "Testing a photo.png"));
+  for (const value of targets) body.append("mp-destination", value);
+  return body;
+};
 
 async function setup() {
   const { cookieHeader: cookie } = await loginViaMockGitHub(app, bindings);
@@ -86,45 +95,58 @@ async function authQuery(me?: string) {
   return query;
 }
 
-async function consent(cookie: string, address: string, site: SiteRecord, hint = address) {
+type Selection = Record<string, string | string[]>;
+type ConsentOptions = { hint?: string; scope?: string; selection?: Selection };
+
+async function consent(
+  cookie: string,
+  address: string,
+  site: SiteRecord,
+  { hint = address, scope = "read" }: ConsentOptions = {},
+) {
   const { endpoints } = await discover(address);
   const query = await authQuery(hint);
+  if (scope) query.set("scope", scope);
+  else query.delete("scope");
   const get = (url: string) => request(url, { headers: { Cookie: cookie } });
   const response = await get(`${endpoints.authorization_endpoint}?${query}`);
   expect(response.status).toBe(200);
-  let html = await response.text();
-  if (html.includes("<h1>Choose a site</h1>")) {
-    expect(address).toBe(root);
-    expect(hint).toBe(root);
-    expect(html).not.toContain('name="csrf_token"');
-    const choice = Array.from(
-      html.matchAll(/href="(\/auth\?[^"]+)"/g),
-      (match) => new URL(match[1]!.replaceAll("&amp;", "&"), base),
-    ).find((url) => url.searchParams.get("me") === siteAddress(site));
-    expect(choice).toBeDefined();
-    html = await (await get(choice!.href)).text();
-  }
-  expect(html).toContain(`Authorizing access to <strong>${site.name}</strong> only.`);
+  expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  const html = await response.text();
+  expect(html).toContain(`name="site_id" value="${site.id}"`);
   expect(html).toContain('action="/auth"');
-  const csrf = html.match(/name="csrf_token" value="([^"]+)"/)?.[1];
-  expect(Boolean(csrf)).toBe(true);
-  const submit = (changes: Record<string, string> = {}, session = cookie) =>
-    request(endpoints.authorization_endpoint, {
+  const defaults = new URLSearchParams();
+  for (const [input, name, value] of html.matchAll(
+    /<input[^>]*name="([^"]+)" value="([^"]*)"[^>]*>/g,
+  )) {
+    if (input.includes('type="hidden"') || input.includes("checked"))
+      defaults.append(name!, value!);
+  }
+  expect(defaults.has("csrf_token")).toBe(true);
+  const submit = (changes: Selection = {}, session = cookie) => {
+    const body = new URLSearchParams(defaults);
+    body.set("decision", "approve");
+    for (const [key, value] of Object.entries(changes)) {
+      body.delete(key);
+      for (const item of [value].flat()) body.append(key, item);
+    }
+    return request(endpoints.authorization_endpoint, {
       method: "POST",
       headers: { Cookie: session },
-      body: new URLSearchParams({
-        ...Object.fromEntries(query),
-        csrf_token: csrf!,
-        decision: "approve",
-        ...changes,
-      }),
+      body,
     });
-  return { endpoints, submit };
+  };
+  return { endpoints, submit, html, defaults };
 }
 
-async function authorize(cookie: string, address: string, site: SiteRecord, hint = address) {
-  const { endpoints, submit } = await consent(cookie, address, site, hint);
-  const approval = await submit();
+async function authorize(
+  cookie: string,
+  address: string,
+  site: SiteRecord,
+  options: ConsentOptions = {},
+) {
+  const { endpoints, submit, defaults } = await consent(cookie, address, site, options);
+  const approval = await submit(options.selection);
   expect(approval.status).toBe(302);
   const callback = new URL(approval.headers.get("location")!);
   expect(callback.origin + callback.pathname).toBe(client.redirect_uri);
@@ -143,11 +165,13 @@ async function authorize(cookie: string, address: string, site: SiteRecord, hint
         ...changes,
       }),
     });
-  return { endpoints, exchange };
+  return { endpoints, exchange, submit, defaults };
 }
 
 async function signIn(cookie: string, address: string, site: SiteRecord) {
-  const { endpoints, exchange } = await authorize(cookie, address, site);
+  const { endpoints, exchange } = await authorize(cookie, address, site, {
+    selection: { all_sites: [], site_id: site.id },
+  });
   const response = await exchange();
   expect(response.status).toBe(200);
   const { access_token, me } = await response.json<{ access_token: string; me: string }>();
@@ -159,10 +183,407 @@ async function signIn(cookie: string, address: string, site: SiteRecord) {
   const lookup = await request(endpoints.token_endpoint, { headers });
   expect(await lookup.json()).toMatchObject({ me, scope: "read" });
   const config = await request(`${base}/micropub?q=config`, { headers });
-  expect(await config.json()).toMatchObject({ destination: [{ uid: site.siteUrl }] });
+  expect(await config.json()).toMatchObject({
+    destination: [{ uid: uid(site), url: site.siteUrl }],
+  });
   expect((await exchange()).status).toBe(400);
   return me;
 }
+
+async function connect(
+  cookie: string,
+  address: string,
+  site: SiteRecord,
+  options: ConsentOptions = {},
+) {
+  const { exchange, defaults, submit } = await authorize(cookie, address, site, options);
+  const response = await exchange({ scope: "delete", all_sites: "1" });
+  expect(response.status).toBe(200);
+  const { access_token, scope, me } = await response.json<{
+    access_token: string;
+    scope: string;
+    me: string;
+  }>();
+  const call = (path: string, body?: BodyInit) =>
+    request(`${base}${path}`, {
+      method: body ? "POST" : "GET",
+      headers: { Authorization: `Bearer ${access_token}` },
+      body,
+    });
+  expect(await (await call("/token")).json()).toMatchObject({
+    me,
+    scope,
+    client_id: client.client_id,
+  });
+  const destinations = async () => {
+    const result = await call("/micropub?q=config");
+    expect(result.status).toBe(200);
+    const config = await result.json<{ destination: { uid: string }[] }>();
+    return config.destination.map((destination) => destination.uid).sort();
+  };
+  return { defaults, scope, me, call, destinations, submit, exchange };
+}
+
+describe("IndieAuth Site and permission selection", () => {
+  beforeEach(async () => resetDb(bindings.DB));
+
+  it.each(["CMS", "Site"])(
+    "cms-auth/ISC-4, 5, 25, 30: %s defaults depend on the explicit hint",
+    async (start) => {
+      const { cookie, user, site } = await setup();
+      const other = await sites.create(user.id, { name: "Notes", isDefault: true }, base);
+      const address = start === "CMS" ? root : siteAddress(site);
+      const known = await connect(cookie, address, site, { scope: "" });
+      expect(known.defaults.has("all_sites")).toBe(start === "CMS");
+      expect(known.defaults.getAll("site_id")).toEqual(start === "Site" ? [site.id] : []);
+      expect(known.defaults.getAll("scope")).toEqual(["read"]);
+      expect(known.scope).toBe("read");
+      expect(await known.destinations()).toEqual(
+        start === "CMS" ? [uid(site), uid(other)].sort() : [uid(site)],
+      );
+      for (const hint of ["", known.me]) {
+        const ambiguous = await connect(cookie, address, site, {
+          hint,
+          selection: { site_id: other.id },
+        });
+        expect(ambiguous.defaults.has("all_sites")).toBe(false);
+        expect(ambiguous.defaults.has("site_id")).toBe(false);
+        expect(ambiguous.me).toBe(known.me);
+        expect(await ambiguous.destinations()).toEqual([uid(other)]);
+      }
+    },
+  );
+
+  it("cms-auth/ISC-5, 6, 27: narrows requested permissions and Sites and consumes consent and code once", async () => {
+    const { cookie, user, site } = await setup();
+    const other = await sites.create(user.id, { name: "Notes" }, base);
+    const connection = await connect(cookie, root, site, {
+      scope: "create update unsupported media read",
+      selection: { all_sites: [], site_id: other.id, scope: ["media", "read"] },
+    });
+    expect(connection.defaults.getAll("scope")).toEqual(["create", "update", "media", "read"]);
+    expect(connection.scope).toBe("media read");
+    expect(await connection.destinations()).toEqual([uid(other)]);
+    expect(
+      (
+        await connection.call(
+          "/micropub",
+          new URLSearchParams({ h: "entry", content: "Testing a note" }),
+        )
+      ).status,
+    ).toBe(403);
+    expect((await connection.call(`/micropub?q=source&mp-destination=${uid(site)}`)).status).toBe(
+      403,
+    );
+    expect((await connection.submit()).status).toBe(400);
+    expect((await connection.exchange()).status).toBe(400);
+    const expired = await authorize(cookie, root, site);
+    await bindings.DB.prepare(
+      "UPDATE auth_codes SET expires_at = '2000-01-01' WHERE used_at IS NULL",
+    ).run();
+    expect((await expired.exchange()).status).toBe(400);
+    expect(await bindings.DB.prepare("SELECT count(*) FROM access_tokens").first("count(*)")).toBe(
+      1,
+    );
+  });
+
+  it("cms-auth/ISC-8, 13: only all-Sites follows new owned Sites; access ends on deletion", async () => {
+    const { cookie, user, site } = await setup();
+    const scope = "create update delete media read draft";
+    const all = await connect(cookie, root, site, { scope });
+    expect(await all.destinations()).toEqual([uid(site)]);
+    expect((await all.call("/micropub?q=source")).status).toBe(200);
+    const other = await sites.create(user.id, { name: "Notes" }, base);
+    const fixed = await connect(cookie, siteAddress(site), site, {
+      scope,
+      selection: { site_id: [site.id, other.id] },
+    });
+    const initial = [uid(site), uid(other)].sort();
+    for (const connection of [all, fixed]) {
+      expect(await connection.destinations()).toEqual(initial);
+      for (const path of ["/micropub?q=category", "/micropub?q=source", "/media?q=source"]) {
+        expect((await connection.call(`${path}&mp-destination=${uid(other)}`)).status).toBe(200);
+      }
+    }
+    const third = await sites.create(user.id, { name: "Photos", isDefault: true }, base);
+    const alice = await users.createUserWithIdentity({
+      provider: "github",
+      providerUserId: "2002",
+      username: "alice",
+    });
+    const foreign = await sites.create(alice.id, { name: "Elsewhere" }, base);
+    expect(await all.destinations()).toEqual([...initial, uid(third)].sort());
+    expect(await fixed.destinations()).toEqual(initial);
+    for (const [connection, target] of [
+      [all, foreign],
+      [fixed, third],
+    ] as const) {
+      for (const path of ["/micropub?q=source", "/media?q=source"]) {
+        expect((await connection.call(`${path}&mp-destination=${uid(target)}`)).status).toBe(403);
+      }
+      expect((await connection.call("/media", photo(uid(target)))).status).toBe(403);
+      expect(
+        (
+          await connection.call(
+            "/micropub",
+            new URLSearchParams({ content: "Testing a note", "mp-destination": uid(target) }),
+          )
+        ).status,
+      ).toBe(403);
+    }
+    await sites.delete(site.id, user.id);
+    expect(await fixed.destinations()).toEqual([uid(other)]);
+    expect((await fixed.call(`/micropub?q=source&mp-destination=${uid(site)}`)).status).toBe(403);
+    expect((await fixed.call("/media", photo(uid(site)))).status).toBe(403);
+    await sites.delete(other.id, user.id);
+    expect((await fixed.call("/token")).status).toBe(401);
+    expect((await fixed.call("/media", photo())).status).toBe(401);
+    expect(await all.destinations()).toEqual([uid(third)]);
+    await sites.delete(third.id, user.id);
+    await sites.create(user.id, { name: "Replacement" }, base);
+    expect((await all.call("/micropub?q=config")).status).toBe(401);
+  });
+
+  it("cms-auth/ISC-9: renaming keeps the UID; reusing a deleted Site's domain does not", async () => {
+    const { cookie, user, site } = await setup();
+    const connection = await connect(cookie, root, site, { scope: "create read" });
+    await sites.create(user.id, { name: "Notes" }, base);
+    const changes = { name: "Orchard", slug: "orchard", siteUrl: "https://new.example.test" };
+    await sites.update(site.id, user.id, changes);
+    const config = await connection.call("/micropub?q=config");
+    expect((await config.json<{ destination: unknown[] }>()).destination).toContainEqual({
+      uid: uid(site),
+      name: changes.name,
+      url: changes.siteUrl,
+    });
+    const post = () =>
+      connection.call(
+        "/micropub",
+        new URLSearchParams({ "mp-destination": uid(site), content: "Testing a note" }),
+      );
+    expect((await post()).headers.get("location")).toContain(`${changes.siteUrl}/notes/`);
+    await sites.delete(site.id, user.id);
+    const replacement = await sites.create(user.id, changes, base);
+    expect(uid(replacement)).not.toBe(uid(site));
+    expect(await connection.destinations()).toContain(uid(replacement));
+    expect((await post()).status).toBe(403);
+  });
+
+  it("cms-auth/ISC-10, 13: post reads, categories, edits and recovery stay on the chosen Site", async () => {
+    const { cookie, user, site } = await setup();
+    const other = await sites.create(user.id, { name: "Notes" }, base);
+    const { call } = await connect(cookie, root, site, { scope: "create read update delete" });
+    const query = `mp-destination=${uid(other)}`;
+    const created = await call(
+      "/micropub",
+      json({
+        properties: {
+          "mp-destination": [uid(other)],
+          category: ["garden"],
+          content: ["Testing a note"],
+        },
+      }),
+    );
+    expect(created.status).toBe(201);
+    const url = created.headers.get("location")!;
+    expect(url).toContain(`${other.siteUrl}/notes/`);
+    const source = `/micropub?q=source&url=${encodeURIComponent(url)}`;
+    const action = (name: string, target: SiteRecord) =>
+      call(
+        "/micropub",
+        json({
+          action: name,
+          url,
+          "mp-destination": uid(target),
+          replace: { content: ["Updated note"] },
+        }),
+      );
+    expect(await (await call(`/micropub?q=category&${query}`)).json()).toEqual({
+      categories: ["garden"],
+    });
+    expect(await (await call("/micropub?q=category")).json()).toEqual({ categories: [] });
+    expect(await (await call(`/micropub?q=source&${query}`)).json()).toMatchObject({
+      paging: { total: 1 },
+    });
+    expect((await call(source)).status).toBe(404);
+    for (const name of ["update", "delete", "undelete"]) {
+      expect((await action(name, site)).status).toBe(404);
+      expect((await action(name, other)).status).toBe(200);
+      const result = await call(`${source}&${query}`);
+      if (name === "delete") expect(result.status).toBe(404);
+      else expect(await result.json()).toMatchObject({ properties: { content: ["Updated note"] } });
+    }
+    expect(await (await call("/micropub?q=source")).json()).toMatchObject({ items: [] });
+  });
+
+  it("cms-auth/ISC-11, 13: rejects mixed targets and foreign media before saving", async () => {
+    const { cookie, user, site } = await setup();
+    const other = await sites.create(user.id, { name: "Photos" }, base);
+    const { call } = await connect(cookie, root, site, { scope: "read create update media" });
+    const a = uid(site),
+      b = uid(other);
+    const query = `mp-destination=${a}`;
+    const properties = { content: ["Testing a note"] };
+    for (const value of [null, "", [], [a, b], 1, site.siteUrl, `${b}/`]) {
+      expect(
+        (await call("/micropub", json({ properties, "mp-destination": value }))).status,
+      ).toBeGreaterThanOrEqual(400);
+    }
+    expect(
+      (
+        await call(
+          "/micropub",
+          json({ "mp-destination": a, properties: { ...properties, "mp-destination": [b] } }),
+        )
+      ).status,
+    ).toBe(400);
+    const params = new URLSearchParams({ content: "Testing a note", "mp-destination": b });
+    expect((await call(`/micropub?${query}`, params)).status).toBe(400);
+    params.append("mp-destination", a);
+    expect((await call("/micropub", params)).status).toBe(400);
+    for (const path of ["/micropub?q=source", "/media?q=source"]) {
+      expect((await call(`${path}&mp-destination=`)).status).toBe(400);
+      expect((await call(`${path}&${query}&mp-destination=${b}`)).status).toBe(400);
+    }
+    expect((await call(`/media?${query}`, photo(b))).status).toBe(400);
+    expect((await call("/media", photo(a, b))).status).toBe(400);
+    expect((await call("/media", photo(""))).status).toBe(400);
+    expect(await bindings.DB.prepare("SELECT count(*) AS n FROM media_assets").first("n")).toBe(0);
+    const uploaded = await call("/media", photo(b));
+    expect(uploaded.status).toBe(201);
+    const url = uploaded.headers.get("location")!;
+    expect(url).toContain(`/${other.id}/`);
+    const [asset] = await new D1MediaRepository(bindings.DB).listAllBySite(other.id);
+    expect(asset!.originalR2Key).toMatch(`originals/${other.id}/`);
+    expect(await bindings.MEDIA_ORIGINALS.head(asset!.originalR2Key!)).not.toBeNull();
+    const variants = Object.values(asset!.variants);
+    expect(variants.length).toBeGreaterThan(0);
+    for (const variant of variants) {
+      expect(variant.r2Key.startsWith(`${other.id}/`)).toBe(true);
+      expect(await bindings.MEDIA.head(variant.r2Key)).not.toBeNull();
+    }
+    expect(await (await call("/media?q=source")).json()).toMatchObject({ items: [] });
+    expect(await (await call(`/media?q=source&mp-destination=${b}`)).json()).toMatchObject({
+      items: [{ url }],
+    });
+    expect((await call("/micropub", json({ properties: { photo: [url] } }))).status).toBe(403);
+    expect(await bindings.DB.prepare("SELECT count(*) AS n FROM posts").first("n")).toBe(0);
+    const post = await call("/micropub", json({ properties }));
+    expect(
+      (
+        await call(
+          "/micropub",
+          json({ action: "update", url: post.headers.get("location"), replace: { photo: [url] } }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await call(`/micropub?mp-destination=${b}`, json({ properties: { photo: [url] } }))).status,
+    ).toBe(201);
+  });
+
+  it("cms-auth/ISC-12: omitted targets use the sole Site or authorized default, otherwise fail", async () => {
+    const { cookie, user, site } = await setup();
+    const other = await sites.create(user.id, { name: "Notes" }, base);
+    const { call } = await connect(cookie, siteAddress(site), site, {
+      scope: "create read media",
+      selection: { site_id: [site.id, other.id] },
+    });
+    const note = () => call("/micropub", new URLSearchParams({ content: "Testing a note" }));
+    const check = async (target: SiteRecord) => {
+      expect((await note()).headers.get("location")).toContain(`${target.siteUrl}/notes/`);
+      expect((await call("/media", photo())).headers.get("location")).toContain(`/${target.id}/`);
+    };
+    await check(site);
+    await sites.setDefault(other.id, user.id);
+    await check(other);
+    await sites.create(user.id, { name: "Outside", isDefault: true }, base);
+    expect((await note()).status).toBe(400);
+    expect((await call("/media", photo())).status).toBe(400);
+    for (const path of ["/micropub?q=source", "/micropub?q=category", "/media?q=source"]) {
+      expect((await call(path)).status).toBe(400);
+    }
+    await sites.delete(site.id, user.id);
+    await check(other);
+  });
+
+  it("discloses media metadata and rejects draft access without a post-reading scope", async () => {
+    const { cookie, site } = await setup();
+    for (const scope of ["read", "create"]) {
+      const { html, submit } = await consent(cookie, root, site, { scope: `${scope} draft` });
+      expect(html).toContain("list media with metadata (including location when available)");
+      expect(html).toContain("requires read, create or update");
+      const response = await submit({ scope: "draft" });
+      expect(response.status).toBe(400);
+      expect(response.headers.has("location")).toBe(false);
+    }
+    const query = await authQuery(root);
+    query.set("scope", "draft");
+    expect((await request(`${base}/auth?${query}`, { headers: { Cookie: cookie } })).status).toBe(
+      400,
+    );
+    expect(await bindings.DB.prepare("SELECT 1 FROM auth_codes").first()).toBeNull();
+    const grant = await connect(cookie, root, site, { scope: "read draft" });
+    expect(grant.scope).toBe("read draft");
+  });
+
+  it("cms-auth/ISC-26: rejects empty, conflicting, forged and unrequested selections", async () => {
+    const { cookie, user, site } = await setup();
+    const alice = await users.createUserWithIdentity({
+      provider: "github",
+      providerUserId: "2002",
+      username: "alice",
+    });
+    const foreign = await sites.create(alice.id, { name: "Elsewhere" }, base);
+    const { submit, html } = await consent(cookie, siteAddress(site), site);
+    expect(html).not.toContain(foreign.id);
+    const added = await sites.create(user.id, { name: "Notes" }, base);
+    const invalid: Selection[] = [
+      { site_id: [] },
+      { site_id: [site.id, foreign.id] },
+      { site_id: added.id },
+      { site_id: [site.id, site.id] },
+      { all_sites: "1" },
+      { all_sites: "yes", site_id: [] },
+      { scope: [] },
+      { scope: ["read", "delete"] },
+      { scope: "invalid" },
+      { state: ["fixture-state", "other"] },
+      { csrf_token: "invalid" },
+    ];
+    for (const fields of invalid) {
+      const response = await submit(fields);
+      expect([400, 403]).toContain(response.status);
+      expect(response.headers.has("location")).toBe(false);
+    }
+    const denied = await submit({ decision: "deny", site_id: [], scope: [] });
+    const url = new URL(denied.headers.get("location")!);
+    expect(url.searchParams.get("error")).toBe("access_denied");
+    expect(url.searchParams.has("code")).toBe(false);
+    const unsupported = await authQuery(root);
+    unsupported.set("scope", "unknown");
+    expect(
+      (await request(`${base}/auth?${unsupported}`, { headers: { Cookie: cookie } })).status,
+    ).toBe(400);
+    expect(await bindings.DB.prepare("SELECT 1 FROM auth_codes").first()).toBeNull();
+    expect(await bindings.DB.prepare("SELECT 1 FROM access_tokens").first()).toBeNull();
+  });
+
+  it("rechecks every selected Site and the sign-in handle at exchange", async () => {
+    const { cookie, user, site } = await setup();
+    const other = await sites.create(user.id, { name: "Notes" }, base);
+    const pending = await authorize(cookie, root, site, {
+      selection: { all_sites: [], site_id: [site.id, other.id] },
+    });
+    const changed = await authorize(cookie, siteAddress(other), site, {
+      selection: { site_id: site.id },
+    });
+    await sites.update(other.id, user.id, { slug: "journal" });
+    expect((await pending.exchange()).status).toBe(400);
+    expect((await changed.exchange()).status).toBe(400);
+    expect(await bindings.DB.prepare("SELECT 1 FROM access_tokens").first()).toBeNull();
+  });
+});
 
 describe("CMS and Site IndieAuth discovery", () => {
   beforeEach(async () => resetDb(bindings.DB));
@@ -172,7 +593,8 @@ describe("CMS and Site IndieAuth discovery", () => {
     await sites.create(user.id, { name: "Notes", slug: "notes", isDefault: true }, base);
     const me = await signIn(cookie, siteAddress(site), site);
     for (const hint of [site.siteUrl, "https://GARDEN.example.test/"]) {
-      const { exchange } = await authorize(cookie, root, site, hint);
+      const { exchange, defaults } = await authorize(cookie, root, site, { hint });
+      expect(defaults.getAll("site_id")).toEqual([site.id]);
       const response = await exchange();
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ me });
@@ -286,9 +708,9 @@ describe("CMS and Site IndieAuth discovery", () => {
       headers: { Cookie: cookie },
     });
     const html = await response.text();
-    expect(html).toContain("<h1>Choose a site</h1>");
-    expect(html).not.toContain('name="csrf_token"');
-    expect(html).not.toContain('value="approve"');
+    expect(html).toContain('name="all_sites"');
+    expect(html).not.toMatch(/name="(?:site_id|all_sites)"[^>]*checked/);
+    expect(html).toContain('value="approve"');
   });
 
   it("offers no consent without a Site and rejects unknown legacy handles before login", async () => {

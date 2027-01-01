@@ -1,7 +1,8 @@
 import type { Context } from "hono";
 import type { AccessTokenRecord } from "./token-repo";
 import { resolveTargetSite } from "../sites/resolve-site";
-import type { SiteRecord, SiteRepository } from "../sites/site-repo";
+import type { SiteRecord } from "../sites/site-repo";
+import { getAppConfig, getAppRepos, type AppEnv } from "../context";
 
 /** Check whether `grantedScopes` satisfies `requiredScopes` (`all` or `any`). */
 export function hasRequiredScopes(
@@ -49,15 +50,18 @@ export function assertTokenScopes(
 
 /** Resolve target Site for Micropub/Media requests or return the formatted JSON error response. */
 export async function resolveTargetSiteOrError(
-  c: Context,
-  siteRepo: SiteRepository,
-  params: {
-    userId: string;
-    tokenSiteId: string;
-    mpDestination?: string | null;
-  },
+  c: Context<AppEnv>,
+  bodyDestination: string | null = null,
 ): Promise<{ ok: true; site: SiteRecord } | { ok: false; response: Response }> {
-  const resolved = await resolveTargetSite(siteRepo, params);
+  const query = new URL(c.req.url).searchParams;
+  const destinations = [...query.getAll("mp-destination"), ...query.getAll("mp-destination[]")];
+  if (bodyDestination !== null) destinations.push(bodyDestination);
+  const resolved = await resolveTargetSite(
+    getAppRepos(c).sites,
+    c.get("authToken"),
+    getAppConfig(c).serverBaseUrl,
+    destinations,
+  );
   if (!resolved.ok) {
     return {
       ok: false,

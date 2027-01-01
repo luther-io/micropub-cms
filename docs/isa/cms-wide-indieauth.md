@@ -25,6 +25,7 @@ I can see what each connected app can do and revoke one connection without inter
 - 2026-12-31 — Preselect the requested supported permissions. Let the owner reduce access. With no requested scope, default to read-only. Approval remains explicit.
 - 2026-12-31 — Keep first-Site setup in the browser and resume consent after creation. The owner can supply just a Site name.
 - 2026-12-31 — Return a permanent Site URL as `uid`, alongside `name` and the public `url`. A client sends that UID as `mp-destination`. The request takes precedence over the Admin default.
+- 2027-01-01 — Build each UID from the configured CMS base URL and `/destinations/{site-id}`. Match it exactly. A public URL can be reused by another Site, so clients must refresh older configurations before publishing. Keep the public URL separate from the loader’s `MPCMS_SITE` in Admin.
 - 2026-12-31 — Show each authorization separately in Connected Apps. Keep manually created API tokens on the individual Site. Changing a handle invalidates pending requests using the old handle and preserves issued tokens.
 - 2026-12-31 — Deleting a Site removes its access. Revoke a restricted token when its final authorized Site disappears. When the owner deletes their last Site, revoke all their Micropub tokens, including all-Sites authorizations. Keep the CMS account.
 - 2026-12-31 — Start fresh at rollout. Invalidate existing Micropub access tokens and prevent pending codes from restoring the old grants. Reconnect apps and replace build credentials. The [Astro loader](https://github.com/luther-io/astro-micropub-loader/blob/main/src/index.ts#L79-L85) matches `MPCMS_SITE` to `uid`; supply the new destination URL and a fresh `MPCMS_TOKEN`.
@@ -102,17 +103,17 @@ Run [end-to-end verification](https://github.com/luther-io/micropub-cms/issues/2
 - cms-auth/ISC-1 — pass locally: [Admin copy targets](../../apps/server/test/isc-35-36-handle-ui.test.ts) put the CMS address first.
 - cms-auth/ISC-2 — pass locally: [sign-in tests](../../apps/server/test/cms-sign-in.test.ts) compare discovery, callback issuer and profile rediscovery.
 - cms-auth/ISC-3 — pass locally: the same profile survived changes to the handle, public domain and default Site in separate token exchanges.
-- cms-auth/ISC-4 — untested
-- cms-auth/ISC-5 — untested
-- cms-auth/ISC-6 — untested
+- cms-auth/ISC-4 — pass locally: [consent tests](../../apps/server/test/cms-sign-in.test.ts) select only the non-default Site named by the hint.
+- cms-auth/ISC-5 — pass locally: supported requests are checked, omitted scope defaults to read and unsupported-only requests fail.
+- cms-auth/ISC-6 — pass locally: reducing Sites and permissions limits the token, config and subsequent requests.
 - cms-auth/ISC-7 — untested
-- cms-auth/ISC-8 — untested
-- cms-auth/ISC-9 — untested
-- cms-auth/ISC-10 — untested
-- cms-auth/ISC-11 — untested
-- cms-auth/ISC-12 — untested
-- cms-auth/ISC-13 — untested
-- cms-auth/ISC-14 — untested
+- cms-auth/ISC-8 — pass locally: only all-Sites access included a newly added Site. Neither grant included another user’s Site.
+- cms-auth/ISC-9 — pass locally: [destination tests](../../apps/server/test/cms-sign-in.test.ts) retain the UID through name, handle and domain changes and reject it after replacement.
+- cms-auth/ISC-10 — pass locally: created, listed, read, edited, deleted and restored a non-default Site’s post. Categories and source stayed separate.
+- cms-auth/ISC-11 — pass locally: verified photo storage and [streamed video](../../apps/server/test/videos.test.ts) with a late destination, private original, conversion and public variants on the selected Site.
+- cms-auth/ISC-12 — pass locally: omitted targets followed an authorized default change, failed with an unauthorized default and used the sole remaining Site.
+- cms-auth/ISC-13 — pass locally: rejected conflicting, invalid, foreign and deleted targets, mismatched post URLs and cross-Site media keys. Rejected streamed uploads left no assets or jobs.
+- cms-auth/ISC-14 — pass locally: [manual tokens](../../apps/server/test/isc-04-07-micropub-create.test.ts) discover only their Site. Read-only access retains [draft restrictions](../../apps/server/test/isc-08-09-18-micropub-source.test.ts) and private post protections.
 - cms-auth/ISC-15 — untested
 - cms-auth/ISC-16 — untested
 - cms-auth/ISC-17 — untested
@@ -123,9 +124,9 @@ Run [end-to-end verification](https://github.com/luther-io/micropub-cms/issues/2
 - cms-auth/ISC-22 — pass locally: both Site addresses had separate copy targets.
 - cms-auth/ISC-23 — pass locally: CMS, Site and profile advertised one Micropub endpoint. Local smoke checks passed with and without a Site.
 - cms-auth/ISC-24 — pass locally: two accounts received distinct opaque profile URLs with identical public markup.
-- cms-auth/ISC-25 — untested
-- cms-auth/ISC-26 — untested
-- cms-auth/ISC-27 — untested
+- cms-auth/ISC-25 — pass locally: an explicit CMS root hint checks all current and future Sites separately from the individual checkboxes.
+- cms-auth/ISC-26 — pass locally: denial, empty selections, invalid CSRF, changed sessions and tampered forms issued no code.
+- cms-auth/ISC-27 — pass locally: a valid code worked once. Expired codes and substituted client IDs, redirects and PKCE verifiers failed.
 - cms-auth/ISC-28 — untested
 - cms-auth/ISC-29 — untested
-- cms-auth/ISC-30 — untested
+- cms-auth/ISC-30 — pass locally: missing `me` and a profile hint leave all Sites unchecked at the shared endpoint. Without `me`, the two discovery paths are indistinguishable. Real client checks remain open.

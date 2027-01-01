@@ -28,7 +28,9 @@ tests {
   test("Config names the token's Site as its only destination", function () {
     const destinations = res.getBody().destination;
     expect(destinations).to.be.an("array").with.lengthOf(1);
-    const siteUrl = destinations[0].uid;
+    const siteUrl = destinations[0].url;
+    expect(destinations[0].uid).to.match(/\/destinations\/[^/]+$/);
+    bru.setVar("siteUid", destinations[0].uid);
     expect(siteUrl).to.match(/^https?:\/\/[^/]+/);
     bru.setVar("siteUrl", siteUrl.replace(/\/+$/, ""));
   });

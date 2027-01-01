@@ -225,9 +225,8 @@ describe("per-Site sign-in addresses", () => {
     expect(await postRes.text()).toContain("Invalid site selection");
   });
 
-  it("server/ISC-29: consent defaults to read-only, not the app's requested scopes", async () => {
+  it("cms-auth/ISC-5: consent preselects only the app's requested scopes", async () => {
     const { app, owner } = await setup();
-    // Request write scopes (as OutPost does); the consent must still default to read-only.
     const challenge = await sha256Base64Url("readonly-default-verifier");
     const params = new URLSearchParams({
       response_type: "code",
@@ -246,10 +245,9 @@ describe("per-Site sign-in addresses", () => {
     );
     expect(consentRes.status).toBe(200);
     const html = await consentRes.text();
-    expect(html).toMatch(/value="read-only"[^>]*checked/);
-    expect(html).not.toMatch(/value="read-write"[^>]*checked/);
+    expect(html).not.toContain('name="scope" value="draft"');
     expect(html).toMatch(/name="scope" value="read"[^>]*checked/);
-    expect(html).not.toMatch(/name="scope" value="create"[^>]*checked/);
+    expect(html).toMatch(/name="scope" value="create"[^>]*checked/);
   });
 
   it("cms-auth/ISC-3: legacy Site authorization and token lookup return the same user profile", async () => {
@@ -314,7 +312,7 @@ describe("per-Site sign-in addresses", () => {
   });
 
   it("server/ISC-38: content URLs use the published site URL, never the sign-in address", async () => {
-    const { app, owner } = await setup();
+    const { app, owner, site } = await setup();
     const verifier = "published-url-verifier";
     const challenge = await sha256Base64Url(verifier);
     const consentRes = await app.fetch(
@@ -384,7 +382,10 @@ describe("per-Site sign-in addresses", () => {
       testEnv,
     );
     const config = (await configRes.json()) as { destination: Array<{ uid: string }> };
-    expect(config.destination[0]!.uid).toBe("https://garden.example.com");
+    expect(config.destination[0]).toMatchObject({
+      uid: `${BASE}/destinations/${site.id}`,
+      url: "https://garden.example.com",
+    });
 
     const sourceRes = await app.fetch(
       new Request(`${BASE}/micropub?q=source`, {

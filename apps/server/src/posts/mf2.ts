@@ -302,7 +302,7 @@ function classifyAndValidateProperties(
   const { content, contentFormat } = extractContentValue(props.content ?? []);
   const tags = extractTags(props.category ?? []);
   const mpSlug = firstString(props["mp-slug"] ?? []);
-  const mpDestination = firstString(props["mp-destination"] ?? []);
+  const mpDestination = parseDestination(props["mp-destination"]);
 
   const rawStatus = firstString(props["post-status"] ?? []);
   let status: PostStatus = "published";
@@ -369,6 +369,26 @@ function classifyAndValidateProperties(
   };
 }
 
+// An explicitly empty or conflicting field must never become an omitted destination.
+function parseDestination(...fields: unknown[]): string | null {
+  let destination: string | null = null;
+  for (const field of fields) {
+    if (field === undefined) continue;
+    const values = Array.isArray(field) ? field : [field];
+    const value = values[0];
+    if (
+      typeof value !== "string" ||
+      !value ||
+      values.some((v) => v !== value) ||
+      (destination !== null && value !== destination)
+    ) {
+      throw new MicropubError(400, "invalid_request", "Expected one mp-destination UID");
+    }
+    destination = value;
+  }
+  return destination;
+}
+
 function normalizeFormPairs(entries: Iterable<[string, unknown]>): {
   action: string | null;
   mpDestination: string | null;
@@ -378,7 +398,6 @@ function normalizeFormPairs(entries: Iterable<[string, unknown]>): {
   const props: Record<string, unknown[]> = {};
   const raw: Record<string, unknown> = {};
   let action: string | null = null;
-  let mpDestination: string | null = null;
 
   for (const [rawKey, value] of entries) {
     if (typeof value !== "string") continue;
@@ -393,14 +412,11 @@ function normalizeFormPairs(entries: Iterable<[string, unknown]>): {
       raw.url = value.trim();
       continue;
     }
-    if (key === "mp-destination") {
-      mpDestination = value.trim() || null;
-    }
     props[key] ??= [];
     props[key]!.push(value);
   }
 
-  return { action, mpDestination, raw, props };
+  return { action, mpDestination: parseDestination(props["mp-destination"]), raw, props };
 }
 
 /** Without `acceptsVideo`, `video` is ignored like any property the server doesn't support. */
@@ -428,25 +444,26 @@ export async function parseMicropubPostRequest(
 
     const json = parsed as Record<string, unknown>;
 
-    if (typeof json.action === "string") {
-      const mpDestination =
-        typeof json["mp-destination"] === "string" ? json["mp-destination"].trim() || null : null;
-      return { kind: "action", action: json.action.trim(), raw: json, mpDestination };
-    }
-
     const rawProps = (json.properties ?? {}) as Record<string, unknown>;
     if (!rawProps || typeof rawProps !== "object" || Array.isArray(rawProps)) {
       throw new MicropubError(400, "invalid_request", "Expected microformats2 properties object");
     }
 
+    const mpDestination = parseDestination(
+      json["mp-destination"],
+      rawProps["mp-destination"],
+      json["mp-destination[]"],
+      rawProps["mp-destination[]"],
+    );
+    if (typeof json.action === "string") {
+      return { kind: "action", action: json.action.trim(), raw: json, mpDestination };
+    }
     const normalizedProps: Record<string, unknown[]> = {};
     for (const [k, v] of Object.entries(rawProps)) {
       normalizedProps[k] = asArray(v);
     }
 
-    if (typeof json["mp-destination"] === "string" && !normalizedProps["mp-destination"]) {
-      normalizedProps["mp-destination"] = [json["mp-destination"]];
-    }
+    if (mpDestination !== null) normalizedProps["mp-destination"] = [mpDestination];
 
     return { kind: "create", data: classify(normalizedProps) };
   }
@@ -495,7 +512,7 @@ export async function parseMicropubPostRequest(
         continue;
       }
       // Browsers submit an empty unnamed part for a file input left blank.
-      if (value.size === 0 && !value.name) continue;
+      if (key !== "mp-destination" && value.size === 0 && !value.name) continue;
       if (key !== "photo") {
         throw new MicropubError(
           400,

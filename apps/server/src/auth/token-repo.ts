@@ -1,9 +1,17 @@
 import { randomHex, sha256Hex } from "../crypto";
+import {
+  CURRENT_SITES,
+  grantRevisions,
+  parseSiteGrant,
+  pinnedSite,
+  type SiteGrant,
+} from "./site-grant";
 
 export interface AccessTokenRecord {
   id: string;
   userId: string;
   siteId: string | null;
+  grant?: SiteGrant;
   name: string;
   scopes: string[];
   clientId: string | null;
@@ -12,16 +20,14 @@ export interface AccessTokenRecord {
   revokedAt: string | null;
 }
 
-export type PinnedAccessTokenRecord = AccessTokenRecord & { siteId: string };
-
-export interface MintTokenInput {
+export type MintTokenInput = {
   userId: string;
-  siteId: string;
-  siteAuthRevision?: number;
   name: string;
   scopes: string[];
-  clientId?: string | null;
-}
+} & (
+  | { siteId: string; siteAuthRevision?: number; clientId?: string | null; grant?: never }
+  | { grant: SiteGrant; clientId: string }
+);
 
 export class TokenSiteChangedError extends Error {
   constructor() {
@@ -44,6 +50,7 @@ interface AccessTokenRow {
   id: string;
   user_id: string;
   site_id: string | null;
+  site_grant: string | null;
   name: string;
   scopes: string;
   client_id: string | null;
@@ -58,12 +65,26 @@ export interface TokenScopeDefinition {
 }
 
 export const TOKEN_SCOPES: readonly TokenScopeDefinition[] = [
-  { value: "create", description: "Create new posts" },
+  {
+    value: "create",
+    description:
+      "Create new posts, upload media and list media with metadata (including location when available)",
+  },
   { value: "update", description: "Edit existing posts" },
   { value: "delete", description: "Soft-delete and restore posts" },
-  { value: "media", description: "Upload and list media assets" },
-  { value: "read", description: "Read posts (q=source), config, and categories" },
-  { value: "draft", description: "Read and save draft posts, and read private posts" },
+  {
+    value: "media",
+    description: "Upload and list media with metadata (including location when available)",
+  },
+  {
+    value: "read",
+    description:
+      "Read posts, config and categories, and list media with metadata (including location when available)",
+  },
+  {
+    value: "draft",
+    description: "Include drafts and private posts when reading (requires read, create or update)",
+  },
 ] as const;
 
 export const TOKEN_SCOPE_VALUES: readonly string[] = TOKEN_SCOPES.map((scope) => scope.value);
@@ -87,10 +108,12 @@ export function normalizeScopes(raw: string | string[]): string[] {
 }
 
 function mapTokenRow(row: AccessTokenRow): AccessTokenRecord {
+  const grant = row.site_grant && parseSiteGrant(row.site_grant);
   return {
     id: row.id,
     userId: row.user_id,
     siteId: row.site_id,
+    ...(grant && { grant }),
     name: row.name,
     scopes: normalizeScopes(row.scopes),
     clientId: row.client_id,
@@ -100,7 +123,7 @@ function mapTokenRow(row: AccessTokenRow): AccessTokenRecord {
   };
 }
 
-const TOKEN_COLS = `id, user_id, site_id, name, scopes, client_id, created_at, last_used_at, revoked_at`;
+const TOKEN_COLS = `id, user_id, site_id, site_grant, name, scopes, client_id, created_at, last_used_at, revoked_at`;
 
 export class D1TokenRepository implements TokenRepository {
   constructor(private readonly db: D1Database) {}
@@ -109,10 +132,11 @@ export class D1TokenRepository implements TokenRepository {
     input: MintTokenInput,
   ): Promise<{ record: AccessTokenRecord; plaintext: string }> {
     const name = input.name.trim();
-    const siteId = input.siteId?.trim();
-    if (!siteId) {
+    const siteId = input.grant ? (pinnedSite(input.grant)?.id ?? null) : input.siteId.trim();
+    if (!input.grant && !siteId) {
       throw new Error("Token site is required");
     }
+    if (input.grant && !input.grant.sites.length) throw new TokenSiteChangedError();
     if (!name) {
       throw new Error("Token name is required");
     }
@@ -126,24 +150,30 @@ export class D1TokenRepository implements TokenRepository {
     const tokenHash = await sha256Hex(plaintext);
     const now = new Date().toISOString();
 
-    const siteAuthRevision = input.siteAuthRevision ?? null;
+    const grant =
+      !siteId && input.grant ? { mode: input.grant.mode, sites: input.grant.sites } : null;
+    const revision = input.grant ? null : (input.siteAuthRevision ?? null);
+    const guard = input.grant
+      ? CURRENT_SITES
+      : "EXISTS (SELECT 1 FROM sites WHERE id = ? AND user_id = ? AND (? IS NULL OR auth_revision = ?))";
     const result = await this.db
       .prepare(
-        `INSERT INTO access_tokens (id, user_id, site_id, name, token_hash, scopes, client_id, created_at)
-         SELECT ?, user_id, id, ?, ?, ?, ?, ? FROM sites
-         WHERE id = ? AND user_id = ? AND (? IS NULL OR auth_revision = ?)`,
+        `INSERT INTO access_tokens (id, user_id, site_id, site_grant, name, token_hash, scopes, client_id, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
       )
       .bind(
         id,
+        input.userId,
+        siteId,
+        grant ? JSON.stringify(grant) : null,
         name,
         tokenHash,
         scopes.join(" "),
         input.clientId ?? null,
         now,
-        siteId,
-        input.userId,
-        siteAuthRevision,
-        siteAuthRevision,
+        ...(input.grant
+          ? [grantRevisions(input.grant), input.userId]
+          : [siteId, input.userId, revision, revision]),
       )
       .run();
     if (result.meta.changes !== 1) throw new TokenSiteChangedError();
@@ -154,6 +184,7 @@ export class D1TokenRepository implements TokenRepository {
         id,
         userId: input.userId,
         siteId,
+        ...(grant && { grant }),
         name,
         scopes,
         clientId: input.clientId ?? null,

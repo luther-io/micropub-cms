@@ -186,7 +186,7 @@ describe("server/ISC-8, server/ISC-9, server/ISC-18: Micropub q=source list and 
       {
         name: ["Site B Post"],
         content: ["Isolated"],
-        "mp-destination": [siteB.siteUrl],
+        "mp-destination": [`http://localhost:8787/destinations/${siteB.id}`],
         published: ["2026-11-26T10:00:00Z"],
       },
       writeTokenB,

@@ -318,7 +318,7 @@ describe("server/ISC-17: per-site deploy webhook triggers and SSRF hardening", (
         headers: { Authorization: `Bearer ${quietToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           type: ["h-entry"],
-          "mp-destination": quietSite.siteUrl,
+          "mp-destination": `http://localhost:8787/destinations/${quietSite.id}`,
           properties: { content: ["No webhook site"] },
         }),
       }),

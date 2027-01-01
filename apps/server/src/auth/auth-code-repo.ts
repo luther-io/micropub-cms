@@ -1,10 +1,16 @@
 import { randomBase64Url, sha256Hex } from "../crypto";
+import {
+  CURRENT_SITES,
+  grantRevisions,
+  parseSiteGrant,
+  pinnedSite,
+  type SiteGrant,
+} from "./site-grant";
 
 export interface AuthCodeRecord {
   codeHash: string;
   userId: string;
-  siteId: string | null;
-  siteAuthRevision: number | null;
+  grant: SiteGrant;
   clientId: string;
   redirectUri: string;
   scope: string;
@@ -18,8 +24,8 @@ export interface AuthCodeRecord {
 
 export interface CreateAuthCodeInput {
   userId: string;
-  siteId: string;
-  siteAuthRevision: number;
+  grant: SiteGrant;
+  consentId: string;
   clientId: string;
   redirectUri: string;
   scope: string;
@@ -39,6 +45,7 @@ interface AuthCodeRow {
   user_id: string;
   site_id: string | null;
   site_auth_revision: number | null;
+  site_grant: string | null;
   client_id: string;
   redirect_uri: string;
   scope: string;
@@ -50,12 +57,18 @@ interface AuthCodeRow {
   created_at: string;
 }
 
-function mapAuthCodeRow(row: AuthCodeRow): AuthCodeRecord {
+function mapAuthCodeRow(row: AuthCodeRow): AuthCodeRecord | null {
+  const grant: SiteGrant | null =
+    row.site_grant !== null
+      ? parseSiteGrant(row.site_grant)
+      : row.site_id && row.site_auth_revision !== null
+        ? { mode: "selected", sites: [{ id: row.site_id, authRevision: row.site_auth_revision }] }
+        : null;
+  if (!grant) return null;
   return {
     codeHash: row.code_hash,
     userId: row.user_id,
-    siteId: row.site_id,
-    siteAuthRevision: row.site_auth_revision,
+    grant,
     clientId: row.client_id,
     redirectUri: row.redirect_uri,
     scope: row.scope,
@@ -78,18 +91,23 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
     const codeHash = await sha256Hex(code);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + (input.ttlSeconds ?? 600) * 1000).toISOString();
+    const pinned = pinnedSite(input.grant);
+    if (!input.grant.sites.length) return null;
 
     const result = await this.db
       .prepare(
         `INSERT INTO auth_codes (
           code_hash, user_id, site_id, site_auth_revision, client_id, redirect_uri, scope,
-          code_challenge, code_challenge_method, me, expires_at, created_at
+          code_challenge, code_challenge_method, me, expires_at, created_at, site_grant, consent_id
         )
-        SELECT ?, user_id, id, auth_revision, ?, ?, ?, ?, ?, ?, ?, ?
-          FROM sites WHERE id = ? AND user_id = ? AND auth_revision = ?`,
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE ${CURRENT_SITES} ON CONFLICT(consent_id) DO NOTHING`,
       )
       .bind(
         codeHash,
+        input.userId,
+        pinned?.id ?? null,
+        pinned?.authRevision ?? null,
         input.clientId,
         input.redirectUri,
         input.scope,
@@ -98,9 +116,10 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
         input.me,
         expiresAt,
         now.toISOString(),
-        input.siteId,
+        JSON.stringify(input.grant),
+        input.consentId,
+        grantRevisions(input.grant),
         input.userId,
-        input.siteAuthRevision,
       )
       .run();
 
@@ -113,29 +132,14 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
 
     const row = await this.db
       .prepare(
-        `SELECT code_hash, user_id, site_id, site_auth_revision, client_id, redirect_uri, scope,
-                code_challenge, code_challenge_method, me, expires_at, used_at, created_at
-         FROM auth_codes
-         WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,
-      )
-      .bind(codeHash, nowIso)
-      .first<AuthCodeRow>();
-
-    if (!row) return null;
-
-    const updateRes = await this.db
-      .prepare(
-        `UPDATE auth_codes
-         SET used_at = ?
-         WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,
+        `UPDATE auth_codes SET used_at = ?
+         WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
+         RETURNING code_hash, user_id, site_id, site_auth_revision, site_grant, client_id,
+                   redirect_uri, scope, code_challenge, code_challenge_method, me, expires_at, used_at, created_at`,
       )
       .bind(nowIso, codeHash, nowIso)
-      .run();
+      .first<AuthCodeRow>();
 
-    if ((updateRes.meta.changes ?? 0) !== 1) {
-      return null;
-    }
-
-    return mapAuthCodeRow({ ...row, used_at: nowIso });
+    return row ? mapAuthCodeRow(row) : null;
   }
 }
