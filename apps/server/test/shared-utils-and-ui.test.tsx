@@ -155,7 +155,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     await withEnv(
       {
         ...testEnv,
-        CMS_BUILD: { repository: "example/cms", revision: "v1.2.3" },
+        CMS_BUILD: { repository: "example/cms", revision: "v1.2.3", environment: "production" },
         CF_VERSION_METADATA: { timestamp, id: "internal-version-id", tag: "" },
       },
       async () => {
@@ -171,6 +171,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
         const footer = html.split('<footer class="site-footer">')[1]?.split("</footer>")[0];
         expect(footer).toContain('href="https://github.com/example/cms/releases/tag/v1.2.3"');
         expect(footer).toContain(">v1.2.3</a>");
+        expect(footer).not.toContain("Staging");
         expect(footer).toContain(`datetime="${timestamp}"`);
         expect(footer).toContain("15 Dec 2026 12:00:00 GMT");
         expect(footer).not.toContain("/commit/");
@@ -184,11 +185,42 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     );
   });
 
+  it("cicd/ISC-40 labels the current staging commit only in signed-in Admin", async () => {
+    const app = createApp({
+      githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
+    });
+    const { cookieHeader } = await loginViaMockGitHub(app, testEnv, "owner-code");
+    for (const revision of ["a".repeat(40), "b".repeat(40)]) {
+      await withEnv(
+        { ...testEnv, CMS_BUILD: { repository: "example/cms", revision, environment: "staging" } },
+        async () => {
+          const admin = await app.fetch(
+            new Request("http://localhost:8787/admin/sites", { headers: { Cookie: cookieHeader } }),
+            testEnv,
+          );
+          const footer = (await admin.text())
+            .split('<footer class="site-footer">')[1]
+            ?.split("</footer>")[0];
+          expect(footer).toContain(
+            `>Staging</strong> <a href="https://github.com/example/cms/commit/${revision}"`,
+          );
+          expect(footer).toContain(`>v${version}+${revision.slice(0, 7)}</a>`);
+          const login = await app.fetch(new Request("http://localhost:8787/login"), testEnv);
+          const html = await login.text();
+          expect(html).not.toContain("Staging");
+          expect(html).not.toContain("example/cms");
+          expect(html).not.toContain(revision.slice(0, 7));
+        },
+      );
+    }
+  });
+
   it("admin-ui/ISC-15 identifies manual deployments by package version and verified commit", () => {
     const revision = "abc1234" + "0".repeat(33);
     withEnv({ CMS_BUILD: { repository: "example/cms", revision } }, () => {
       const html = renderDocument(<PageShell title="Posts" showNav csrfToken="csrf-123" />);
       expect(html).not.toContain("/releases/tag/");
+      expect(html).not.toContain("Staging");
       expect(html).toContain(`href="https://github.com/example/cms/commit/${revision}"`);
       expect(html).toContain(`>v${version}+abc1234</a>`);
       expect(html).not.toContain("<time data-deployed");

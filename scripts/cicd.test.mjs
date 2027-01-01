@@ -190,9 +190,75 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     assert.match(review, /PR_REVIEWER__INLINE_KEY_ISSUES: "false"/);
   });
 
-  it("cicd/ISC-35 cicd/ISC-36 separates release and production with fork gating, least privilege, non-cancelling concurrency and Cloudflare-only runtime secrets", () => {
+  it("cicd/ISC-42 stages only successful Tests pushes to main, including release merges", () => {
+    const ci = readUtf8(".github/workflows/ci.yml");
+    const staging = readUtf8(".github/workflows/deploy-staging.yml");
+    assert.match(ci, /^name: Tests\n\non:\n  push:\n    branches: \[main\]/);
+    assert.doesNotMatch(ci, /secrets\.|environment:|release-please/);
+    assert.match(
+      staging,
+      /^on:\n  workflow_run:\n    workflows: \[Tests\]\n    types: \[completed\]\n    branches: \[main\]\n\npermissions:/m,
+    );
+    const condition = staging.match(/    if: >-\n\s+\$\{\{([\s\S]*?)\}\}/)?.[1];
+    assert.deepEqual(condition?.trim().split(/\s+&&\s+/), [
+      "!cancelled()",
+      "vars.DEPLOY_ENABLED == 'true'",
+      "github.event.workflow_run.conclusion == 'success'",
+      "github.event.workflow_run.event == 'push'",
+      "github.event.workflow_run.path == '.github/workflows/ci.yml'",
+      "github.event.workflow_run.head_repository.full_name == github.repository",
+      "github.event.workflow_run.head_branch == 'main'",
+      "github.event.workflow_run.head_sha == github.sha",
+    ]);
+    assert.match(staging, /ref: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
+    assert.match(staging, /CMS_REVISION: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
+    assert.match(staging, /CMS_ENVIRONMENT: staging/);
+    assert.match(staging, /CMS_WORKFLOW_NAME: \$\{\{ vars\.CMS_WORKFLOW_NAME \}\}/);
+    assert.match(staging, /WORKER_NAME: \$\{\{ vars\.WORKER_NAME \}\}/);
+    assert.match(staging, /SMOKE_BASE_URL: \$\{\{ vars\.SERVER_BASE_URL \}\}/);
+    assert.match(staging, /SMOKE_SITE_HANDLE: \$\{\{ vars\.SMOKE_SITE_HANDLE \}\}/);
+    assert.doesNotMatch(staging, /production|RELEASE_APP|continue-on-error|always\(\)/);
+    assert.deepEqual([...new Set(staging.match(/secrets\.\w+/g))].sort(), [
+      "secrets.CLOUDFLARE_ACCOUNT_ID",
+      "secrets.CLOUDFLARE_API_TOKEN",
+      "secrets.D1_DATABASE_ID",
+    ]);
+  });
+
+  it("cicd/ISC-42 rejects stale queued jobs and reruns before checkout under the staging lock", () => {
+    const staging = readUtf8(".github/workflows/deploy-staging.yml");
+    assert.match(
+      staging,
+      /group: deploy-staging\n      cancel-in-progress: false\n      queue: max/,
+    );
+    const guard = staging.match(
+      /shell: bash\n        run: \|\n([\s\S]*?)\n\n      - uses: actions\/checkout@/,
+    )?.[1];
+    assert.ok(guard);
+    assert.match(
+      guard,
+      /gh api "repos\/\$GITHUB_REPOSITORY\/git\/ref\/heads\/main" --jq .object.sha/,
+    );
+    const tested = "a".repeat(40);
+    for (const main of [tested, "b".repeat(40), ""]) {
+      const result = spawnSync(
+        "bash",
+        ["-c", `gh() { test -n "$MAIN" && echo "$MAIN"; }\n${guard}`],
+        {
+          env: { GITHUB_REPOSITORY: "example/cms", GITHUB_SHA: tested, MAIN: main },
+          encoding: "utf8",
+        },
+      );
+      assert.equal(result.status, main === tested ? 0 : 1, result.stderr);
+    }
+    assert.match(
+      staging,
+      /pnpm wrangler:render[\s\S]*wrangler d1 migrations apply DB --remote -c wrangler\.deploy\.jsonc[\s\S]*wrangler deploy -c wrangler\.deploy\.jsonc[\s\S]*pnpm smoke:check -- --retries 3/,
+    );
+  });
+
+  it("cicd/ISC-35 cicd/ISC-36 separates release and deployments with fork gating, least privilege, non-cancelling concurrency and Cloudflare-only runtime secrets", () => {
     assert.equal(fs.existsSync(path.join(workflowsDir, "deploy.yml")), false);
-    assert.equal(fs.existsSync(path.join(workflowsDir, "deploy-staging.yml")), false);
     const releaseYml = readUtf8(".github/workflows/release-please.yml");
     const productionYml = readUtf8(".github/workflows/deploy-production.yml");
 
@@ -201,6 +267,13 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
         file: "release-please.yml",
         content: releaseYml,
         jobs: ["release-please"],
+      },
+      {
+        file: "deploy-staging.yml",
+        content: readUtf8(".github/workflows/deploy-staging.yml"),
+        jobs: ["deploy-staging"],
+        deployJob: "deploy-staging",
+        environment: "staging",
       },
       {
         file: "deploy-production.yml",
@@ -237,20 +310,7 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
       assert.doesNotMatch(content, /SESSION_SECRET|GITHUB_CLIENT_SECRET/);
       if (!deployJob) continue;
       assert.match(content, /GITHUB_CLIENT_ID: \$\{\{ vars\.OAUTH_CLIENT_ID \}\}/);
-      assert.match(
-        content,
-        /CMS_REVISION: \$\{\{ github\.event\.release\.tag_name \|\| needs\.verify\.outputs\.resolved_sha \}\}/,
-      );
-
-      // Verify enforces origin/main ancestry, pre-automation guards, and immutable resolved_sha.
-      assert.match(content, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/main/);
-      assert.match(
-        content,
-        /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
-      );
-      assert.match(content, /git cat-file -e "\$\{TARGET_SHA\}:\$\{required\}"/);
-
-      // Deploy job enforces status-check function, timeout, verify dependency, and validated ref.
+      // Deploy jobs share the same status, timeout and serialization requirements.
       const deployMatch = content.match(
         new RegExp(`(?:^|\\n)  ${deployJob}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`),
       );
@@ -267,6 +327,27 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
       );
       assert.match(
         deployMatch[1],
+        new RegExp(
+          `environment:\\n\\s+name:\\s*${environment}[\\s\\S]*?concurrency:\\n\\s+group:\\s*${deployJob}\\n\\s+cancel-in-progress:\\s*false`,
+        ),
+        `Job ${deployJob} in ${file} must use environment ${environment} and non-cancelling concurrency`,
+      );
+      if (environment !== "production") continue;
+      assert.match(content, /CMS_ENVIRONMENT: production/);
+      assert.match(
+        content,
+        /CMS_REVISION: \$\{\{ github\.event\.release\.tag_name \|\| needs\.verify\.outputs\.resolved_sha \}\}/,
+      );
+
+      // Verify enforces origin/main ancestry, pre-automation guards, and immutable resolved_sha.
+      assert.match(content, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/main/);
+      assert.match(
+        content,
+        /resolved_sha:\s*\$\{\{\s*steps\.resolve-ref\.outputs\.resolved_sha\s*\}\}/,
+      );
+      assert.match(content, /git cat-file -e "\$\{TARGET_SHA\}:\$\{required\}"/);
+      assert.match(
+        deployMatch[1],
         /needs\.verify\.result == 'success'/,
         `Job ${deployJob} in ${file} must require verify to succeed`,
       );
@@ -279,13 +360,6 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
         deployMatch[1],
         /inputs\.ref/,
         `Job ${deployJob} in ${file} must not directly reference unvalidated inputs.ref`,
-      );
-      assert.match(
-        deployMatch[1],
-        new RegExp(
-          `environment:\\n\\s+name:\\s*${environment}[\\s\\S]*?concurrency:\\n\\s+group:\\s*${deployJob}\\n\\s+cancel-in-progress:\\s*false`,
-        ),
-        `Job ${deployJob} in ${file} must use environment ${environment} and non-cancelling concurrency`,
       );
     }
 

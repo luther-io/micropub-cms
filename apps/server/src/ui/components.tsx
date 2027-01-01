@@ -869,7 +869,12 @@ function DeploymentInfo() {
   const timestamp = metadata?.timestamp;
   return (
     <>
-      {" "}
+      {build.environment === "staging" && (
+        <>
+          {" "}
+          <strong class="tag tag-accent">Staging</strong>
+        </>
+      )}{" "}
       <a href={href} target="_blank" rel="noopener noreferrer">
         {release ? build.revision : `v${version}+${build.revision.slice(0, 7)}`}
       </a>

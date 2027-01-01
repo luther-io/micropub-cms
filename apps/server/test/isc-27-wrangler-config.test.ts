@@ -31,6 +31,23 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
     }
   });
 
+  it("cicd/ISC-40 marks staging explicitly and requires the deployed commit", () => {
+    const revision = "a".repeat(40);
+    const build = (CMS_ENVIRONMENT: string, CMS_REVISION = revision) =>
+      buildWranglerConfig({
+        ...VALID_ENV,
+        CMS_REPOSITORY: "example/cms",
+        CMS_REVISION,
+        CMS_ENVIRONMENT,
+      }).vars.CMS_BUILD;
+    for (const environment of ["staging", "production"]) {
+      expect(build(environment)).toEqual({ repository: "example/cms", revision, environment });
+    }
+    expect(() => build("staging", "v1.2.3")).toThrow(/CMS_REVISION/);
+    expect(() => build("staging", "")).toThrow(/CMS_REVISION/);
+    expect(() => build("stage")).toThrow(/CMS_ENVIRONMENT/);
+  });
+
   it("configures the optional Builds consumer without rendering verification secrets", () => {
     const config = buildWranglerConfig({
       ...VALID_ENV,
@@ -58,6 +75,24 @@ describe("cicd/ISC-27: discrete Wrangler deployment config renderer", () => {
       migrations: [{ new_sqlite_classes: ["VideoContainer"] }],
     });
     expect(() => build("yes")).toThrow(/VIDEO_ENABLED/);
+  });
+
+  it("keeps the existing Cloudflare Workflow when the Worker is renamed", () => {
+    const before = buildWranglerConfig(VALID_ENV);
+    const renamed = { ...VALID_ENV, WORKER_NAME: "renamed-worker" };
+    const after = buildWranglerConfig({
+      ...renamed,
+      CMS_WORKFLOW_NAME: before.workflows[0]!.name,
+    });
+    expect(after.name).toBe(renamed.WORKER_NAME);
+    expect(after.workflows).toEqual(before.workflows);
+    expect(after.d1_databases).toEqual(before.d1_databases);
+    expect(after.r2_buckets).toEqual(before.r2_buckets);
+    for (const CMS_WORKFLOW_NAME of ["bad/name", "x".repeat(65)]) {
+      expect(() => buildWranglerConfig({ ...renamed, CMS_WORKFLOW_NAME })).toThrow(
+        /CMS_WORKFLOW_NAME/,
+      );
+    }
   });
 
   it("reserves room for the Bluesky Workflow suffix", () => {

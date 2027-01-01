@@ -148,9 +148,11 @@ jobs:
 
       - name: Render production Wrangler config
         env:
+          CMS_ENVIRONMENT: production
           CMS_REPOSITORY: ${{ github.repository }}
           CMS_REVISION: ${{ github.event.release.tag_name || needs.verify.outputs.resolved_sha }}
           WORKER_NAME: ${{ vars.WORKER_NAME }}
+          CMS_WORKFLOW_NAME: ${{ vars.CMS_WORKFLOW_NAME }}
           D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}

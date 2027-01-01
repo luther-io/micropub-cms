@@ -8,4 +8,4 @@
 
 ## Linked Issue
 
-<!-- e.g. Closes #15 -->
+<!-- Use Refs #N for each implemented issue. Keep it open through staging. -->

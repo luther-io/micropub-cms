@@ -7,7 +7,7 @@ import type { Deployment } from "./publication/publication";
 
 export interface Bindings {
   CF_VERSION_METADATA?: WorkerVersionMetadata;
-  CMS_BUILD?: { repository: string; revision: string };
+  CMS_BUILD?: { repository: string; revision: string; environment?: "staging" | "production" };
   /** Publication checks, video conversion and bookmark titles. Renaming it would drop runs in progress. */
   BLUESKY: Workflow<
     | { postId: string; attempt: number; manual?: boolean }
