@@ -114,8 +114,8 @@ Run [end-to-end verification](https://github.com/luther-io/micropub-cms/issues/2
 - cms-auth/ISC-12 — pass locally: omitted targets followed an authorized default change, failed with an unauthorized default and used the sole remaining Site.
 - cms-auth/ISC-13 — pass locally: rejected conflicting, invalid, foreign and deleted targets, mismatched post URLs and cross-Site media keys. Rejected streamed uploads left no assets or jobs.
 - cms-auth/ISC-14 — pass locally: [manual tokens](../../apps/server/test/isc-04-07-micropub-create.test.ts) discover only their Site. Read-only access retains [draft restrictions](../../apps/server/test/isc-08-09-18-micropub-source.test.ts) and private post protections.
-- cms-auth/ISC-15 — untested
-- cms-auth/ISC-16 — untested
+- cms-auth/ISC-15 — pass locally: [Connected Apps tests](../../apps/server/test/cms-sign-in.test.ts) showed two sign-ins for the same client, each with dates, permissions and Site access. Manual tokens stayed on the Site’s Tokens page.
+- cms-auth/ISC-16 — pass locally: Admin and app revocation each disabled only the selected sign-in on its next request. The other sign-in and the build token kept working. Requests from another owner and invalid CSRF tokens failed.
 - cms-auth/ISC-17 — pass locally: [rename tests](../../apps/server/test/isc-37-rename-revoke.test.ts) kept app and manual tokens on the original Site. Pending consent and unused codes failed after handle reuse.
 - cms-auth/ISC-18 — pass locally: [deletion tests](../../apps/server/test/cms-sign-in.test.ts) preserved the remaining approved Sites and another owner’s access. With local Admin and mock GitHub sign-in, deleting the last Site disabled all Micropub tokens. Admin sign-in still worked and reusing the handle restored no access.
 - cms-auth/ISC-19 — untested

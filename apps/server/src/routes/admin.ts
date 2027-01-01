@@ -53,8 +53,10 @@ import { postVideoStates, retryConversion } from "../media/video";
 import { TYPE_PATH_PREFIXES } from "../posts/slug";
 import { missingProperty, type PostType } from "../posts/types";
 import { handleRuleError } from "../sites/handle";
+import { grantedSites } from "../sites/resolve-site";
 import { SiteEditConflictError, type SiteRecord } from "../sites/site-repo";
 import {
+  renderConnectedAppsPage,
   renderAdminMediaDeletePage,
   renderAdminMediaPage,
   renderAdminSiteEditPage,
@@ -1066,6 +1068,56 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
 
   const siteTokensPath = (handle: string) => siteViewerPath(handle, "tokens");
 
+  app.get("/admin/connected-apps", slashRedirect);
+  app.get("/admin/connected-apps/", requireAdminSession, async (c) => {
+    const { id } = c.get("sessionUser");
+    const { tokens, sites } = getAppRepos(c);
+    const [apps, owned] = await Promise.all([
+      tokens.listByUser(id, "connected"),
+      sites.listByUser(id),
+    ]);
+    const connections = apps.map((token) => ({
+      id: token.id,
+      clientId: token.clientId!,
+      approvedAt: token.approvedAt,
+      createdAt: token.createdAt,
+      lastUsedAt: token.lastUsedAt,
+      scopes: token.scopes,
+      allSites: token.grant?.mode === "all",
+      sites: grantedSites(owned, token).map(({ name, slug }) => ({ name, handle: slug })),
+    }));
+    if (prefersJson(c)) return c.json({ connections });
+    return c.html(
+      renderConnectedAppsPage({
+        connections,
+        notice: resolveNotice(takeNotice(c).get("notice")),
+        ...(await adminPageProps(c)),
+      }),
+    );
+  });
+
+  app.post(
+    "/admin/connected-apps/:id/revoke/",
+    requireAdminSession,
+    requireAdminCsrf,
+    async (c) => {
+      const user = c.get("sessionUser");
+      const { tokens } = getAppRepos(c);
+      const token = await tokens.findByIdForUser(c.req.param("id"), user.id);
+      if (!token?.clientId || !(await tokens.revoke(token.id, user.id))) {
+        return adminError(c, {
+          status: 404,
+          error: "not_found",
+          heading: "Connection not found",
+          backHref: "/admin/connected-apps/",
+          backLabel: "Back to Connected Apps",
+        });
+      }
+      if (prefersJson(c)) return c.json({ revoked: true });
+      return redirectWithNotice(c, "/admin/connected-apps/", "connection_revoked");
+    },
+  );
+
   /** Validates and mints a token for a Site, answering JSON or the site Tokens page. */
   const mintForSite = async (
     c: Context<AppEnv>,
@@ -1082,7 +1134,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
         return c.json({ error: "invalid_request", error_description: message }, 400);
       }
       const [tokens, pageProps] = await Promise.all([
-        tokenRepo.listByUser(user.id),
+        tokenRepo.listByUser(user.id, "manual"),
         adminPageProps(c),
       ]);
       return c.html(
@@ -1159,7 +1211,9 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const { tokens: tokenRepo } = getAppRepos(c);
     const site = c.get("site");
 
-    const tokens = (await tokenRepo.listByUser(user.id)).filter((t) => t.siteId === site.id);
+    const tokens = (await tokenRepo.listByUser(user.id, "manual")).filter(
+      (t) => t.siteId === site.id,
+    );
     if (prefersJson(c)) {
       return c.json({ site, tokens });
     }
@@ -1192,7 +1246,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const { tokens: tokenRepo, sites: siteRepo } = getAppRepos(c);
 
     if (prefersJson(c)) {
-      return c.json({ tokens: await tokenRepo.listByUser(user.id) });
+      return c.json({ tokens: await tokenRepo.listByUser(user.id, "manual") });
     }
 
     const sites = await siteRepo.listByUser(user.id);
@@ -1249,7 +1303,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const user = c.get("sessionUser");
     const tokenRepo = getAppRepos(c).tokens;
     const token = await tokenRepo.findByIdForUser(c.req.param("id"), user.id);
-    if (!token || !(await tokenRepo.revoke(token.id, user.id))) {
+    if (!token || token.clientId !== null || !(await tokenRepo.revoke(token.id, user.id))) {
       return tokenNotFound(c);
     }
     if (prefersJson(c)) {
@@ -1262,7 +1316,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const user = c.get("sessionUser");
     const tokenRepo = getAppRepos(c).tokens;
     const token = await tokenRepo.findByIdForUser(c.req.param("id") ?? "", user.id);
-    if (!token || !(await tokenRepo.delete(token.id, user.id))) {
+    if (!token || token.clientId !== null || !(await tokenRepo.delete(token.id, user.id))) {
       return tokenNotFound(c);
     }
     if (prefersJson(c) || c.req.method === "DELETE") {

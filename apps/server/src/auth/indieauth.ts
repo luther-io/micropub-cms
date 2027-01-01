@@ -404,6 +404,7 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
       const { plaintext, record: tokenRecord } = await tokenRepo.mintToken({
         userId: record.userId,
         grant: record.grant,
+        approvedAt: record.createdAt,
         name: `IndieAuth (${clientHost})`,
         scopes,
         clientId: record.clientId,

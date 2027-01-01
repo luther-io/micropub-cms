@@ -11,6 +11,7 @@ const NOTICE_MAP = {
   site_default_updated: { tone: "success", text: "Default site updated." },
   site_deleted: { tone: "success", text: "Site deleted." },
   token_revoked: { tone: "success", text: "Access token revoked." },
+  connection_revoked: { tone: "success", text: "App connection revoked." },
   token_deleted: { tone: "success", text: "Access token deleted." },
   logged_out: { tone: "info", text: "Signed out of this session." },
   sessions_revoked: { tone: "info", text: "Signed out of all active sessions." },

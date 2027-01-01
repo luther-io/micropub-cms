@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { D1TokenRepository } from "../src/auth/token-repo";
 import { D1UserRepository } from "../src/auth/user-repo";
 import { sha256Base64Url } from "../src/crypto";
 import type { Bindings } from "../src/env";
@@ -42,7 +43,7 @@ const photo = (...targets: string[]) => {
 };
 
 async function setup() {
-  const { cookieHeader: cookie } = await loginViaMockGitHub(app, bindings);
+  const { cookieHeader: cookie, csrfToken } = await loginViaMockGitHub(app, bindings);
   const user = (await users.findByIdentity("github", "1001"))!;
   const site = await sites.create(
     user.id,
@@ -53,7 +54,7 @@ async function setup() {
     },
     base,
   );
-  return { cookie, user, site };
+  return { cookie, csrfToken, user, site };
 }
 
 async function discover(address: string) {
@@ -221,8 +222,172 @@ async function connect(
     const config = await result.json<{ destination: { uid: string }[] }>();
     return config.destination.map((destination) => destination.uid).sort();
   };
-  return { defaults, scope, me, call, destinations, submit, exchange };
+  const revoke = () =>
+    request(`${base}/token`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "revoke", token: access_token }),
+    });
+  return { defaults, scope, me, call, destinations, submit, exchange, revoke };
 }
+
+describe("Connected Apps", () => {
+  beforeEach(async () => resetDb(bindings.DB));
+
+  const path = "/admin/connected-apps/";
+  const list = (cookie: string, accept = "text/html", url = path) =>
+    request(base + url, { headers: { Cookie: cookie, Accept: accept } });
+  const getConnections = async (cookie: string, url = path) => {
+    const response = await list(cookie, "application/json", url);
+    expect(response.status).toBe(200);
+    return (await response.json<{ connections: { id: string; allSites: boolean }[] }>())
+      .connections;
+  };
+  const post = (cookie: string, csrf: string, url: string) =>
+    request(base + url, {
+      method: "POST",
+      headers: { Cookie: cookie },
+      body: new URLSearchParams({ csrf_token: csrf }),
+    });
+  async function setupConnections() {
+    const owner = await setup();
+    const { cookie, user, site } = owner;
+    const manual = await new D1TokenRepository(bindings.DB).mintToken({
+      userId: user.id,
+      siteId: site.id,
+      name: "Website build",
+      scopes: ["read"],
+    });
+    const build = () =>
+      request(`${base}/micropub?q=config`, {
+        headers: { Authorization: `Bearer ${manual.plaintext}` },
+      });
+    const limited = await connect(cookie, siteAddress(site), site, { scope: "read create" });
+    const all = await connect(cookie, root, site);
+    return { ...owner, manual, build, limited, all };
+  }
+
+  it("cms-auth/ISC-15: shows one row per sign-in, with the approved Sites and no manual credentials", async () => {
+    const { cookie, user, site, manual } = await setupConnections();
+    await sites.create(user.id, { name: "Notes" }, base);
+    const page = await list(cookie);
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    const html = await page.text();
+    expect(html).toContain('href="/admin/connected-apps/" aria-current="page"');
+    expect(html.match(/<h2 translate="no">https:\/\/writer.example.test\/<\/h2>/g)).toHaveLength(2);
+    expect(html).toContain("All current and future Sites");
+    expect(html).toContain("Private Garden (garden)");
+    expect(html).toContain("create read");
+    expect(html).toContain("Last used:");
+    expect(html).not.toContain(manual.record.name);
+    const connections = await getConnections(cookie);
+    for (const output of [html, JSON.stringify(connections)]) {
+      expect(/mp_[a-f0-9]{48}|token_hash|tokenHash/.test(output)).toBe(false);
+      expect(output.includes(manual.record.id)).toBe(false);
+    }
+    expect(new Set(connections.map(({ id }) => id)).size).toBe(2);
+    const restricted = connections.find(({ allSites }) => !allSites)!;
+    expect(restricted).toMatchObject({
+      clientId: client.client_id,
+      scopes: ["create", "read"],
+      lastUsedAt: expect.any(String),
+      approvedAt: expect.any(String),
+      sites: [{ name: site.name, handle: site.slug }],
+    });
+    expect(html).toContain(`action="${path}${restricted.id}/revoke/"`);
+    expect(html).toContain(`commandfor="revoke-connection-${restricted.id}"`);
+    for (const url of ["/admin/tokens", `/admin/sites/${site.slug}/tokens/`]) {
+      const result = await (await list(cookie, "application/json", url)).json();
+      expect(result).toMatchObject({ tokens: [{ id: manual.record.id }] });
+    }
+    const tokens = await (
+      await list(cookie, "text/html", `/admin/sites/${site.slug}/tokens/`)
+    ).text();
+    expect(tokens).toContain(manual.record.name);
+    expect(tokens).not.toContain(restricted.id);
+  });
+
+  it("cms-auth/ISC-15: records consent time before exchange and shows only surviving selected Sites", async () => {
+    const { cookie, user, site } = await setup();
+    const other = await sites.create(user.id, { name: "Notes" }, base);
+    const { exchange } = await authorize(cookie, root, site, {
+      selection: { all_sites: [], site_id: [site.id, other.id] },
+    });
+    const approved = "2026-12-01T01:02:03.000Z";
+    await bindings.DB.prepare("UPDATE auth_codes SET created_at = ?").bind(approved).run();
+    expect((await exchange()).status).toBe(200);
+    await sites.delete(site.id, user.id);
+    await sites.create(user.id, { name: "Replacement", slug: site.slug }, base);
+    const html = await (await list(cookie)).text();
+    expect(html).toContain(`datetime="${approved}"`);
+    expect(html).toContain("Never");
+    expect(html).toContain("Notes (notes)");
+    expect(html).not.toContain("Replacement");
+    expect(html).not.toContain("All current and future Sites");
+  });
+
+  it("cms-auth/ISC-15: identifies older connections by exchange date when approval time is unknown", async () => {
+    const { cookie, user, site } = await setup();
+    const { record } = await new D1TokenRepository(bindings.DB).mintToken({
+      userId: user.id,
+      siteId: site.id,
+      name: "IndieAuth",
+      clientId: client.client_id,
+      scopes: ["read"],
+    });
+    const html = await (await list(cookie)).text();
+    expect(html).toContain(`Connected: <time datetime="${record.createdAt}"`);
+    expect(html).not.toContain("Approved:");
+  });
+
+  it.each(["Admin", "app"])(
+    "cms-auth/ISC-16: revoking through %s disables only that sign-in",
+    async (method) => {
+      const { cookie, csrfToken, limited, all, build, site } = await setupConnections();
+      const connections = await getConnections(cookie);
+      const id = connections.find(({ allSites }) => !allSites)!.id;
+      if (method === "Admin") {
+        const response = await post(cookie, csrfToken, `${path}${id}/revoke/`);
+        expect(response.status).toBe(303);
+        expect(response.headers.get("location")).toBe(path);
+      } else {
+        expect((await limited.revoke()).status).toBe(200);
+      }
+      expect((await limited.call("/micropub?q=config")).status).toBe(401);
+      expect(await all.destinations()).toEqual([uid(site)]);
+      expect((await build()).status).toBe(200);
+      expect(await (await list(cookie)).text()).not.toContain(id);
+      expect((await all.revoke()).status).toBe(200);
+      expect(await (await list(cookie)).text()).toContain("No apps connected.");
+    },
+  );
+
+  it("cms-auth/ISC-16: rejects foreign, forged and wrong-kind requests without disclosing or revoking access", async () => {
+    const { cookie, csrfToken, limited, all, manual, build, site } = await setupConnections();
+    await users.createUserWithIdentity({
+      provider: "github",
+      providerUserId: "2002",
+      username: "alice",
+    });
+    const alice = await loginViaMockGitHub(app, bindings, "alice-code");
+    const id = (await getConnections(cookie))[0]!.id;
+    const url = `${path}${id}/revoke/`;
+    expect((await list("", "application/json")).status).toBe(401);
+    expect(
+      await getConnections(alice.cookieHeader, `${path}?user_id=${manual.record.userId}`),
+    ).toEqual([]);
+    expect(await (await list(alice.cookieHeader)).text()).not.toContain(client.client_id);
+    expect((await post(alice.cookieHeader, alice.csrfToken, url)).status).toBe(404);
+    expect((await post(cookie, alice.csrfToken, url)).status).toBe(403);
+    expect((await post(cookie, "", url)).status).toBe(403);
+    expect((await post(cookie, csrfToken, `${path}${manual.record.id}/revoke/`)).status).toBe(404);
+    for (const action of ["revoke", "delete"]) {
+      expect((await post(cookie, csrfToken, `/admin/tokens/${id}/${action}`)).status).toBe(404);
+    }
+    expect(await limited.destinations()).toEqual([uid(site)]);
+    expect(await all.destinations()).toEqual([uid(site)]);
+    expect((await build()).status).toBe(200);
+  });
+});
 
 describe("IndieAuth Site and permission selection", () => {
   beforeEach(async () => resetDb(bindings.DB));
