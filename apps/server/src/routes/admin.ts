@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { GitHubOAuthClient } from "../auth/github";
+import { connectionName, CONNECTION_NAME_ERROR } from "../auth/connection-name";
 import {
   lastListPage,
   rememberList,
@@ -1079,6 +1080,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const connections = apps.map((token) => ({
       id: token.id,
       clientId: token.clientId!,
+      connectionName: token.connectionName ?? null,
       approvedAt: token.approvedAt,
       createdAt: token.createdAt,
       lastUsedAt: token.lastUsedAt,
@@ -1096,6 +1098,45 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     );
   });
 
+  const connectionNotFound = (c: Context<AppEnv>) =>
+    adminError(c, {
+      status: 404,
+      error: "not_found",
+      heading: "Connection not found",
+      backHref: "/admin/connected-apps/",
+      backLabel: "Back to Connected Apps",
+    });
+
+  app.post(
+    "/admin/connected-apps/:id/rename/",
+    requireAdminSession,
+    requireAdminCsrf,
+    async (c) => {
+      const body = c.req.header("Content-Type")?.includes("application/json")
+        ? await c.req.json<{ connection_name?: unknown }>().catch(() => null)
+        : await c.req.parseBody({ all: true });
+      const label = connectionName.safeParse(body?.connection_name);
+      if (!label.success) {
+        return adminError(c, {
+          status: 400,
+          error: "invalid_request",
+          heading: "Could not rename connection",
+          message: CONNECTION_NAME_ERROR,
+          backHref: "/admin/connected-apps/",
+          backLabel: "Back to Connected Apps",
+        });
+      }
+      const { tokens } = getAppRepos(c);
+      if (
+        !(await tokens.renameConnection(c.req.param("id"), c.get("sessionUser").id, label.data))
+      ) {
+        return connectionNotFound(c);
+      }
+      if (wantsJsonResponse(c)) return c.json({ connectionName: label.data });
+      return redirectWithNotice(c, "/admin/connected-apps/", "connection_renamed");
+    },
+  );
+
   app.post(
     "/admin/connected-apps/:id/revoke/",
     requireAdminSession,
@@ -1105,13 +1146,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       const { tokens } = getAppRepos(c);
       const token = await tokens.findByIdForUser(c.req.param("id"), user.id);
       if (!token?.clientId || !(await tokens.revoke(token.id, user.id))) {
-        return adminError(c, {
-          status: 404,
-          error: "not_found",
-          heading: "Connection not found",
-          backHref: "/admin/connected-apps/",
-          backLabel: "Back to Connected Apps",
-        });
+        return connectionNotFound(c);
       }
       if (prefersJson(c)) return c.json({ revoked: true });
       return redirectWithNotice(c, "/admin/connected-apps/", "connection_revoked");

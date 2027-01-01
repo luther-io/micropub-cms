@@ -10,6 +10,8 @@ In **Admin → Sites**, copy the **CMS sign-in address** and enter it in your ap
 
 Review the Sites and permissions before approving. **All current and future Sites** includes Sites you add later. Checking individual Sites keeps the list fixed, even if you check every Site today. If the app leaves out the sign-in address, choose the Sites yourself. Uncheck any permissions the app doesn’t need.
 
+Before selecting **Authorize application**, you can enter a **Connection name** such as “OutPost on my phone”. The name stays in the CMS. Each sign-in can have its own name, even for the same app and Site. In **Admin → Connected Apps**, choose **Rename** to change it or clear it to show the client URL as the heading again.
+
 `GET /micropub?q=config` lists each authorized Site with a permanent `uid`, a `name` and a public `url`. Send the exact `uid` as `mp-destination` for post and media requests. For example:
 
 ```json

@@ -16,6 +16,7 @@ import {
   renderDocument,
 } from "./components";
 import type { NoticeBanner } from "./notices";
+import { ConnectionNameField } from "./connected-apps";
 import { SiteViewerHeader, siteViewerPath } from "./viewer-pages";
 
 /** Filter modes for a Site's Tokens page. */
@@ -964,6 +965,7 @@ export function IndieAuthConsentPage({
               )}
               <output id="consent-scopes-error" class="field-error" />
             </fieldset>
+            <ConnectionNameField id="consent-connection-name" />
           </form>
         </div>
 
