@@ -116,8 +116,8 @@ Run [end-to-end verification](https://github.com/luther-io/micropub-cms/issues/2
 - cms-auth/ISC-14 — pass locally: [manual tokens](../../apps/server/test/isc-04-07-micropub-create.test.ts) discover only their Site. Read-only access retains [draft restrictions](../../apps/server/test/isc-08-09-18-micropub-source.test.ts) and private post protections.
 - cms-auth/ISC-15 — untested
 - cms-auth/ISC-16 — untested
-- cms-auth/ISC-17 — untested
-- cms-auth/ISC-18 — untested
+- cms-auth/ISC-17 — pass locally: [rename tests](../../apps/server/test/isc-37-rename-revoke.test.ts) kept app and manual tokens on the original Site. Pending consent and unused codes failed after handle reuse.
+- cms-auth/ISC-18 — pass locally: [deletion tests](../../apps/server/test/cms-sign-in.test.ts) preserved the remaining approved Sites and another owner’s access. With local Admin and mock GitHub sign-in, deleting the last Site disabled all Micropub tokens. Admin sign-in still worked and reusing the handle restored no access.
 - cms-auth/ISC-19 — untested
 - cms-auth/ISC-20 — untested
 - cms-auth/ISC-21 — untested

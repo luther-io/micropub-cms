@@ -106,7 +106,7 @@ function SiteFormFields({
             Short name for this site, used in its IndieAuth endpoint. Lowercase letters, digits, and
             hyphens; 2–40 characters.
             {warnHandleChange &&
-              " Changing it changes the IndieAuth endpoint: apps must sign in again and scripts need new tokens."}
+              " Changing the handle changes this Site’s sign-in address. Restart unfinished sign-ins that used the old address. Connected apps and API tokens keep working."}
           </p>
           {serverBaseUrl && (
             <p class="field-hint">

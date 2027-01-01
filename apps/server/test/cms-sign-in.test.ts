@@ -287,7 +287,22 @@ describe("IndieAuth Site and permission selection", () => {
     );
   });
 
-  it("cms-auth/ISC-8, 13: only all-Sites follows new owned Sites; access ends on deletion", async () => {
+  it("cms-auth/ISC-17: pending consent and codes depend on the original handle even when another Site was selected", async () => {
+    const { cookie, user, site } = await setup();
+    const other = await sites.create(user.id, { name: "Notes" }, base);
+    const address = siteAddress(site);
+    const pending = await consent(cookie, address, site);
+    const selection = { site_id: other.id };
+    const code = await authorize(cookie, address, site, { selection });
+    const active = await connect(cookie, address, site);
+    await sites.update(site.id, user.id, { slug: "orchard" });
+    await sites.create(user.id, { name: "Replacement", slug: site.slug }, base);
+    expect((await pending.submit(selection)).status).toBe(400);
+    expect((await code.exchange()).status).toBe(400);
+    expect(await active.destinations()).toEqual([uid(site)]);
+  });
+
+  it("cms-auth/ISC-8, 13, 18: only all-Sites follows new owned Sites; access ends on deletion", async () => {
     const { cookie, user, site } = await setup();
     const scope = "create update delete media read draft";
     const all = await connect(cookie, root, site, { scope });
@@ -340,8 +355,31 @@ describe("IndieAuth Site and permission selection", () => {
     expect((await fixed.call("/media", photo())).status).toBe(401);
     expect(await all.destinations()).toEqual([uid(third)]);
     await sites.delete(third.id, user.id);
-    await sites.create(user.id, { name: "Replacement" }, base);
+    expect((await all.call("/token")).status).toBe(401);
+    await sites.create(user.id, { name: "Replacement", slug: site.slug }, base);
+    expect((await fixed.call("/micropub?q=config")).status).toBe(401);
     expect((await all.call("/micropub?q=config")).status).toBe(401);
+  });
+
+  it("cms-auth/ISC-18: reusing a deleted handle cannot revive grants or disturb another owner", async () => {
+    const { cookie, user, site } = await setup();
+    const alice = await users.createUserWithIdentity({
+      provider: "github",
+      providerUserId: "2002",
+      username: "alice",
+    });
+    const foreign = await sites.create(alice.id, { name: "Elsewhere" }, base);
+    const login = await loginViaMockGitHub(app, bindings, "alice-code");
+    const independent = await connect(login.cookieHeader, root, foreign);
+    const limited = await connect(cookie, siteAddress(site), site);
+    const pending = await consent(cookie, siteAddress(site), site);
+    const code = await authorize(cookie, root, site);
+    await sites.delete(site.id, user.id);
+    await sites.create(user.id, { name: "Replacement", slug: site.slug }, base);
+    expect((await limited.call("/micropub?q=config")).status).toBe(401);
+    expect((await pending.submit()).status).toBe(400);
+    expect((await code.exchange()).status).toBe(400);
+    expect(await independent.destinations()).toEqual([uid(foreign)]);
   });
 
   it("cms-auth/ISC-9: renaming keeps the UID; reusing a deleted Site's domain does not", async () => {
