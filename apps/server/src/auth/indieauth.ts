@@ -15,6 +15,7 @@ import {
   renderUserProfilePage,
 } from "../ui";
 import { requireBearerToken } from "./bearer";
+import { connectionName, CONNECTION_NAME_ERROR } from "./connection-name";
 import { authorizedSites } from "../sites/resolve-site";
 import {
   getSessionUser,
@@ -220,6 +221,10 @@ async function finalizeConsent(
     return indieAuthErrorResponse(c, 400, "invalid_request", "PKCE S256 is required");
   }
 
+  const label = connectionName.safeParse(body.connection_name ?? "");
+  if (!label.success) {
+    return indieAuthErrorResponse(c, 400, "invalid_request", CONNECTION_NAME_ERROR);
+  }
   const selection = selectedGrant(csrf, body);
   if (!selection) {
     return indieAuthErrorResponse(
@@ -257,6 +262,7 @@ async function finalizeConsent(
   const grant = await authCodeRepo.createCode({
     userId: user.id,
     grant: selection,
+    connectionName: label.data,
     consentId: csrf.consentId,
     clientId,
     redirectUri,
@@ -405,6 +411,7 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
         userId: record.userId,
         grant: record.grant,
         approvedAt: record.createdAt,
+        connectionName: record.connectionName,
         name: `IndieAuth (${clientHost})`,
         scopes,
         clientId: record.clientId,

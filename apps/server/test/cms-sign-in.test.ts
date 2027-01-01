@@ -146,7 +146,7 @@ async function authorize(
   site: SiteRecord,
   options: ConsentOptions = {},
 ) {
-  const { endpoints, submit, defaults } = await consent(cookie, address, site, options);
+  const { endpoints, submit, defaults, html } = await consent(cookie, address, site, options);
   const approval = await submit(options.selection);
   expect(approval.status).toBe(302);
   const callback = new URL(approval.headers.get("location")!);
@@ -166,7 +166,7 @@ async function authorize(
         ...changes,
       }),
     });
-  return { endpoints, exchange, submit, defaults };
+  return { endpoints, exchange, submit, defaults, html, callback };
 }
 
 async function signIn(cookie: string, address: string, site: SiteRecord) {
@@ -239,14 +239,17 @@ describe("Connected Apps", () => {
   const getConnections = async (cookie: string, url = path) => {
     const response = await list(cookie, "application/json", url);
     expect(response.status).toBe(200);
-    return (await response.json<{ connections: { id: string; allSites: boolean }[] }>())
-      .connections;
+    return (
+      await response.json<{
+        connections: { id: string; allSites: boolean; connectionName: string | null }[];
+      }>()
+    ).connections;
   };
-  const post = (cookie: string, csrf: string, url: string) =>
+  const post = (cookie: string, csrf: string, url: string, fields: Record<string, string> = {}) =>
     request(base + url, {
       method: "POST",
       headers: { Cookie: cookie },
-      body: new URLSearchParams({ csrf_token: csrf }),
+      body: new URLSearchParams({ csrf_token: csrf, ...fields }),
     });
   async function setupConnections() {
     const owner = await setup();
@@ -265,6 +268,79 @@ describe("Connected Apps", () => {
     const all = await connect(cookie, root, site);
     return { ...owner, manual, build, limited, all };
   }
+
+  it.each(["CMS", "Site"])(
+    "cms-auth/ISC-15: names the first connection during %s approval without sharing the name with the client",
+    async (start) => {
+      const { cookie, site } = await setup();
+      const address = start === "CMS" ? root : siteAddress(site);
+      const name = "Writer on my phone";
+      const { html, callback, exchange } = await authorize(cookie, address, site, {
+        selection: { connection_name: `  ${name}  ` },
+      });
+      expect(html).toContain("Connection name (optional)");
+      expect(html).toContain('name="connection_name"');
+      expect(callback.searchParams.has("connection_name")).toBe(false);
+      const response = await exchange({ connection_name: "Client override" });
+      expect(response.status).toBe(200);
+      const result = await response.json<{ access_token: string }>();
+      expect(JSON.stringify(result).includes(name)).toBe(false);
+      const lookup = await request(`${base}/token`, {
+        headers: { Authorization: `Bearer ${result.access_token}` },
+      });
+      expect(lookup.status).toBe(200);
+      expect((await lookup.text()).includes(name)).toBe(false);
+      expect(await getConnections(cookie)).toMatchObject([
+        { connectionName: name, clientId: client.client_id },
+      ]);
+      const page = await (await list(cookie)).text();
+      expect(page).toContain(`<h2 translate="no">${name}</h2>`);
+      expect(page).toContain(`Revoke “${name}”?`);
+      expect(page).toContain(`Disconnect ${client.client_id}`);
+      expect(page).toContain(`value="${name}"`);
+    },
+  );
+
+  it("cms-auth/ISC-15: renames and clears one sign-in independently without changing access", async () => {
+    const { cookie, csrfToken, limited, all, build, site } = await setupConnections();
+    const original = await getConnections(cookie);
+    const restricted = original.find(({ allSites }) => !allSites)!;
+    const url = `${path}${restricted.id}/rename/`;
+    const rename = (name: string) => post(cookie, csrfToken, url, { connection_name: name });
+    const initial = await (await list(cookie)).text();
+    expect(initial).toContain(`commandfor="rename-connection-${restricted.id}"`);
+    expect(initial).toContain(`action="${url}"`);
+    const name = 'Phone <work> & "travel"';
+    const response = await rename(name);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(path);
+    expect(await getConnections(cookie)).toEqual(
+      original.map((entry) =>
+        entry.id === restricted.id ? { ...entry, connectionName: name } : entry,
+      ),
+    );
+    const page = await (await list(cookie)).text();
+    expect(page).toContain("Phone &lt;work&gt; &amp; &quot;travel&quot;");
+    expect(page).not.toContain("<work>");
+    expect((await rename("   ")).status).toBe(303);
+    expect(await getConnections(cookie)).toEqual(original);
+    expect(await limited.destinations()).toEqual([uid(site)]);
+    expect(await all.destinations()).toEqual([uid(site)]);
+    expect((await build()).status).toBe(200);
+  });
+
+  it("cms-auth/ISC-15: rejects malformed names on consent and rename without changing a connection", async () => {
+    const { cookie, csrfToken, site } = await setupConnections();
+    const before = await getConnections(cookie);
+    const url = `${path}${before[0]!.id}/rename/`;
+    const { submit } = await consent(cookie, root, site);
+    for (const connection_name of ["x".repeat(81), "Two\nlines"]) {
+      expect((await submit({ connection_name })).status).toBe(400);
+      expect((await post(cookie, csrfToken, url, { connection_name })).status).toBe(400);
+    }
+    expect((await post(cookie, csrfToken, url)).status).toBe(400);
+    expect(await getConnections(cookie)).toEqual(before);
+  });
 
   it("cms-auth/ISC-15: shows one row per sign-in, with the approved Sites and no manual credentials", async () => {
     const { cookie, user, site, manual } = await setupConnections();
@@ -353,6 +429,9 @@ describe("Connected Apps", () => {
         expect((await limited.revoke()).status).toBe(200);
       }
       expect((await limited.call("/micropub?q=config")).status).toBe(401);
+      expect(
+        (await post(cookie, csrfToken, `${path}${id}/rename/`, { connection_name: "Gone" })).status,
+      ).toBe(404);
       expect(await all.destinations()).toEqual([uid(site)]);
       expect((await build()).status).toBe(200);
       expect(await (await list(cookie)).text()).not.toContain(id);
@@ -380,6 +459,16 @@ describe("Connected Apps", () => {
     expect((await post(cookie, alice.csrfToken, url)).status).toBe(403);
     expect((await post(cookie, "", url)).status).toBe(403);
     expect((await post(cookie, csrfToken, `${path}${manual.record.id}/revoke/`)).status).toBe(404);
+    const rename = `${path}${id}/rename/`;
+    const fields = { connection_name: "Unwanted" };
+    expect((await post(alice.cookieHeader, alice.csrfToken, rename, fields)).status).toBe(404);
+    expect((await post(cookie, alice.csrfToken, rename, fields)).status).toBe(403);
+    expect(
+      (await post(cookie, csrfToken, `${path}${manual.record.id}/rename/`, fields)).status,
+    ).toBe(404);
+    expect((await getConnections(cookie)).every((entry) => entry.connectionName === null)).toBe(
+      true,
+    );
     for (const action of ["revoke", "delete"]) {
       expect((await post(cookie, csrfToken, `/admin/tokens/${id}/${action}`)).status).toBe(404);
     }

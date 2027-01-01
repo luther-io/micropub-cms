@@ -16,6 +16,7 @@ export interface AccessTokenRecord {
   scopes: string[];
   clientId: string | null;
   approvedAt?: string;
+  connectionName?: string | null;
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -27,7 +28,7 @@ export type MintTokenInput = {
   scopes: string[];
 } & (
   | { siteId: string; siteAuthRevision?: number; clientId?: string | null; grant?: never }
-  | { grant: SiteGrant; clientId: string; approvedAt?: string }
+  | { grant: SiteGrant; clientId: string; approvedAt?: string; connectionName?: string | null }
 );
 
 export class TokenSiteChangedError extends Error {
@@ -41,6 +42,7 @@ export interface TokenRepository {
   listByUser(userId: string, kind: "manual" | "connected"): Promise<AccessTokenRecord[]>;
   findByIdForUser(id: string, userId: string): Promise<AccessTokenRecord | null>;
   findActiveByPlaintext(plaintext: string): Promise<AccessTokenRecord | null>;
+  renameConnection(id: string, userId: string, name: string | null): Promise<boolean>;
   revoke(id: string, userId: string): Promise<boolean>;
   revokeByPlaintext(plaintext: string): Promise<boolean>;
   delete(id: string, userId: string): Promise<boolean>;
@@ -56,6 +58,7 @@ interface AccessTokenRow {
   scopes: string;
   client_id: string | null;
   approved_at: string | null;
+  connection_name: string | null;
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
@@ -120,13 +123,14 @@ function mapTokenRow(row: AccessTokenRow): AccessTokenRecord {
     scopes: normalizeScopes(row.scopes),
     clientId: row.client_id,
     approvedAt: row.approved_at ?? undefined,
+    connectionName: row.connection_name ?? undefined,
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     revokedAt: row.revoked_at,
   };
 }
 
-const TOKEN_COLS = `id, user_id, site_id, site_grant, name, scopes, client_id, approved_at, created_at, last_used_at, revoked_at`;
+const TOKEN_COLS = `id, user_id, site_id, site_grant, name, scopes, client_id, approved_at, connection_name, created_at, last_used_at, revoked_at`;
 
 export class D1TokenRepository implements TokenRepository {
   constructor(private readonly db: D1Database) {}
@@ -157,13 +161,14 @@ export class D1TokenRepository implements TokenRepository {
       !siteId && input.grant ? { mode: input.grant.mode, sites: input.grant.sites } : null;
     const revision = input.grant ? null : (input.siteAuthRevision ?? null);
     const approvedAt = input.grant ? input.approvedAt : undefined;
+    const connectionName = input.grant ? input.connectionName : undefined;
     const guard = input.grant
       ? CURRENT_SITES
       : "EXISTS (SELECT 1 FROM sites WHERE id = ? AND user_id = ? AND (? IS NULL OR auth_revision = ?))";
     const result = await this.db
       .prepare(
-        `INSERT INTO access_tokens (id, user_id, site_id, site_grant, name, token_hash, scopes, client_id, created_at, approved_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+        `INSERT INTO access_tokens (id, user_id, site_id, site_grant, name, token_hash, scopes, client_id, created_at, approved_at, connection_name)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
       )
       .bind(
         id,
@@ -176,6 +181,7 @@ export class D1TokenRepository implements TokenRepository {
         input.clientId ?? null,
         now,
         approvedAt ?? null,
+        connectionName ?? null,
         ...(input.grant
           ? [grantRevisions(input.grant), input.userId]
           : [siteId, input.userId, revision, revision]),
@@ -194,6 +200,7 @@ export class D1TokenRepository implements TokenRepository {
         scopes,
         clientId: input.clientId ?? null,
         approvedAt,
+        connectionName,
         createdAt: now,
         lastUsedAt: null,
         revokedAt: null,
@@ -230,6 +237,17 @@ export class D1TokenRepository implements TokenRepository {
       .bind(tokenHash)
       .first<AccessTokenRow>();
     return row ? mapTokenRow(row) : null;
+  }
+
+  async renameConnection(id: string, userId: string, name: string | null): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE access_tokens SET connection_name = ?
+         WHERE id = ? AND user_id = ? AND client_id IS NOT NULL AND revoked_at IS NULL`,
+      )
+      .bind(name, id, userId)
+      .run();
+    return result.meta.changes === 1;
   }
 
   async revoke(id: string, userId: string): Promise<boolean> {

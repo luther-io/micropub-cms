@@ -6,7 +6,7 @@ I can connect a writing app to my CMS with one address, however many Sites I man
 
 If I only use an app for one Site, I can enter that Site’s address and see just that Site selected. If I have no Sites yet, I can create my first one in the browser and pick up where I left off.
 
-I can see what each connected app can do and revoke one connection without interrupting the others. My Site builds have separate credentials.
+I can name each connection when I approve it and change the name later. I can see what each connected app can do and revoke one connection without interrupting the others. My Site builds have separate credentials.
 
 **Why:** Today I have to look up a separate sign-in address for each Site. My app also identifies me by that Site’s handle, so changing the handle changes who the app thinks I am.
 
@@ -27,6 +27,7 @@ I can see what each connected app can do and revoke one connection without inter
 - 2026-12-31 — Return a permanent Site URL as `uid`, alongside `name` and the public `url`. A client sends that UID as `mp-destination`. The request takes precedence over the Admin default.
 - 2027-01-01 — Build each UID from the configured CMS base URL and `/destinations/{site-id}`. Match it exactly. A public URL can be reused by another Site, so clients must refresh older configurations before publishing. Keep the public URL separate from the loader’s `MPCMS_SITE` in Admin.
 - 2026-12-31 — Show each authorization separately in Connected Apps. Keep manually created API tokens on the individual Site. Changing a handle invalidates pending requests using the old handle and preserves issued tokens.
+- 2027-01-01 — Let the owner give each sign-in an optional private name on the approval screen. Allow renaming and clearing it in Connected Apps. Keep the original client URL visible in the list and revocation prompt.
 - 2026-12-31 — Deleting a Site removes its access. Revoke a restricted token when its final authorized Site disappears. When the owner deletes their last Site, revoke all their Micropub tokens, including all-Sites authorizations. Keep the CMS account.
 - 2026-12-31 — Start fresh at rollout. Invalidate existing Micropub access tokens and prevent pending codes from restoring the old grants. Reconnect apps and replace build credentials. The [Astro loader](https://github.com/luther-io/astro-micropub-loader/blob/main/src/index.ts#L79-L85) matches `MPCMS_SITE` to `uid`; supply the new destination URL and a fresh `MPCMS_TOKEN`.
 - 2026-12-31 — At rollout these decisions supersede the [Admin UI](./admin-ui.md#decisions) rules for app access, handle changes and `MPCMS_SITE`. Manual tokens remain Site-specific. Keep the public URL visible separately from the loader’s destination.
@@ -83,7 +84,7 @@ For [Site selection and consent](https://github.com/luther-io/micropub-cms/issue
 ### Managing connections and reconnecting builds
 
 - **cms-auth/ISC-14** — A manually issued API token operates only on its Site. — eval: test: confirm Site-only management, discovery and requests with a replacement read-only token and a second Site.
-- **cms-auth/ISC-15** — Connected Apps shows one entry per authorization with client, authorization date, last activity, permissions and Site access. — eval: test: authorize the same client twice and check both records independently.
+- **cms-auth/ISC-15** — Connected Apps shows one entry per authorization with an optional owner-chosen name, client, authorization date, last activity, permissions and Site access. — eval: test: name two sign-ins for the same client during consent. Rename and clear one, verify the other is unchanged and confirm the app never receives the name.
 - **cms-auth/ISC-16** — Revoking one connection immediately disables just its token. — eval: test: revoke through Admin and through the token endpoint; verify the other connection and build token still work.
 - **cms-auth/ISC-17** — A handle change blocks unfinished sign-ins using the old handle while established connections still work. — eval: test: rename between consent and exchange, reuse the handle and check issued app and manual tokens.
 - **cms-auth/ISC-18** — Deletion preserves access to remaining approved Sites and revokes every token left with no Sites. — eval: test: delete Sites in sequence under restricted, all-Sites and manual tokens; adding another Site cannot revive a revoked token.
@@ -114,7 +115,7 @@ Run [end-to-end verification](https://github.com/luther-io/micropub-cms/issues/2
 - cms-auth/ISC-12 — pass locally: omitted targets followed an authorized default change, failed with an unauthorized default and used the sole remaining Site.
 - cms-auth/ISC-13 — pass locally: rejected conflicting, invalid, foreign and deleted targets, mismatched post URLs and cross-Site media keys. Rejected streamed uploads left no assets or jobs.
 - cms-auth/ISC-14 — pass locally: [manual tokens](../../apps/server/test/isc-04-07-micropub-create.test.ts) discover only their Site. Read-only access retains [draft restrictions](../../apps/server/test/isc-08-09-18-micropub-source.test.ts) and private post protections.
-- cms-auth/ISC-15 — pass locally: [Connected Apps tests](../../apps/server/test/cms-sign-in.test.ts) showed two sign-ins for the same client, each with dates, permissions and Site access. Manual tokens stayed on the Site’s Tokens page.
+- cms-auth/ISC-15 — pass locally: [Connected Apps tests](../../apps/server/test/cms-sign-in.test.ts) covered naming at approval from either address, independent renaming and clearing, client URL visibility and private names. Two sign-ins for the same client showed separate dates, permissions and Site access. Manual tokens stayed on the Site’s Tokens page.
 - cms-auth/ISC-16 — pass locally: Admin and app revocation each disabled only the selected sign-in on its next request. The other sign-in and the build token kept working. Requests from another owner and invalid CSRF tokens failed.
 - cms-auth/ISC-17 — pass locally: [rename tests](../../apps/server/test/isc-37-rename-revoke.test.ts) kept app and manual tokens on the original Site. Pending consent and unused codes failed after handle reuse.
 - cms-auth/ISC-18 — pass locally: [deletion tests](../../apps/server/test/cms-sign-in.test.ts) preserved the remaining approved Sites and another owner’s access. With local Admin and mock GitHub sign-in, deleting the last Site disabled all Micropub tokens. Admin sign-in still worked and reusing the handle restored no access.

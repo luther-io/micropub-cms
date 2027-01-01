@@ -1,5 +1,13 @@
+import { CONNECTION_NAME_LIMIT } from "../auth/connection-name";
 import type { AccessTokenRecord } from "../auth/token-repo";
-import { ConfirmDialog, ConfirmTriggerButton, PageShell, renderDocument } from "./components";
+import {
+  AdminDialog,
+  ConfirmDialog,
+  ConfirmTriggerButton,
+  DialogClose,
+  PageShell,
+  renderDocument,
+} from "./components";
 import type { NoticeBanner } from "./notices";
 
 type Connection = Pick<
@@ -7,12 +15,37 @@ type Connection = Pick<
   "id" | "scopes" | "approvedAt" | "createdAt" | "lastUsedAt"
 > & {
   clientId: string;
+  connectionName: string | null;
   allSites: boolean;
   sites: { name: string; handle: string }[];
 };
 
+export function ConnectionNameField({ id, value }: { id: string; value?: string | null }) {
+  return (
+    <div class="field">
+      <label htmlFor={id}>Connection name (optional)</label>
+      <input
+        id={id}
+        type="text"
+        name="connection_name"
+        value={value ?? ""}
+        placeholder="Writing app on my phone"
+        autocomplete="off"
+        maxlength={CONNECTION_NAME_LIMIT}
+        aria-describedby={`${id}-hint`}
+      />
+      <p class="field-hint" id={`${id}-hint`}>
+        {value
+          ? "Clear the name to use the client URL again."
+          : "Give this sign-in a name you’ll recognize in Connected Apps."}
+      </p>
+    </div>
+  );
+}
+
 function ConnectionRow({ app, csrfToken }: { app: Connection; csrfToken: string }) {
   const dialogId = `revoke-connection-${app.id}`;
+  const renameId = `rename-connection-${app.id}`;
   const date = app.approvedAt ?? app.createdAt;
   const timestamp = new Date(date).toUTCString();
   const access = app.allSites
@@ -22,7 +55,12 @@ function ConnectionRow({ app, csrfToken }: { app: Connection; csrfToken: string 
     <li class="token-item">
       <div class="token-item-header">
         <div class="token-item-main">
-          <h2 translate="no">{app.clientId}</h2>
+          <h2 translate="no">{app.connectionName ?? app.clientId}</h2>
+          {app.connectionName && (
+            <div class="token-meta-row" translate="no">
+              {app.clientId}
+            </div>
+          )}
           <div class="token-meta-row">
             <span>Access: {access}</span>
             <span>
@@ -49,12 +87,29 @@ function ConnectionRow({ app, csrfToken }: { app: Connection; csrfToken: string 
           </div>
         </div>
         <div class="actions">
+          <ConfirmTriggerButton dialogId={renameId} label="Rename" variant="secondary" />
           <ConfirmTriggerButton dialogId={dialogId} label="Revoke" variant="secondary" />
         </div>
       </div>
+      <AdminDialog id={renameId} title="Rename connection">
+        <p translate="no">{app.clientId}</p>
+        <p class="muted">
+          {timestamp} · {access}
+        </p>
+        <form method="post" action={`/admin/connected-apps/${app.id}/rename/`} class="stack-sm">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <ConnectionNameField id={`${renameId}-input`} value={app.connectionName} />
+          <div class="actions">
+            <DialogClose id={renameId} />
+            <button type="submit" class="btn btn-primary">
+              Save name
+            </button>
+          </div>
+        </form>
+      </AdminDialog>
       <ConfirmDialog
         id={dialogId}
-        title="Revoke this connection?"
+        title={app.connectionName ? `Revoke “${app.connectionName}”?` : "Revoke this connection?"}
         description={`Disconnect ${app.clientId} (${timestamp}) now? Access: ${access}. Other sign-ins and Site tokens will keep working.`}
         action={`/admin/connected-apps/${app.id}/revoke/`}
         csrfToken={csrfToken}

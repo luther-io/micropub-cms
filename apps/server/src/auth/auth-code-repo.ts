@@ -11,6 +11,7 @@ export interface AuthCodeRecord {
   codeHash: string;
   userId: string;
   grant: SiteGrant;
+  connectionName: string | null;
   clientId: string;
   redirectUri: string;
   scope: string;
@@ -26,6 +27,7 @@ export interface CreateAuthCodeInput {
   userId: string;
   grant: SiteGrant;
   consentId: string;
+  connectionName?: string | null;
   clientId: string;
   redirectUri: string;
   scope: string;
@@ -47,6 +49,7 @@ interface AuthCodeRow {
   site_auth_revision: number | null;
   site_grant: string | null;
   client_id: string;
+  connection_name: string | null;
   redirect_uri: string;
   scope: string;
   code_challenge: string;
@@ -70,6 +73,7 @@ function mapAuthCodeRow(row: AuthCodeRow): AuthCodeRecord | null {
     userId: row.user_id,
     grant,
     clientId: row.client_id,
+    connectionName: row.connection_name,
     redirectUri: row.redirect_uri,
     scope: row.scope,
     codeChallenge: row.code_challenge,
@@ -98,9 +102,9 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
       .prepare(
         `INSERT INTO auth_codes (
           code_hash, user_id, site_id, site_auth_revision, client_id, redirect_uri, scope,
-          code_challenge, code_challenge_method, me, expires_at, created_at, site_grant, consent_id
+          code_challenge, code_challenge_method, me, expires_at, created_at, site_grant, consent_id, connection_name
         )
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE ${CURRENT_SITES} ON CONFLICT(consent_id) DO NOTHING`,
       )
       .bind(
@@ -118,6 +122,7 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
         now.toISOString(),
         JSON.stringify(input.grant),
         input.consentId,
+        input.connectionName ?? null,
         grantRevisions(input.grant),
         input.userId,
       )
@@ -134,7 +139,7 @@ export class D1AuthCodeRepository implements AuthCodeRepository {
       .prepare(
         `UPDATE auth_codes SET used_at = ?
          WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
-         RETURNING code_hash, user_id, site_id, site_auth_revision, site_grant, client_id,
+         RETURNING code_hash, user_id, site_id, site_auth_revision, site_grant, client_id, connection_name,
                    redirect_uri, scope, code_challenge, code_challenge_method, me, expires_at, used_at, created_at`,
       )
       .bind(nowIso, codeHash, nowIso)
