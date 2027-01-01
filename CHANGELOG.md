@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.33](https://github.com/luther-io/micropub-cms/compare/v0.0.32...v0.0.33) (2027-01-01)
+
+
+### Features
+
+* **admin:** list and revoke individual app connections ([#265](https://github.com/luther-io/micropub-cms/issues/265)) ([03aff3f](https://github.com/luther-io/micropub-cms/commit/03aff3ffaba6115414b1df3318dfc4f7053e4994)), refs [#242](https://github.com/luther-io/micropub-cms/issues/242)
+* **admin:** name app connections at approval and rename them later ([#266](https://github.com/luther-io/micropub-cms/issues/266)) ([06fa131](https://github.com/luther-io/micropub-cms/commit/06fa1317c0fd52a81175bc0b591ba62a77f9deb6)), refs [#242](https://github.com/luther-io/micropub-cms/issues/242)
+
+
+### Bug Fixes
+
+* **auth:** keep app and API tokens working after a Site handle change ([#263](https://github.com/luther-io/micropub-cms/issues/263)) ([3ad4b77](https://github.com/luther-io/micropub-cms/commit/3ad4b7763d24bb3baac1f7ef575a80857cf10f4e)), refs [#244](https://github.com/luther-io/micropub-cms/issues/244)
+
 ## [0.0.32](https://github.com/luther-io/micropub-cms/compare/v0.0.31...v0.0.32) (2027-01-01)
 
 
