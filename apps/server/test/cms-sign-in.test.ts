@@ -507,6 +507,26 @@ describe("IndieAuth Site and permission selection", () => {
     await check(other);
   });
 
+  it("discloses media metadata and rejects draft access without a post-reading scope", async () => {
+    const { cookie, site } = await setup();
+    for (const scope of ["read", "create"]) {
+      const { html, submit } = await consent(cookie, root, site, { scope: `${scope} draft` });
+      expect(html).toContain("list media with metadata (including location when available)");
+      expect(html).toContain("requires read, create or update");
+      const response = await submit({ scope: "draft" });
+      expect(response.status).toBe(400);
+      expect(response.headers.has("location")).toBe(false);
+    }
+    const query = await authQuery(root);
+    query.set("scope", "draft");
+    expect((await request(`${base}/auth?${query}`, { headers: { Cookie: cookie } })).status).toBe(
+      400,
+    );
+    expect(await bindings.DB.prepare("SELECT 1 FROM auth_codes").first()).toBeNull();
+    const grant = await connect(cookie, root, site, { scope: "read draft" });
+    expect(grant.scope).toBe("read draft");
+  });
+
   it("cms-auth/ISC-26: rejects empty, conflicting, forged and unrequested selections", async () => {
     const { cookie, user, site } = await setup();
     const alice = await users.createUserWithIdentity({

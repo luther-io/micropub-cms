@@ -127,6 +127,10 @@ function indieAuthErrorResponse(
   );
 }
 
+function missingDraftPrerequisite(scopes: readonly string[]) {
+  return scopes.includes("draft") && !scopes.some((s) => ["read", "create", "update"].includes(s));
+}
+
 function selectedGrant(csrf: ConsentCsrfPayload, body: Record<string, unknown>): SiteGrant | null {
   const origin = csrf.sites.find(({ id }) => id === csrf.originId);
   if (csrf.handle) {
@@ -238,6 +242,14 @@ async function finalizeConsent(
         ? "Select at least one scope to authorize."
         : "Select only permissions requested by the app.",
       "Invalid scope selection",
+    );
+  }
+  if (missingDraftPrerequisite(parsedScopes)) {
+    return indieAuthErrorResponse(
+      c,
+      400,
+      "invalid_scope",
+      "Draft access requires read, create or update.",
     );
   }
   const scope = parsedScopes.join(" ");
@@ -519,6 +531,14 @@ export function createIndieAuthRoutes(): Hono<AppEnv> {
     const scopes = normalizeScopes(c.req.query("scope") ?? DEFAULT_INDIEAUTH_SCOPE).filter(
       (scope) => SUPPORTED_TOKEN_SCOPES.has(scope),
     );
+    if (missingDraftPrerequisite(scopes)) {
+      return indieAuthErrorResponse(
+        c,
+        400,
+        "invalid_scope",
+        "Draft access requires read, create or update.",
+      );
+    }
     if (!scopes.length) {
       return indieAuthErrorResponse(
         c,

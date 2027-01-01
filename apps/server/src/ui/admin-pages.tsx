@@ -960,7 +960,6 @@ export function IndieAuthConsentPage({
               {scopes.some((s) => s === "create" || s === "update") && (
                 <p class="muted">
                   Creating or editing posts also allows reading drafts and private posts.
-                  {scopes.includes("create") && " Creating posts also allows media uploads."}
                 </p>
               )}
               <output id="consent-scopes-error" class="field-error" />

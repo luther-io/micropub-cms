@@ -65,12 +65,26 @@ export interface TokenScopeDefinition {
 }
 
 export const TOKEN_SCOPES: readonly TokenScopeDefinition[] = [
-  { value: "create", description: "Create new posts" },
+  {
+    value: "create",
+    description:
+      "Create new posts, upload media and list media with metadata (including location when available)",
+  },
   { value: "update", description: "Edit existing posts" },
   { value: "delete", description: "Soft-delete and restore posts" },
-  { value: "media", description: "Upload and list media assets" },
-  { value: "read", description: "Read posts (q=source), config, and categories" },
-  { value: "draft", description: "Read and save draft posts, and read private posts" },
+  {
+    value: "media",
+    description: "Upload and list media with metadata (including location when available)",
+  },
+  {
+    value: "read",
+    description:
+      "Read posts, config and categories, and list media with metadata (including location when available)",
+  },
+  {
+    value: "draft",
+    description: "Include drafts and private posts when reading (requires read, create or update)",
+  },
 ] as const;
 
 export const TOKEN_SCOPE_VALUES: readonly string[] = TOKEN_SCOPES.map((scope) => scope.value);
