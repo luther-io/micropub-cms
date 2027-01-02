@@ -28,6 +28,8 @@ Before I authorize a release, I can see which tickets passed testing and what ch
 
 2027-01-01 — The owner merges the Release Please PR or explicitly authorizes an agent to merge it. Keep production verification, reviewer approval, migrations and smoke checks. The owner's deployment approval signs off the listed tickets. Mark them **Done** only after the deployment succeeds and link the release.
 
+2027-01-02 — Verify the public footer during staging and production smoke checks. The build can be identified before sign-in.
+
 ## Ideal State Criteria
 
 - **cicd/ISC-35** — CI and Release Please run independently on `main`. — eval: test: inspect [workflow tests](../../scripts/cicd.test.mjs) and the merge’s Actions runs. Release Please uses the release environment and GitHub App token without Cloudflare credentials.
@@ -38,7 +40,7 @@ Before I authorize a release, I can see which tickets passed testing and what ch
 ### Staging
 
 - **cicd/ISC-39** — I can sign in at the same staging address between deployments. — eval: question set: does HTTPS work before and after a deploy? Does GitHub sign-in return to that host? Do discovery and media links stay on staging?
-- **cicd/ISC-40** — I can tell which staging build I’m using. — eval: test: check the staging label and commit in signed-in Admin after a `main` deploy. Confirm production has no staging label.
+- **cicd/ISC-40** — I can tell which build I’m using before signing in. — eval: test: compare the home page footer with the deployed commit or release tag in CI. Check that `/login` and Admin show the same version and only staging displays the staging label.
 - **cicd/ISC-41** — Staging activity stays separate from production. — eval: test: compare resource bindings without printing secrets. Create a synthetic post and upload on staging. Verify only staging data and storage change and no production integration fires.
 - **cicd/ISC-42** — Each successful `main` merge updates staging automatically. — eval: test: follow a passing merge through staging migrations, deploy and `pnpm smoke:check`. Include a release merge. Failed or cancelled CI cannot deploy, and a late run cannot overwrite a newer merge.
 
@@ -49,6 +51,6 @@ Before I authorize a release, I can see which tickets passed testing and what ch
 - cicd/ISC-37 — pass: the [default branch ruleset](https://github.com/luther-io/micropub-cms/rules/28334056) requires `tests_before_deploy` and resolved conversations. [CI](../../.github/workflows/ci.yml) runs independently of Copilot.
 - cicd/ISC-38 — the [manual run](https://github.com/luther-io/micropub-cms/actions/runs/49528644156) reviewed [PR #179](https://github.com/luther-io/micropub-cms/pull/179) as a draft. After enabling the [owner-only workflow policy](https://github.com/luther-io/micropub-cms/settings/actions/rules/33547), the [ready-for-review run](https://github.com/luther-io/micropub-cms/actions/runs/49531190024) updated the [same review](https://github.com/luther-io/micropub-cms/pull/179#issuecomment-7733204697). Both runs used Workers AI. Verify `/review` again after the Anthropic change reaches `main`.
 - cicd/ISC-39 — pass (2026-12-31): HTTPS and GitHub sign-in worked before and after deploying [the tested main commit](https://github.com/luther-io/micropub-cms/commit/d30acec1e607076203bb0f7e7e338dca0d0b7026). Admin showed the deployed revision. Both Sites passed all seven smoke requests. Discovery and the uploaded display image used the staging hostname.
-- cicd/ISC-40 — local checks passed (2026-12-31): [Admin rendering tests](../../apps/server/test/shared-utils-and-ui.test.tsx) cover two staging commits, production and signed-out pages. Verify the badge and commit link on the next two staging deployments.
+- cicd/ISC-40 — local checks passed (2027-01-02): [footer tests](../../apps/server/test/shared-utils-and-ui.test.tsx) cover two staging commits and production. [Smoke tests](../../scripts/smoke-check.test.mjs) reject stale and missing revisions. Live verification awaits deployment.
 - cicd/ISC-41 — pass (2026-12-31): a synthetic draft and upload changed staging D1 and both staging buckets only. No deployment hooks or sharing destinations were configured. Production counts stayed unchanged. Revoked the temporary writer. Verified separate OAuth apps and secret bindings; the owner confirmed distinct session secrets and deployment tokens.
 - cicd/ISC-42 — local checks passed (2026-12-31): [workflow tests](../../scripts/cicd.test.mjs) cover the CI filters, staging lock, stale reruns and step order. Wrangler dry run passed with staging variables and a placeholder D1 ID. After [Deploy Staging](../../.github/workflows/deploy-staging.yml) reaches `main`, verify an ordinary merge and a release merge through migrations, deployment and smoke checks.

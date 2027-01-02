@@ -35,7 +35,10 @@ async function withMockServer(overrides, fn) {
           : `<${metadata}>; rel="indieauth-metadata", <${micropub}>; rel="micropub"`,
       });
       res.end(
-        `<link rel="indieauth-metadata" href="${metadata}"><link rel="micropub" href="${micropub}">`,
+        `<link rel="indieauth-metadata" href="${metadata}"><link rel="micropub" href="${micropub}">` +
+          (overrides.revision
+            ? `<footer class="site-footer"><span data-revision="${overrides.revision}"></span></footer>`
+            : ""),
       );
       return;
     }
@@ -94,11 +97,11 @@ async function withMockServer(overrides, fn) {
   }
 }
 
-function runSmokeCheck(args, timeoutMs = 20_000) {
+function runSmokeCheck(args, timeoutMs = 20_000, revision = "") {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [smokeScript, ...args], {
       cwd: repoRoot,
-      env: { ...process.env, SMOKE_SITE_HANDLE: "" },
+      env: { ...process.env, SMOKE_SITE_HANDLE: "", SMOKE_REVISION: revision },
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -152,6 +155,22 @@ describe("cicd/ISC-28: Bruno smoke check CLI", () => {
       }
       assert.doesNotMatch(result.stdout, /FAIL/);
       assert.doesNotMatch(result.stdout, /05-site-discovery|06-site-metadata/);
+    });
+  });
+
+  it("checks the exact deployment revision in the public footer when requested", async () => {
+    const revision = "a".repeat(40);
+    await withMockServer({ revision }, async (baseUrl) => {
+      const args = ["--url", baseUrl];
+      const current = await runSmokeCheck(args, 20_000, revision);
+      assert.equal(current.status, 0, current.stdout + current.stderr);
+      const stale = await runSmokeCheck(args, 20_000, `${revision.slice(0, 39)}b`);
+      assert.notEqual(stale.status, 0);
+      assert.match(stale.stdout + stale.stderr, /Public footer identifies/);
+    });
+    await withMockServer({}, async (baseUrl) => {
+      const missing = await runSmokeCheck(["--url", baseUrl], 20_000, "v1.2.3");
+      assert.notEqual(missing.status, 0);
     });
   });
 

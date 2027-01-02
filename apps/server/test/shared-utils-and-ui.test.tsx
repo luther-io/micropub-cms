@@ -146,7 +146,7 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
     expect(ignoredNoticeHtml).not.toContain('banner-info"');
   });
 
-  it("admin-ui/ISC-15 shows the running release and upload time only in the signed-in admin footer", async () => {
+  it("admin-ui/ISC-15 shows the release publicly and keeps the link and upload time in Admin", async () => {
     const app = createApp({
       githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
     });
@@ -176,16 +176,22 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
         expect(footer).toContain("15 Dec 2026 12:00:00 GMT");
         expect(footer).not.toContain("/commit/");
         expect(html).not.toContain("internal-version-id");
-        for (const path of ["/", "/login", "/health"]) {
+        for (const path of ["/", "/login"]) {
           const body = await page(path);
+          expect(body.split('<footer class="site-footer">')[1]).toContain(
+            '<span data-revision="v1.2.3">v1.2.3</span>',
+          );
+          expect(body).not.toContain("Staging");
           expect(body).not.toContain("example/cms");
           expect(body).not.toContain(timestamp);
+          expect(body).not.toContain("internal-version-id");
         }
+        expect(JSON.parse(await page("/health"))).toEqual({ status: "ok" });
       },
     );
   });
 
-  it("cicd/ISC-40 labels the current staging commit only in signed-in Admin", async () => {
+  it("cicd/ISC-40 shows the same staging build before and after sign-in", async () => {
     const app = createApp({
       githubClient: createMockGitHubClient({ "owner-code": { id: "1001", login: "owner" } }),
     });
@@ -205,14 +211,23 @@ describe("Issue #16: hono/jsx shell, light/dark CSS tokens, and HTML form errors
             `>Staging</strong> <a href="https://github.com/example/cms/commit/${revision}"`,
           );
           expect(footer).toContain(`>v${version}+${revision.slice(0, 7)}</a>`);
-          const login = await app.fetch(new Request("http://localhost:8787/login"), testEnv);
-          const html = await login.text();
-          expect(html).not.toContain("Staging");
-          expect(html).not.toContain("example/cms");
-          expect(html).not.toContain(revision.slice(0, 7));
+          for (const path of ["/", "/login"]) {
+            const page = await app.fetch(new Request(`http://localhost:8787${path}`), testEnv);
+            const html = await page.text();
+            expect(html.split('<footer class="site-footer">')[1]).toContain(
+              `>Staging</strong> <span data-revision="${revision}">v${version}+${revision.slice(0, 7)}</span>`,
+            );
+            expect(html).not.toContain("example/cms");
+          }
         },
       );
     }
+  });
+
+  it("shows the package version when running without deployment metadata", () => {
+    const html = renderDocument(<PageShell title="Local" />);
+    expect(html).toContain(`Micropub CMS v${version}`);
+    expect(html).not.toContain("data-revision=");
   });
 
   it("admin-ui/ISC-15 identifies manual deployments by package version and verified commit", () => {

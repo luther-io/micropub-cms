@@ -29,4 +29,12 @@ tests {
       expect(res.getBody()).to.include(`rel="${rel}" href="${url}"`);
     }
   });
+
+  const revision = bru.getEnvVar("expectedRevision");
+  if (revision) {
+    test("Public footer identifies the expected deployment", function () {
+      const footer = res.getBody().split('<footer class="site-footer">')[1] || "";
+      expect(footer.split("</footer>")[0]).to.include(`data-revision="${revision}"`);
+    });
+  }
 }

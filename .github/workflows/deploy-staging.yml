@@ -96,6 +96,7 @@ jobs:
 
       - name: Run smoke checks (staging)
         env:
+          SMOKE_REVISION: ${{ github.event.workflow_run.head_sha }}
           SMOKE_BASE_URL: ${{ vars.SERVER_BASE_URL }}
           SMOKE_SITE_HANDLE: ${{ vars.SMOKE_SITE_HANDLE }}
         run: pnpm smoke:check -- --retries 3
