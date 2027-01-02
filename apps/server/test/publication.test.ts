@@ -341,6 +341,88 @@ describe("Ferryman publication", () => {
   );
 });
 
+function published(failed?: string) {
+  return Response.json(
+    {
+      posted: true,
+      results: networks.map((platform) =>
+        platform === failed
+          ? { platform, success: false, error: "private provider detail" }
+          : { platform, success: true, url: `https://social.example.org/${platform}` },
+      ),
+    },
+    { status: 201 },
+  );
+}
+
+describe("Ferryman Admin", () => {
+  it("ISC-16 ISC-17 counts actual publications and claims a confirmed failure once", async () => {
+    const a = await ferryman();
+    await a.mode(false);
+    const post = await a.create({ name: ["Title"] });
+    const path = `posts/article/${post.slug}/`;
+    expect(await a.view("posts/")).toContain("Waiting for website");
+    a.html("<h1>Title</h1>Hello");
+    a.provider.send = () => published("THREADS");
+    await check(jobs[0]!, true);
+    expect(await a.view("posts/")).toContain("3/4 shared");
+    const details = await a.view(path);
+    expect(details).toContain("Retry THREADS");
+    expect(details).not.toContain("private provider detail");
+    expect(details).toContain('href="https://social.example.org/BLUESKY"');
+    const fields = {
+      post_id: post.id,
+      retry_id: details.match(/name="retry_id" value="([^"]+)"/)![1]!,
+    };
+    const retry = () => a.form(path + "retry-sharing/", fields);
+    a.provider.send = () => published();
+    expect((await retry()).status).toBe(303);
+    expect((await retry()).status).toBe(409);
+    expect(a.requests.map((r) => r.platforms.length)).toEqual([4, 1]);
+    expect(a.requests[1]!.platforms).toEqual(["THREADS"]);
+    expect(await a.view(path)).toContain("4/4 shared");
+  });
+  it("ISC-17 never retries an ambiguous outcome", async () => {
+    const a = await ferryman();
+    await a.mode(false);
+    const post = await a.create({ name: ["Title"] });
+    a.html("<h1>Title</h1>Hello");
+    a.provider.send = () => {
+      throw new Error("timeout");
+    };
+    await check(jobs[0]!, true);
+    const details = await a.view(`posts/article/${post.slug}/`);
+    expect(details).toContain("Check the network");
+    expect(details).not.toContain("retry-sharing/");
+    expect(a.requests).toHaveLength(1);
+  });
+  it.each(["retry", "mode", "site", "withdraw"])(
+    "ISC-17 keeps previews safe: %s",
+    async (action) => {
+      const a = await ferryman();
+      const post = await a.create({ name: ["Title"] });
+      a.html("<h1>Title</h1>Hello");
+      a.provider.send = () => new Response("rejected", { status: 429 });
+      await check(jobs[0]!, true);
+      const path = `posts/article/${post.slug}/`;
+      const details = await a.view(path);
+      const fields = {
+        post_id: post.id,
+        retry_id: details.match(/name="retry_id" value="([^"]+)"/)![1]!,
+      };
+      if (action === "mode") await a.mode(false);
+      if (action === "site") await a.toggle(false);
+      if (action === "withdraw") await a.micropub({ action: "delete", url: post.canonicalUrl });
+      a.provider.send = () => Response.json({ preview: true });
+      const res = await a.form(path + "retry-sharing/", fields);
+      expect(res.status).toBe(action === "retry" ? 303 : 409);
+      expect(a.requests).toHaveLength(action === "retry" ? 2 : 1);
+      expect(a.requests.every((r) => r.dryRun)).toBe(true);
+      if (action === "retry") expect(await a.view(path)).toContain("Preview only");
+    },
+  );
+});
+
 describe("Live-post detection", () => {
   it("posse/ISC-5 posse/ISC-6 runs the Workflow until timeout", async () => {
     const a = await setup();

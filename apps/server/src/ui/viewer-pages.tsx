@@ -1,4 +1,5 @@
 import type { Child } from "hono/jsx";
+import { indicator, type Results } from "../ferryman/results";
 import type { MediaExif } from "../media/exif";
 import type { MediaLocation } from "../media/location";
 import { DISPLAY_VARIANT_TIERS } from "../media/image-processor";
@@ -275,6 +276,7 @@ function Pager({
 }
 
 export interface AdminPostsPageProps {
+  sharing?: Map<string, Results>;
   site: SiteRecord;
   posts: readonly PostRecord[];
   list: PostList;
@@ -285,6 +287,7 @@ export interface AdminPostsPageProps {
 
 /** A Site's published, draft or deleted Posts, newest first. */
 export function AdminPostsPage({
+  sharing,
   site,
   posts,
   list,
@@ -332,6 +335,7 @@ export function AdminPostsPage({
           <div class="token-list">
             {posts.map((post) => {
               const details = postDetailPath(site.slug, post);
+              const delivery = sharing?.get(post.id);
               return (
                 <article key={post.id} class="token-item">
                   <div class="token-item-main">
@@ -341,6 +345,7 @@ export function AdminPostsPage({
                         {postHeading(post)}
                       </a>
                       <PostStatusTag post={post} />
+                      {delivery && <span class="tag">{indicator(delivery)}</span>}
                     </div>
                     <div class="token-meta-row">
                       <span>
@@ -387,6 +392,7 @@ export function renderAdminPostsPage(props: AdminPostsPageProps): string {
 
 /** Props for the Post Details page. */
 export interface AdminPostDetailPageProps {
+  sharing?: Results;
   publication?: import("../publication/publication").Publication | null;
   /** Conversion status of the post's uploaded videos. */
   videoStates?: PostVideoState[];
@@ -418,6 +424,7 @@ function ExternalLink({ href }: { href: string }) {
 
 /** One Post: stored properties, photos, and raw source, with delete and restore. */
 export function AdminPostDetailPage({
+  sharing,
   publication,
   videoStates = [],
   site,
@@ -482,7 +489,52 @@ export function AdminPostDetailPage({
         />
       )}
 
-      {publication && (
+      {sharing && (
+        <section class="panel" aria-label="Crossposting">
+          <div class="panel-header">
+            <h2>
+              Ferryman · {sharing.dryRun ? "Dry run" : "Live"} · {indicator(sharing)}
+            </h2>
+          </div>
+          <div class="panel-body stack-sm">
+            {sharing.networks.map((result) => (
+              <div class="token-meta-row">
+                <strong>{result.network === "TWITTER" ? "X" : result.network}</strong>
+                <span>
+                  {
+                    {
+                      preview: "Preview only",
+                      published: "Published",
+                      failed: "Failed",
+                      uncertain: "Uncertain",
+                      waiting: "Waiting",
+                      sending: "Sending",
+                      cancelled: "Cancelled",
+                    }[result.status]
+                  }
+                </span>
+                {result.url && (
+                  <a href={result.url} rel="noreferrer">
+                    View post
+                  </a>
+                )}
+                {result.error && <span>{result.error}</span>}
+                {result.retryId && (
+                  <form method="post" action={`${action}retry-sharing/`}>
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <input type="hidden" name="post_id" value={post.id} />
+                    <input type="hidden" name="retry_id" value={result.retryId} />
+                    <button type="submit" class="btn btn-secondary">
+                      Retry {result.network === "TWITTER" ? "X" : result.network}
+                    </button>
+                  </form>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {publication && sharing?.website !== "skipped" && (
         <section class="panel" aria-label="Publication">
           <div class="panel-header">
             <h2>Publication</h2>
