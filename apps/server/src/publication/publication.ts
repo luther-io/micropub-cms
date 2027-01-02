@@ -106,7 +106,7 @@ function pagePath(url: URL) {
     .replace(/\.html?$/i, "");
 }
 
-async function reachable(permalink: string, post?: PostRecord) {
+export async function reachable(permalink: string, post?: PostRecord) {
   const signal = AbortSignal.timeout(8000);
   let url = assertSafeDeployWebhookUrl(permalink);
   const expected = pagePath(url);

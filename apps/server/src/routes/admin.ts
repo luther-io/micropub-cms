@@ -42,6 +42,7 @@ import {
 import { randomHex, timingSafeEqual } from "../crypto";
 import { scheduleDeployHook } from "../deploy/schedule-hook";
 import * as ferryman from "../ferryman/account";
+import { results, retryFailure } from "../ferryman/results";
 import { renderFerrymanPage } from "../ui/ferryman";
 import { finishLocationOptOut } from "../media/location";
 import type { MediaAssetRecord } from "../media/media-repo";
@@ -757,6 +758,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const pageProps = await adminPageProps(c);
     return c.html(
       renderAdminPostsPage({
+        sharing: await results(
+          c.env.DB,
+          items.map((item) => item.id),
+        ),
         site,
         posts: items,
         list,
@@ -810,6 +815,15 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     return redirectWithNotice(c, postDetailPath(site.slug, post), notice);
   });
 
+  app.post("/admin/sites/:handle/posts/:type/:slug/retry-sharing/", async (c) => {
+    const submitted = await submittedPost(c);
+    if (!submitted) return postNotFound(c, siteViewerPath(c.get("site").slug, "posts"));
+    const { post, body } = submitted;
+    if (!(await retryFailure(c.env, post, String(body.retry_id ?? ""))))
+      return c.text("Cannot retry. Check the public page and reload the post.", 409);
+    return c.redirect(postDetailPath(c.get("site").slug, post), 303);
+  });
+
   app.post("/admin/sites/:handle/posts/:type/:slug/retry/", async (c) => {
     const submitted = await submittedPost(c);
     if (!submitted) return postNotFound(c, siteViewerPath(c.get("site").slug, "posts"));
@@ -841,6 +855,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const pageProps = await adminPageProps(c);
     return c.html(
       renderAdminPostDetailPage({
+        sharing: (await results(c.env.DB, [post.id])).get(post.id),
         site,
         post,
         publication: await publication(c.env.DB, post.id),
