@@ -1155,6 +1155,7 @@ details.edit-drawer[open] > summary {
 }
 
 .field input[type="text"],
+.field input[type="password"],
 .field input[type="url"],
 .field input[type="search"],
 .field select,

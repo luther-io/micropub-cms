@@ -965,6 +965,9 @@ export function PageShell({
               <details class="topbar-actions account-menu">
                 <summary class="btn btn-sm btn-secondary">Account</summary>
                 <div class="account-menu-actions">
+                  <a class="btn btn-sm btn-secondary" href="/admin/ferryman/">
+                    Ferryman
+                  </a>
                   <form method="post" action="/admin/logout">
                     <input type="hidden" name="csrf_token" value={csrfToken} />
                     <button type="submit" class="btn btn-sm btn-secondary">
