@@ -19,6 +19,7 @@ I publish from Studio or OutPost the way I do today. I connect Ferryman once and
 - 2027-01-02 — One encrypted key and one Dry run setting per CMS account. Dry run starts on and only the owner can change it in Admin. Each Site starts with crossposting off. Use all connected publishing networks. Defer account and network selection. No per-post controls.
 - 2027-01-02 — Skip Notes by default because I use them to work through ideas. Link Replies and Bookmarks directly to the original page. Let Ferryman handle length limits. Support video publishing outside this trial's checks.
 - 2027-01-02 — Keep successful links in Micropub and add status and retry operations for Studio using existing permissions.
+- 2027-01-02 — Include the existing probe and deployment security checks in ISC-7 and ISC-8 so content matching retains those protections.
 
 ## Open questions
 
@@ -41,8 +42,8 @@ I publish from Studio or OutPost the way I do today. I connect Ferryman once and
 ### Publication
 
 - **ferryman/ISC-6** — Only the first public publication of an eligible post can start sharing. — eval: test: cover draft publication, private, unlisted, deleted and restored posts, edits and replayed events.
-- **ferryman/ISC-7** — The Site's permalink must show the intended content. — eval: test: reject a 404, a generic success page and a previous revision with the same title; accept the matching page.
-- **ferryman/ISC-8** — Sites with notifications check after a verified deployment. Others poll. — eval: test: exercise both paths and manually recheck a 15-minute timeout.
+- **ferryman/ISC-7** — The Site's public permalink must show the intended content. — eval: test: reject a 404, a generic success page and a previous revision with the same title; accept the matching page. Validate the initial URL and every redirect, rejecting loopback and private destinations. Check each request is anonymous and carries no credentials, cookies or Worker secrets.
+- **ferryman/ISC-8** — Sites with notifications check after a verified deployment. Others poll. — eval: test: require the configured source and active production deployment to match. Reject preview builds and stale events. Exercise polling and manually recheck a 15-minute timeout.
 - **ferryman/ISC-9** — Pending work respects withdrawals and changes. — eval: test: change content, visibility, key or Site settings while waiting and check that stale work cannot send.
 - **ferryman/ISC-10** — Preview requests can never turn into live posts. — eval: test: toggle Dry run in both directions during a wait and before a retry; inspect outbound requests.
 - **ferryman/ISC-11** — Articles share the title, summary and permalink. — eval: test: inspect the full text without added hashtags, shortening or client-side threading.
