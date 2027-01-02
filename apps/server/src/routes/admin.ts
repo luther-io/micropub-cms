@@ -556,7 +556,10 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const mapsConfigured = Boolean(c.env.MAPS_CO_GEOCODE_KEY?.trim());
     const locationLookup =
       body.location_lookup_present === "true" ? body.location_lookup === "true" : undefined;
+    const crossposting =
+      body.crossposting_present === "true" ? body.crossposting === "true" : undefined;
     const editValues: SiteFormValues = {
+      crossposting,
       locationLookup,
       name: String(body.name ?? target.name),
       handle: String(handleInput ?? target.slug),
@@ -573,6 +576,7 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       }
       const editRevision = body.site_edit_revision;
       const requiresEditRevision =
+        crossposting !== undefined ||
         locationLookup !== undefined ||
         editRevision !== undefined ||
         (!isJsonBody && handleInput !== undefined && handleInput.trim() !== target.slug);
@@ -582,12 +586,16 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
       if (locationLookup && !target.locationLookup && !mapsConfigured) {
         throw new Error("Configure the Maps.co API key on the Worker before enabling lookups.");
       }
+      if (crossposting && !target.crossposting && !(await ferryman.settings(c.env.DB, user.id))) {
+        throw new Error("Connect Ferryman under Account before turning on crossposting.");
+      }
       const updated = await siteRepo.update(
         siteId,
         user.id,
         {
           name: body.name === undefined ? undefined : String(body.name),
           locationLookup,
+          crossposting,
           slug: handleInput,
           siteUrl: siteUrlInput,
           mediaBaseUrl: hasMediaBaseUrl

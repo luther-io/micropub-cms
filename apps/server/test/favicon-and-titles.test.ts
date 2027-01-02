@@ -20,6 +20,7 @@ const site: SiteRecord = {
   authRevision: 0,
   editRevision: 0,
   locationLookup: false,
+  crossposting: false,
   id: "site-1",
   userId: "user-1",
   slug: "notes",

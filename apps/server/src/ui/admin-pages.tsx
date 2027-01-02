@@ -25,6 +25,7 @@ export type TokenStatusFilter = "all" | "active" | "revoked";
 /** Submitted site form values preserved across validation re-renders. */
 export interface SiteFormValues {
   locationLookup?: boolean;
+  crossposting?: boolean;
   name: string;
   handle?: string;
   siteUrl: string;
@@ -372,6 +373,24 @@ export function renderAdminSiteEditPage({
               <span>Make default site</span>
             </label>
           )}
+          <div>
+            <input type="hidden" name="crossposting_present" value="true" />
+            <label class="checkbox-row">
+              <input
+                type="checkbox"
+                name="crossposting"
+                value="true"
+                checked={values.crossposting ?? site.crossposting}
+                aria-describedby="crossposting-help"
+              />
+              <span>Crosspost new public posts with Ferryman</span>
+            </label>
+            <p id="crossposting-help" class="field-hint">
+              Check connected networks and Dry run under{" "}
+              <a href="/admin/ferryman/">Account → Ferryman</a>. Existing posts and Notes are
+              skipped.
+            </p>
+          </div>
           <div>
             <input type="hidden" name="location_lookup_present" value="true" />
             <label class="checkbox-row">
