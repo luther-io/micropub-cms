@@ -6,6 +6,10 @@ export interface NoticeBanner {
 }
 
 const NOTICE_MAP = {
+  ferryman_storage: {
+    tone: "error",
+    text: "The CMS could not read or save the connection. Check storage and reconnect if the session secret changed.",
+  },
   ferryman_saved: { tone: "success", text: "Ferryman key verified and saved. Dry run is on." },
   ferryman_refreshed: { tone: "success", text: "Ferryman networks refreshed." },
   ferryman_failed: {

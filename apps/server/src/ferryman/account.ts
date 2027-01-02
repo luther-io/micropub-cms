@@ -102,7 +102,8 @@ async function discover(key: string) {
 
 export async function connect(env: Bindings, userId: string, key: string) {
   if (!/^[!-~]{1,512}$/.test(key)) return false;
-  const networks = await discover(key);
+  const networks = await discover(key).catch(() => null);
+  if (!networks) return false;
   const encrypted = await seal(env.SESSION_SECRET, userId, key);
   await env.DB.prepare(`INSERT INTO ferryman_accounts (user_id, encrypted_key, networks, revision)
     VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET encrypted_key=excluded.encrypted_key,
@@ -115,7 +116,8 @@ export async function connect(env: Bindings, userId: string, key: string) {
 export async function refresh(env: Bindings, userId: string, revision: string) {
   const key = await savedKey(env, userId, revision);
   if (!key) return false;
-  const networks = await discover(key);
+  const networks = await discover(key).catch(() => null);
+  if (!networks) return false;
   const result = await env.DB.prepare(
     "UPDATE ferryman_accounts SET networks=? WHERE user_id=? AND revision=?",
   )

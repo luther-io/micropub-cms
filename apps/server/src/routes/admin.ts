@@ -298,7 +298,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   app.post("/admin/ferryman/connect/", requireAdminSession, requireAdminCsrf, async (c) => {
     const body = await c.req.parseBody();
     const key = typeof body.key === "string" ? body.key.trim() : "";
-    const ok = await ferryman.connect(c.env, c.get("sessionUser").id, key).catch(() => false);
+    const ok = await ferryman.connect(c.env, c.get("sessionUser").id, key).catch(() => null);
+    if (ok === null) return redirectWithNotice(c, ferrymanPath, "ferryman_storage");
     return redirectWithNotice(c, ferrymanPath, ok ? "ferryman_saved" : "ferryman_failed");
   });
 
@@ -306,7 +307,8 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
     const body = await c.req.parseBody();
     const ok = await ferryman
       .refresh(c.env, c.get("sessionUser").id, String(body.revision ?? ""))
-      .catch(() => false);
+      .catch(() => null);
+    if (ok === null) return redirectWithNotice(c, ferrymanPath, "ferryman_storage");
     return redirectWithNotice(c, ferrymanPath, ok ? "ferryman_refreshed" : "ferryman_failed");
   });
 
