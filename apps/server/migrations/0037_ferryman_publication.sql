@@ -1,4 +1,6 @@
 ALTER TABLE ferryman_accounts ADD COLUMN destinations TEXT;
+-- Keys saved before primary-account checks must be refreshed before enabling live posts.
+UPDATE ferryman_accounts SET dry_run=1 WHERE destinations IS NULL;
 
 -- An unlisted post already has a website wait. Remember whether it has yet to go public.
 CREATE TABLE ferryman_unlisted (

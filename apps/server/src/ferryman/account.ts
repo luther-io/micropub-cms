@@ -166,8 +166,9 @@ export async function changeDryRun(
   dryRun: boolean,
 ) {
   const result = await db
-    .prepare("UPDATE ferryman_accounts SET dry_run=?,revision=? WHERE user_id=? AND revision=?")
-    .bind(dryRun ? 1 : 0, crypto.randomUUID(), userId, revision)
+    .prepare(`UPDATE ferryman_accounts SET dry_run=?,revision=? WHERE user_id=? AND revision=?
+      AND (?=1 OR destinations IS NOT NULL)`)
+    .bind(dryRun ? 1 : 0, crypto.randomUUID(), userId, revision, dryRun ? 1 : 0)
     .run();
   return result.meta.changes === 1;
 }

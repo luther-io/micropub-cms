@@ -102,7 +102,9 @@ export async function deliver(
   const key = await savedKey(env, config.user_id, config.account_revision).catch(() => null);
   const found = key ? await discover(key).catch(() => null) : null;
   const content = await compose(post).catch(() => null);
-  const changed = found && found.destinations !== config.destinations;
+  const changed =
+    found &&
+    (config.destinations === null ? !config.dry_run : found.destinations !== config.destinations);
   // Commit the claim before the request. A lost response must never cause a replay.
   const claim = await db
     .prepare(`UPDATE ferryman_results SET status='sending',attempt=attempt+1,

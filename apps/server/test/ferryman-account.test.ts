@@ -124,6 +124,23 @@ it("ferryman/ISC-2 binds the encrypted key to the signed-in owner and protects w
   expect(mock).toHaveBeenCalledTimes(1);
 });
 
+it("requires refreshing a connection from before account checks before live posting", async () => {
+  const owner = await account();
+  mock.mockImplementation(async () => networks("THREADS"));
+  await owner.post("connect", { key });
+  await bindings.DB.prepare("UPDATE ferryman_accounts SET destinations=NULL").run();
+  const original = revision(await owner.page());
+  await owner.post("dry-run", { revision: original, mode: "live", confirm: "publish" });
+  expect(await owner.page()).toContain("Dry run: On");
+  await owner.post("refresh", { revision: original });
+  await owner.post("dry-run", {
+    revision: revision(await owner.page()),
+    mode: "live",
+    confirm: "publish",
+  });
+  expect(await owner.page()).toContain("Dry run: Off");
+});
+
 it("ferryman/ISC-3 requires explicit confirmation and rejects stale changes", async () => {
   const owner = await account();
   expect(await owner.page()).toContain("Dry run: On");
