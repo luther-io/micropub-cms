@@ -376,7 +376,8 @@ describe("Ferryman Admin", () => {
     };
     const retry = () => a.form(path + "retry-sharing/", fields);
     a.provider.send = () => published();
-    expect((await retry()).status).toBe(303);
+    const responses = await Promise.all([retry(), retry()]);
+    expect(responses.map((r) => r.status).sort()).toEqual([303, 409]);
     expect((await retry()).status).toBe(409);
     expect(a.requests.map((r) => r.platforms.length)).toEqual([4, 1]);
     expect(a.requests[1]!.platforms).toEqual(["THREADS"]);
