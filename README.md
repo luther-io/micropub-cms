@@ -92,7 +92,9 @@ Apps can't leave a published photo, video, bookmark or reply without its photo, 
 
 ## Social sharing
 
-The CMS no longer posts to Bluesky or Threads. A separate service will do that from your website's feed, so it works with any site. Links from earlier shares stay in Post Details and in `properties.syndication`.
+Open **Account → Ferryman** and enter a [Ferryman API key](https://ferryman.io/developers). **Verify and save** lists the connected networks and turns on **Dry run**. Use **Refresh networks** after changing connections in Ferryman. This setup step does not send social posts. Links from earlier shares stay in Post Details and in `properties.syndication`.
+
+Use a separate key for staging and leave Dry run on. Each CMS account's key is encrypted with a key derived from its owner ID and the Worker's `SESSION_SECRET`. After rotating that secret, enter the Ferryman key again.
 
 The old account and delivery tables remain in D1 but nothing reads the saved credentials. Revoke the app password in Bluesky and remove the app in Threads if you no longer use them. You can delete the `THREADS_APP_ID` and `THREADS_APP_SECRET` Worker secrets.
 

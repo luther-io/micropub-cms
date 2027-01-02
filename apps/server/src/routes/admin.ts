@@ -41,6 +41,8 @@ import {
 } from "../context";
 import { randomHex, timingSafeEqual } from "../crypto";
 import { scheduleDeployHook } from "../deploy/schedule-hook";
+import * as ferryman from "../ferryman/account";
+import { renderFerrymanPage } from "../ui/ferryman";
 import { finishLocationOptOut } from "../media/location";
 import type { MediaAssetRecord } from "../media/media-repo";
 import { backfillLocations } from "../media/location-backfill";
@@ -280,6 +282,48 @@ export function createAdminRoutes(deps: AdminRouteDeps): Hono<AppEnv> {
   });
 
   app.get("/admin", requireAdminSession, (c) => c.redirect("/admin/sites", 302));
+
+  const ferrymanPath = "/admin/ferryman/";
+  app.get(ferrymanPath, requireAdminSession, async (c) => {
+    const account = await ferryman.settings(c.env.DB, c.get("sessionUser").id);
+    return c.html(
+      renderFerrymanPage({
+        ...(await adminPageProps(c)),
+        account,
+        notice: resolveNotice(takeNotice(c).get("notice")),
+      }),
+    );
+  });
+
+  app.post("/admin/ferryman/connect/", requireAdminSession, requireAdminCsrf, async (c) => {
+    const body = await c.req.parseBody();
+    const key = typeof body.key === "string" ? body.key.trim() : "";
+    const ok = await ferryman.connect(c.env, c.get("sessionUser").id, key).catch(() => false);
+    return redirectWithNotice(c, ferrymanPath, ok ? "ferryman_saved" : "ferryman_failed");
+  });
+
+  app.post("/admin/ferryman/refresh/", requireAdminSession, requireAdminCsrf, async (c) => {
+    const body = await c.req.parseBody();
+    const ok = await ferryman
+      .refresh(c.env, c.get("sessionUser").id, String(body.revision ?? ""))
+      .catch(() => false);
+    return redirectWithNotice(c, ferrymanPath, ok ? "ferryman_refreshed" : "ferryman_failed");
+  });
+
+  app.post("/admin/ferryman/dry-run/", requireAdminSession, requireAdminCsrf, async (c) => {
+    const body = await c.req.parseBody();
+    const dryRun = body.mode === "preview";
+    const confirmed = dryRun || (body.mode === "live" && body.confirm === "publish");
+    const ok =
+      confirmed &&
+      (await ferryman.changeDryRun(
+        c.env.DB,
+        c.get("sessionUser").id,
+        String(body.revision ?? ""),
+        dryRun,
+      ));
+    return redirectWithNotice(c, ferrymanPath, ok ? "ferryman_mode" : "ferryman_conflict");
+  });
 
   app.get("/admin/settings/", requireAdminSession, requireSuperAdmin, async (c) => {
     const user = c.get("sessionUser");

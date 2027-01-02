@@ -6,6 +6,17 @@ export interface NoticeBanner {
 }
 
 const NOTICE_MAP = {
+  ferryman_saved: { tone: "success", text: "Ferryman key verified and saved. Dry run is on." },
+  ferryman_refreshed: { tone: "success", text: "Ferryman networks refreshed." },
+  ferryman_failed: {
+    tone: "error",
+    text: "Could not verify Ferryman. Check the API key and try again. Saved settings are unchanged.",
+  },
+  ferryman_mode: { tone: "success", text: "Dry run setting updated." },
+  ferryman_conflict: {
+    tone: "error",
+    text: "Review your current Dry run setting and confirm the change.",
+  },
   site_created: { tone: "success", text: "Site created." },
   site_updated: { tone: "success", text: "Site changes saved." },
   site_default_updated: { tone: "success", text: "Default site updated." },
