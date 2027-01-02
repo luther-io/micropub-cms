@@ -182,6 +182,7 @@ jobs:
 
       - name: Run Phase 1 Bruno smoke checks (production)
         env:
+          SMOKE_REVISION: ${{ github.event.release.tag_name || needs.verify.outputs.resolved_sha }}
           SMOKE_BASE_URL: ${{ vars.SERVER_BASE_URL }}
           SMOKE_SITE_HANDLE: ${{ vars.SMOKE_SITE_HANDLE }}
         run: pnpm smoke:check -- --retries 3

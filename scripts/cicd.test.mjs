@@ -212,6 +212,7 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
     ]);
     assert.match(staging, /ref: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
     assert.match(staging, /CMS_REVISION: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
+    assert.match(staging, /SMOKE_REVISION: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
     assert.match(staging, /CMS_ENVIRONMENT: staging/);
     assert.match(staging, /CMS_WORKFLOW_NAME: \$\{\{ vars\.CMS_WORKFLOW_NAME \}\}/);
     assert.match(staging, /WORKER_NAME: \$\{\{ vars\.WORKER_NAME \}\}/);
@@ -337,6 +338,10 @@ describe("cicd/ISC-32 & cicd/ISC-33: workflow fork safety, SHA pinning, and secu
       assert.match(
         content,
         /CMS_REVISION: \$\{\{ github\.event\.release\.tag_name \|\| needs\.verify\.outputs\.resolved_sha \}\}/,
+      );
+      assert.match(
+        content,
+        /SMOKE_REVISION: \$\{\{ github\.event\.release\.tag_name \|\| needs\.verify\.outputs\.resolved_sha \}\}/,
       );
 
       // Verify enforces origin/main ancestry, pre-automation guards, and immutable resolved_sha.

@@ -855,14 +855,15 @@ export function AccessPicker({
   );
 }
 
-function DeploymentInfo() {
+function DeploymentInfo({ signedIn }: { signedIn: boolean }) {
   const { CMS_BUILD: build, CF_VERSION_METADATA: metadata } = env as Pick<
     Bindings,
     "CMS_BUILD" | "CF_VERSION_METADATA"
   >;
-  if (!build) return null;
+  if (!build) return `v${version}`;
   const repo = `https://github.com/${build.repository}`;
   const release = build.revision.startsWith("v");
+  const label = release ? build.revision : `v${version}+${build.revision.slice(0, 7)}`;
   const href = release
     ? `${repo}/releases/tag/${encodeURIComponent(build.revision)}`
     : `${repo}/commit/${build.revision}`;
@@ -871,14 +872,17 @@ function DeploymentInfo() {
     <>
       {build.environment === "staging" && (
         <>
-          {" "}
-          <strong class="tag tag-accent">Staging</strong>
+          <strong class="tag tag-accent">Staging</strong>{" "}
         </>
-      )}{" "}
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {release ? build.revision : `v${version}+${build.revision.slice(0, 7)}`}
-      </a>
-      {timestamp && Number.isFinite(Date.parse(timestamp)) && (
+      )}
+      {signedIn ? (
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          {label}
+        </a>
+      ) : (
+        <span data-revision={build.revision}>{label}</span>
+      )}
+      {signedIn && timestamp && Number.isFinite(Date.parse(timestamp)) && (
         <span class="deployment-time">
           Deployed{" "}
           <time data-deployed="" datetime={timestamp} title={timestamp}>
@@ -991,7 +995,8 @@ export function PageShell({
         <footer class="site-footer">
           <div class="site-footer-inner">
             <span class="muted">
-              Micropub CMS{(authenticated || (hasNav && csrfToken)) && <DeploymentInfo />}
+              Micropub CMS{" "}
+              <DeploymentInfo signedIn={authenticated || Boolean(hasNav && csrfToken)} />
             </span>
             <button
               type="button"

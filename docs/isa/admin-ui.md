@@ -32,6 +32,7 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 - 2026-12-29 — Drop ISC-14. The CMS no longer shares posts, so Posts has no delivery outcomes. See [POSSE](./posse.md).
 - 2026-12-29 — Posts and media can be deleted in the admin. See [Deleting](./deleting.md).
 - 2026-12-31 — At [CMS sign-in rollout](./cms-wide-indieauth.md#decisions), show the CMS address first and keep the Site address copyable. App connections can cover multiple Sites; manual tokens stay on one Site. A handle change invalidates unfinished sign-ins using the old handle and keeps issued tokens working. The permanent destination replaces the public URL as `MPCMS_SITE`; keep the public URL separately labelled. These rules supersede the earlier connection details and credential invalidation rules at rollout.
+- 2027-01-02 — Show the running version on every CMS page so anyone checking a deployment can use the login page. Keep the GitHub link and Worker upload time in signed-in Admin.
 
 ## Ideal State Criteria
 
@@ -49,7 +50,7 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 - **admin-ui/ISC-12** — Any signed-in User can sign out of the current session or every Admin Session from the shared signed-in header. Signing out everywhere leaves Access Tokens usable. — eval: test: `pnpm test -t 'admin-ui/ISC-12\b'`
 - **admin-ui/ISC-13** — The key admin flows are usable with a keyboard at desktop and phone widths in light and dark modes. — eval: question set on a local test Site at `1280 × 800` and `390 × 844` in both themes. Are the Site row actions reachable without horizontal page scrolling? Can a keyboard user open, cancel, and submit the Site, token, and Reserved Handle forms or dialogs as applicable? Can they dismiss a Media preview and resume from its thumbnail? Is focus visible throughout?
 - ~~**admin-ui/ISC-14** — Posts distinguishes waiting for the Site, publication failure and individual destination outcomes. Confirmed shares link to the remote post, failures to Post Details. Published, non-deleted Posts without deliveries show “Not syndicated.” — eval: render a waiting bookmark, a timeout, a skipped Post and mixed destination results.~~
-- **admin-ui/ISC-15** — The signed-in admin footer shows the running CMS version and the Worker version's upload time in the browser's time zone. Release versions link to GitHub Releases. Manual builds include the short SHA and link to the verified commit. — eval: test signed-in and public pages, release and manual builds, and the UTC fallback.
+- **admin-ui/ISC-15** — Every CMS page shows the running version, including the home and login pages. Commit builds include the short SHA. Signed-in Admin links to the GitHub release or commit and shows the Worker upload time in the browser's time zone. — eval: test public and signed-in footers for release, staging, manual and local builds, including the UTC fallback.
 - **admin-ui/ISC-16** — Starting a Media backfill shows immediately that it is running, then how many photos were checked and updated. It ends with a summary, and an interrupted run can continue from where it stopped. — eval: test the batch responses, with a browser check for progress, completion, and continuing after a failed request.
 
 ## Status
@@ -70,4 +71,4 @@ Posts, Media, and Tokens share navigation within the current Site. Posts remain 
 - admin-ui/ISC-12 — pass (test eval)
 - admin-ui/ISC-13 — pass (owner browser verification)
 - admin-ui/ISC-14 — dropped on 2026-12-29
-- admin-ui/ISC-15 — [admin footer tests](../../apps/server/test/shared-utils-and-ui.test.tsx) cover release and manual builds, UTC fallback, and public-page isolation. [Deployment tests](../../scripts/cicd.test.mjs) verify the rendered production configuration.
+- admin-ui/ISC-15 — [Footer tests](../../apps/server/test/shared-utils-and-ui.test.tsx) cover public and signed-in build labels, local fallback and signed-in deployment details. [Deployment tests](../../scripts/cicd.test.mjs) verify the rendered production configuration.

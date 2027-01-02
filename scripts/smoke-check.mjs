@@ -119,6 +119,8 @@ async function main() {
     `baseUrl=${baseUrl}`,
   ];
   if (siteHandle) args.push("--env-var", `siteHandle=${siteHandle}`);
+  const revision = process.env.SMOKE_REVISION?.trim();
+  if (revision) args.push("--env-var", `expectedRevision=${revision}`);
   const totalAttempts = retries + 1;
 
   for (let attempt = 1; attempt <= totalAttempts; attempt++) {
