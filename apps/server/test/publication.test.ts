@@ -457,9 +457,11 @@ describe("Ferryman client API", () => {
     expect((await other(url)).status).toBe(404);
     expect((await other(url, undefined, a.site.id)).status).toBe(403);
     const draft = await a.create({ "post-status": ["draft"] });
-    expect((await read(draft.canonicalUrl)).status).toBe(403);
+    expect((await read(draft.canonicalUrl)).status).toBe(404);
     const hidden = await a.create({ visibility: ["private"] });
-    expect((await read(hidden.canonicalUrl)).status).toBe(403);
+    expect((await read(hidden.canonicalUrl)).status).toBe(404);
+    const editor = await a.api("read update");
+    expect((await editor(hidden.canonicalUrl)).status).toBe(200);
     const pending = await read(url);
     expect(pending.headers.get("cache-control")).toBe("no-store");
     expect(await pending.json()).toMatchObject({ sharing: { website: "waiting", dryRun: true } });
@@ -510,6 +512,8 @@ describe("Ferryman client API", () => {
     expect(retryId).toBeTruthy();
     expect((await read(url, { retryId })).status).toBe(403);
     expect((await other(url, { retryId }, a.site.id)).status).toBe(403);
+    const another = await a.create({ name: ["Another"] });
+    expect((await write(another.canonicalUrl, { retryId })).status).toBe(409);
     for (const extra of [{ dryRun: false }, { network: "TWITTER" }, { text: "changed" }])
       expect((await write(url, { retryId, ...extra })).status).toBe(400);
     a.provider.send = () => published();

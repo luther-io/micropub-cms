@@ -28,7 +28,7 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
       400: "Invalid parameters or request body.",
       401: "Missing or invalid token.",
       403: "Insufficient scope or unauthorized Site.",
-      404: "Post missing or deleted.",
+      404: "Post missing, deleted or unavailable to this token.",
     }).map(([code, description]) => [
       code,
       {

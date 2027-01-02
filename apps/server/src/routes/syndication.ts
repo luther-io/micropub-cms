@@ -26,12 +26,12 @@ async function target(c: Context<AppEnv>) {
   const site = await resolveTargetSiteOrError(c);
   if (!site.ok) return site.response;
   const post = await getAppRepos(c).posts.findByUrl(site.site.id, url);
-  if (!post) return c.json({ error: "not_found" }, 404);
   if (
-    (post.status === "draft" || post.visibility === "private") &&
-    !hasRequiredScopes(c.get("authToken").scopes, ["draft", "create", "update"], "any")
+    !post ||
+    ((post.status === "draft" || post.visibility === "private") &&
+      !hasRequiredScopes(c.get("authToken").scopes, ["draft", "create", "update"], "any"))
   )
-    return c.json({ error: "insufficient_scope" }, 403);
+    return c.json({ error: "not_found" }, 404);
   return post;
 }
 
