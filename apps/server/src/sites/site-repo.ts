@@ -19,6 +19,7 @@ export interface SiteRecord {
   mediaBaseUrl: string | null;
   deployWebhookUrl: string | null;
   locationLookup: boolean;
+  crossposting: boolean;
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
@@ -36,6 +37,7 @@ export interface CreateSiteInput {
 
 export interface UpdateSiteInput {
   locationLookup?: boolean;
+  crossposting?: boolean;
   name?: string;
   slug?: string;
   siteUrl?: string;
@@ -85,6 +87,7 @@ interface SiteRow {
   media_base_url: string | null;
   deploy_webhook_url: string | null;
   location_lookup: number;
+  crossposting: number;
   is_default: number;
   created_at: string;
   updated_at: string;
@@ -102,6 +105,7 @@ function mapSiteRow(row: SiteRow): SiteRecord {
     mediaBaseUrl: row.media_base_url,
     deployWebhookUrl: row.deploy_webhook_url,
     locationLookup: row.location_lookup === 1,
+    crossposting: row.crossposting === 1,
     isDefault: row.is_default === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -126,7 +130,7 @@ function normalizePublishedSiteUrl(raw: string): string {
   return normalized;
 }
 
-const SITE_COLS = `id, user_id, slug, auth_revision, edit_revision, name, site_url, media_base_url, deploy_webhook_url, location_lookup, is_default, created_at, updated_at`;
+const SITE_COLS = `id, user_id, slug, auth_revision, edit_revision, name, site_url, media_base_url, deploy_webhook_url, location_lookup, crossposting, is_default, created_at, updated_at`;
 
 function rethrowSiteWriteError(error: unknown, handle: string): never {
   if (error instanceof Error) {
@@ -251,6 +255,7 @@ export class D1SiteRepository implements SiteRepository {
       authRevision: 0,
       editRevision: 0,
       locationLookup: false,
+      crossposting: false,
       name,
       siteUrl,
       mediaBaseUrl,
@@ -322,6 +327,7 @@ export class D1SiteRepository implements SiteRepository {
           ? undefined
           : normalizeOptionalHttpUrl(patch.mediaBaseUrl, true),
       deploy_webhook_url: deployWebhookUrl,
+      crossposting: patch.crossposting === undefined ? undefined : Number(patch.crossposting),
       location_lookup:
         patch.locationLookup === undefined ? undefined : Number(patch.locationLookup),
       slug: renaming ? requestedHandle : undefined,

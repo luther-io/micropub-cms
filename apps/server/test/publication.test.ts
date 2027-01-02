@@ -136,8 +136,45 @@ async function setup(
     expect(res.status).toBe(201);
     return (await posts.findByUrl(site.id, res.headers.get("location")!))!;
   };
-  return { path, site, track, view, form, micropub, create };
+  const toggle = async (enabled: boolean, html?: string) => {
+    const page = html ?? (await view());
+    const revision = page.match(/name="site_edit_revision" value="(\d+)"/)?.[1];
+    return form("", {
+      site_edit_revision: revision!,
+      crossposting_present: "true",
+      ...(enabled ? { crossposting: "true" } : {}),
+    });
+  };
+  return { path, site, track, view, form, micropub, create, toggle };
 }
+
+it("ferryman/ISC-4 ISC-5 opts in one Site, preserves old posts and rejects stale forms", async () => {
+  const a = await setup();
+  const b = await setup("Journal");
+  const enabled = /name="crossposting"[^>]*checked/;
+  expect(await a.view()).not.toMatch(enabled);
+  await a.toggle(true);
+  expect(await a.view()).not.toMatch(enabled);
+  await db
+    .prepare(`INSERT INTO ferryman_accounts(user_id,encrypted_key,networks,revision)
+    SELECT user_id,X'01','["THREADS"]','test' FROM sites WHERE id=?`)
+    .bind(a.site.id)
+    .run();
+  const old = await a.create({ name: ["Earlier"] });
+  const first = await a.view();
+  await a.toggle(true, first);
+  expect(await a.view()).toMatch(enabled);
+  expect(await b.view()).not.toMatch(enabled);
+  await b.toggle(true);
+  expect(await (await setup("New")).view()).not.toMatch(enabled);
+  await a.toggle(false);
+  await a.toggle(true, first);
+  expect(await a.view()).not.toMatch(enabled);
+  const later = await a.create({ name: ["Later"] });
+  expect(await publication(db, old.id)).toBeNull();
+  expect(await publication(db, later.id)).toBeNull();
+  expect(jobs).toHaveLength(0);
+});
 
 describe("Live-post detection", () => {
   it("posse/ISC-5 posse/ISC-6 runs the Workflow until timeout", async () => {
