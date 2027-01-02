@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.34](https://github.com/luther-io/micropub-cms/compare/v0.0.33...v0.0.34) (2027-01-02)
+
+
+### Features
+
+* **admin:** connect Ferryman with Dry run on by default ([#278](https://github.com/luther-io/micropub-cms/issues/278)) ([d166d84](https://github.com/luther-io/micropub-cms/commit/d166d84a4fdc46ad841d3af5b986952a164e915e))
+* **admin:** show per-network results and retry confirmed failures ([#281](https://github.com/luther-io/micropub-cms/issues/281)) ([b64b8e1](https://github.com/luther-io/micropub-cms/commit/b64b8e128f9199d2a6c3f3f721454b21bfec37fd))
+* **admin:** verify the deployed build before signing in ([#271](https://github.com/luther-io/micropub-cms/issues/271)) ([9c24175](https://github.com/luther-io/micropub-cms/commit/9c24175d250a17e215b73b7747e710afc55621c7))
+* **api:** expose sharing results and retry confirmed failures ([#282](https://github.com/luther-io/micropub-cms/issues/282)) ([bed75cb](https://github.com/luther-io/micropub-cms/commit/bed75cb9422f1b40c445088fc9a7ebb0397875d0))
+* **publication:** verify the website before sending to Ferryman ([#280](https://github.com/luther-io/micropub-cms/issues/280)) ([634e8d5](https://github.com/luther-io/micropub-cms/commit/634e8d5614c419dddc92f6cac9c1841305c63b10))
+* **sites:** opt in to Ferryman per Site ([#279](https://github.com/luther-io/micropub-cms/issues/279)) ([9d05d2e](https://github.com/luther-io/micropub-cms/commit/9d05d2e35bcf449a145b48c2a3549c7f69b4fd26))
+
 ## [0.0.33](https://github.com/luther-io/micropub-cms/compare/v0.0.32...v0.0.33) (2027-01-01)
 
 
