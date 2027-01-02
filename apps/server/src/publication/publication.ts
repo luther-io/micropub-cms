@@ -1,4 +1,6 @@
 import type { Bindings } from "../env";
+import { matchesPost } from "../ferryman/content";
+import { deliver, sharing } from "../ferryman/delivery";
 import { assertSafeDeployWebhookUrl } from "../http-url";
 import { D1PostRepository } from "../posts/post-repo";
 import { isOnSite, type PostRecord } from "../posts/types";
@@ -62,7 +64,8 @@ export async function startWait(env: Bindings, post: PostRecord, retryAttempt?: 
       AND attempt=0 AND NOT ${videoUnfinished} RETURNING attempt`).bind(held, now, post.id)
       : env.DB.prepare(`UPDATE publication_waits SET status='waiting',attempt=attempt+1,started_at=?,updated_at=?,
       source=(SELECT source FROM publication_sources WHERE site_id=?),last_event_at=NULL,error=NULL
-      WHERE post_id=? AND status='failed' AND attempt=? AND EXISTS(SELECT 1 FROM site_destinations WHERE site_id=?)
+      WHERE post_id=? AND status='failed' AND attempt=? AND (EXISTS(SELECT 1 FROM site_destinations WHERE site_id=?)
+        OR post_id IN (SELECT post_id FROM ferryman_active))
       AND NOT ${videoUnfinished} RETURNING attempt`).bind(
           now,
           now,
@@ -103,7 +106,7 @@ function pagePath(url: URL) {
     .replace(/\.html?$/i, "");
 }
 
-async function reachable(permalink: string) {
+async function reachable(permalink: string, post?: PostRecord) {
   const signal = AbortSignal.timeout(8000);
   let url = assertSafeDeployWebhookUrl(permalink);
   const expected = pagePath(url);
@@ -114,6 +117,7 @@ async function reachable(permalink: string) {
       cache: "no-store",
       headers: { "User-Agent": "Micropub-CMS/1.0", Accept: "text/html" },
     });
+    if (response.ok && post) return matchesPost(response, post);
     await response.body?.cancel();
     if (response.ok) return true;
     if (response.status === 403) return "blocked" as const;
@@ -149,7 +153,16 @@ export async function probe(
     await failWait(env.DB, job, timeoutMessage);
     return true;
   }
-  const result = await reachable(post.canonicalUrl).catch(() => false);
+  const target = await sharing(env.DB, post.id);
+  if (target && !target.active) {
+    await env.DB.prepare(
+      "UPDATE publication_waits SET status='skipped' WHERE post_id=? AND attempt=? AND status='waiting'",
+    )
+      .bind(post.id, job.attempt)
+      .run();
+    return true;
+  }
+  const result = await reachable(post.canonicalUrl, target ? post : undefined).catch(() => false);
   if (result !== true) {
     if (last)
       await failWait(
@@ -168,6 +181,7 @@ export async function probe(
     .bind(new Date(Date.now()).toISOString(), job.postId, job.attempt)
     .run();
   if (!claim.meta.changes) await failWait(env.DB, job, "Post is no longer published.");
+  else if (target) await deliver(env, post);
   return true;
 }
 
