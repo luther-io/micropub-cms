@@ -172,8 +172,8 @@ const ENTITIES: Record<string, string> = {
   raquo: "»",
 };
 
-function cleanTitle(raw: string): string {
-  const text = raw
+export function decodeText(raw: string): string {
+  return raw
     .replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (match, decimal, hex, name) => {
       if (name) return ENTITIES[name] ?? match;
       const code = decimal ? Number(decimal) : Number.parseInt(hex, 16);
@@ -181,6 +181,10 @@ function cleanTitle(raw: string): string {
     })
     .replace(/[\s\p{Cc}]+/gu, " ")
     .trim();
+}
+
+function cleanTitle(raw: string): string {
+  const text = decodeText(raw);
   const characters = [...text];
   return characters.length > MAX_TITLE_LENGTH
     ? `${characters.slice(0, MAX_TITLE_LENGTH - 1).join("")}…`

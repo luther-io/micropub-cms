@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sha256Hex } from "../crypto";
 import type { Bindings } from "../env";
 
 const text = new TextEncoder();
@@ -7,6 +8,8 @@ const connections = z.object({
     z.object({
       platform: z.string().regex(/^[A-Z][A-Z0-9_]{0,39}$/),
       connected: z.boolean(),
+      username: z.string().nullish(),
+      accounts: z.array(z.object({ id: z.string(), isPrimary: z.boolean().optional() })).nullish(),
     }),
   ),
 });
@@ -75,7 +78,7 @@ export async function settings(db: D1Database, userId: string): Promise<Ferryman
   );
 }
 
-async function discover(key: string) {
+export async function discover(key: string) {
   const response = await fetch("https://ferryman.io/api/v1/connections", {
     headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
     redirect: "manual",
@@ -86,6 +89,22 @@ async function discover(key: string) {
     await response.body?.cancel();
     throw new Error("Could not verify Ferryman connection.");
   }
+  const { platforms } = connections.parse(await boundedJson(response));
+  const active = platforms.filter((p) => p.connected);
+  const networks = [...new Set(active.map((p) => p.platform))];
+  const identities = active
+    .map((p) => {
+      const primary =
+        p.accounts?.find((a) => a.isPrimary) ??
+        (p.accounts?.length === 1 ? p.accounts[0] : undefined);
+      return JSON.stringify([p.platform, primary?.id ?? p.username ?? null]);
+    })
+    .sort();
+  return { networks, destinations: await sha256Hex(JSON.stringify(identities)) };
+}
+
+export async function boundedJson(response: Response) {
+  if (!response.body) throw new Error("Missing response.");
   let size = 0;
   const bounded = response.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -96,19 +115,25 @@ async function discover(key: string) {
       },
     }),
   );
-  const { platforms } = connections.parse(await new Response(bounded).json());
-  return [...new Set(platforms.filter((p) => p.connected).map((p) => p.platform))];
+  return new Response(bounded).json();
 }
 
 export async function connect(env: Bindings, userId: string, key: string) {
   if (!/^[!-~]{1,512}$/.test(key)) return false;
-  const networks = await discover(key).catch(() => null);
-  if (!networks) return false;
+  const result = await discover(key).catch(() => null);
+  if (!result) return false;
   const encrypted = await seal(env.SESSION_SECRET, userId, key);
-  await env.DB.prepare(`INSERT INTO ferryman_accounts (user_id, encrypted_key, networks, revision)
-    VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET encrypted_key=excluded.encrypted_key,
+  await env.DB.prepare(`INSERT INTO ferryman_accounts (user_id, encrypted_key, networks, revision,destinations)
+    VALUES (?, ?, ?, ?,?) ON CONFLICT(user_id) DO UPDATE SET encrypted_key=excluded.encrypted_key,
+    destinations=excluded.destinations,
     networks=excluded.networks, dry_run=1, revision=excluded.revision`)
-    .bind(userId, encrypted, JSON.stringify(networks), crypto.randomUUID())
+    .bind(
+      userId,
+      encrypted,
+      JSON.stringify(result.networks),
+      crypto.randomUUID(),
+      result.destinations,
+    )
     .run();
   return true;
 }
@@ -116,12 +141,20 @@ export async function connect(env: Bindings, userId: string, key: string) {
 export async function refresh(env: Bindings, userId: string, revision: string) {
   const key = await savedKey(env, userId, revision);
   if (!key) return false;
-  const networks = await discover(key).catch(() => null);
-  if (!networks) return false;
+  const found = await discover(key).catch(() => null);
+  if (!found) return false;
   const result = await env.DB.prepare(
-    "UPDATE ferryman_accounts SET networks=? WHERE user_id=? AND revision=?",
+    `UPDATE ferryman_accounts SET networks=?,revision=CASE WHEN destinations IS ? THEN revision ELSE ? END,
+    destinations=? WHERE user_id=? AND revision=?`,
   )
-    .bind(JSON.stringify(networks), userId, revision)
+    .bind(
+      JSON.stringify(found.networks),
+      found.destinations,
+      crypto.randomUUID(),
+      found.destinations,
+      userId,
+      revision,
+    )
     .run();
   return result.meta.changes === 1;
 }
@@ -133,8 +166,9 @@ export async function changeDryRun(
   dryRun: boolean,
 ) {
   const result = await db
-    .prepare("UPDATE ferryman_accounts SET dry_run=?,revision=? WHERE user_id=? AND revision=?")
-    .bind(dryRun ? 1 : 0, crypto.randomUUID(), userId, revision)
+    .prepare(`UPDATE ferryman_accounts SET dry_run=?,revision=? WHERE user_id=? AND revision=?
+      AND (?=1 OR destinations IS NOT NULL)`)
+    .bind(dryRun ? 1 : 0, crypto.randomUUID(), userId, revision, dryRun ? 1 : 0)
     .run();
   return result.meta.changes === 1;
 }

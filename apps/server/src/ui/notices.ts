@@ -19,7 +19,7 @@ const NOTICE_MAP = {
   ferryman_mode: { tone: "success", text: "Dry run setting updated." },
   ferryman_conflict: {
     tone: "error",
-    text: "Review your current Dry run setting and confirm the change.",
+    text: "Refresh networks, review your current Dry run setting and confirm the change.",
   },
   site_created: { tone: "success", text: "Site created." },
   site_updated: { tone: "success", text: "Site changes saved." },

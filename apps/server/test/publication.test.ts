@@ -11,6 +11,7 @@ import negative from "./fixtures/posse/workers-negative.json";
 import proof from "./fixtures/posse/workers-production.json";
 import { D1UserRepository } from "../src/auth/user-repo";
 import type { Bindings } from "../src/env";
+import { connect, settings, changeDryRun } from "../src/ferryman/account";
 import { D1PostRepository } from "../src/posts/post-repo";
 import {
   type Deployment,
@@ -174,6 +175,170 @@ it("ferryman/ISC-4 ISC-5 opts in one Site, preserves old posts and rejects stale
   expect(await publication(db, old.id)).toBeNull();
   expect(await publication(db, later.id)).toBeNull();
   expect(jobs).toHaveLength(0);
+});
+
+const networks = ["TWITTER", "THREADS", "MASTODON", "BLUESKY"];
+async function ferryman() {
+  const a = await setup();
+  const owner = (await db
+    .prepare("SELECT user_id FROM sites WHERE id=?")
+    .bind(a.site.id)
+    .first<string>("user_id"))!;
+  const requests: { platforms: string[]; dryRun: boolean; text: string; imageUrls?: string[] }[] =
+    [];
+  const provider = {
+    page: () => new Response(null, { status: 404 }),
+    connections: networks,
+    send: () => Response.json({ preview: true }),
+  };
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "https://ferryman.io/api/v1/connections")
+      return Response.json({
+        platforms: provider.connections.map((platform) => ({
+          platform,
+          connected: true,
+          username: "test",
+        })),
+      });
+    if (url === "https://ferryman.io/api/v1/posts") {
+      requests.push(JSON.parse(String(init?.body)));
+      return provider.send();
+    }
+    checks.push(url);
+    if (new Headers(init?.headers).has("authorization")) throw new Error("Credential on probe");
+    return provider.page();
+  });
+  const html = (body: string) => {
+    provider.page = () =>
+      new Response(`<body><article>${body}</article></body>`, {
+        headers: { "Content-Type": "text/html" },
+      });
+  };
+  const mode = async (dryRun: boolean) =>
+    changeDryRun(db, owner, (await settings(db, owner))!.revision, dryRun);
+  expect(await connect(testEnv, owner, "synthetic-key")).toBe(true);
+  await a.toggle(true);
+  return { ...a, provider, html, mode, requests, owner };
+}
+
+describe("Ferryman publication", () => {
+  it("ISC-6–8 ISC-11 ISC-14 previews a published draft only after its body matches", async () => {
+    const a = await ferryman();
+    await a.create();
+    for (const visibility of ["private", "unlisted"])
+      await a.create({ name: ["Invisible"], visibility: [visibility] });
+    const draft = await a.create({
+      name: ["Garden"],
+      summary: ["Short"],
+      "post-status": ["draft"],
+    });
+    expect(jobs).toHaveLength(0);
+    await a.micropub({
+      action: "update",
+      url: draft.canonicalUrl,
+      replace: { "post-status": ["published"] },
+    });
+    expect(jobs).toHaveLength(1);
+    const job = jobs[0]!;
+    expect(await check(job, false)).toBe(false);
+    for (const body of ["Home", "<h1>Garden</h1>Earlier<script>Hello</script>"]) {
+      a.html(body);
+      expect(await check(job, false)).toBe(false);
+    }
+    expect(a.requests).toHaveLength(0);
+    a.html("<h1>Garden</h1><p>Hello</p>");
+    await check(job, true);
+    await check(job, true);
+    expect(a.requests).toHaveLength(1);
+    expect(a.requests[0]).toMatchObject({
+      dryRun: true,
+      text: `Garden\n\nShort\n\n${draft.canonicalUrl}`,
+    });
+    expect(a.requests[0]!.platforms.sort()).toEqual([...networks].sort());
+    expect((await posts.findById(draft.id))?.syndication).toBeUndefined();
+  });
+  it("ISC-8 ISC-15 accepts one verified deployment and allows manual recheck after timeout", async () => {
+    const a = await ferryman();
+    await a.mode(false);
+    await db.prepare("INSERT INTO publication_sources VALUES(?,'example')").bind(a.site.id).run();
+    const post = await a.create({ name: ["Title"] });
+    a.html("<h1>Title</h1>Hello");
+    a.provider.send = () =>
+      Response.json(
+        { posted: true, results: networks.map((platform) => ({ platform, success: true })) },
+        { status: 201 },
+      );
+    await check(jobs[0]!, false);
+    expect(a.requests).toHaveLength(0);
+    const event = { source: "example", id: "deploy", startedAt: Date.now() };
+    await deploymentSucceeded(testEnv, event);
+    await deploymentSucceeded(testEnv, event);
+    expect(a.requests).toHaveLength(1);
+    expect(a.requests[0]?.dryRun).toBe(false);
+    expect(a.requests[0]?.platforms.sort()).toEqual([...networks].sort());
+    await a.micropub({ action: "update", url: post.canonicalUrl, replace: { content: ["Later"] } });
+    await a.micropub({ action: "delete", url: post.canonicalUrl });
+    await a.micropub({ action: "undelete", url: post.canonicalUrl });
+    expect(jobs).toHaveLength(1);
+    const later = await a.create({ name: ["Title"] });
+    await expireWaits(db, Date.now() + 16 * 60000);
+    expect(await status(later.id)).toBe("failed");
+    expect(await schedule(testEnv, later, 1)).toBe(true);
+    await probe(testEnv, jobs.at(-1)!, false, "example", true);
+    expect(a.requests).toHaveLength(2);
+  });
+  it.each(["edit", "delete", "private", "toggle", "preview", "live", "key", "networks"])(
+    "ISC-9 ISC-10 stops stale work: %s",
+    async (change) => {
+      const a = await ferryman();
+      if (change === "preview") await a.mode(false);
+      const post = await a.create({ name: ["Title"] });
+      const url = post.canonicalUrl;
+      if (change === "edit")
+        await a.micropub({ action: "update", url, replace: { content: ["Changed"] } });
+      if (change === "private")
+        await a.micropub({ action: "update", url, replace: { visibility: ["private"] } });
+      if (change === "delete") await a.micropub({ action: "delete", url });
+      if (change === "toggle") {
+        await a.toggle(false);
+        await a.toggle(true);
+      }
+      if (change === "preview" || change === "live") await a.mode(change === "preview");
+      if (change === "key") await connect(testEnv, a.owner, "replacement");
+      if (change === "networks") a.provider.connections = ["MASTODON"];
+      a.html("<h1>Title</h1>Hello");
+      await check(jobs[0]!, true);
+      expect(a.requests).toHaveLength(0);
+    },
+  );
+  it.each([1, 5])(
+    "ISC-12 sends the first four public images in order from %i photos",
+    async (count) => {
+      const a = await ferryman();
+      const photo = Array.from({ length: count }, (_, i) => `https://images.example.org/${i}.webp`);
+      const post = await a.create({ photo });
+      a.html("Hello" + photo.map((src) => `<img src="${src}">`).join(""));
+      await check(jobs[0]!, true);
+      expect(a.requests[0]).toMatchObject({
+        text: `Hello\n\n${post.canonicalUrl}`,
+        imageUrls: photo.slice(0, 4),
+      });
+    },
+  );
+  it.each(["bookmark-of", "in-reply-to"])(
+    "ISC-13 checks the local page and preserves the full %s comment",
+    async (prop) => {
+      const a = await ferryman();
+      const url = "https://external.example.org/entry";
+      const content = "Long comment ".repeat(70).trim();
+      const post = await a.create({ [prop]: [url], content: [content], name: ["Target"] });
+      a.html(`<a href="${url}">Original</a>${content}`);
+      await check(jobs[0]!, true);
+      expect(checks).toEqual([post.canonicalUrl]);
+      expect(a.requests[0]?.text).toBe(`${content}\n\n${url}`);
+    },
+  );
 });
 
 describe("Live-post detection", () => {
