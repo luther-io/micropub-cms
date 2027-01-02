@@ -13,6 +13,7 @@ import { createMediaRoutes } from "./routes/media";
 import { createMicropubRoutes } from "./routes/micropub";
 import { openapiRoute } from "./routes/openapi";
 import { pagesRoute } from "./routes/pages";
+import { syndicationRoute } from "./routes/syndication";
 
 export interface AppDeps {
   githubClient?: GitHubOAuthClient;
@@ -54,6 +55,7 @@ export function createApp(deps: AppDeps = {}): Hono<{ Bindings: Bindings }> {
   app.route("/", createIndieAuthRoutes());
   app.route("/", createAdminRoutes({ githubClient }));
   app.route("/", createMicropubRoutes());
+  app.route("/", syndicationRoute);
   app.route("/", createMediaRoutes());
 
   return app as unknown as Hono<{ Bindings: Bindings }>;

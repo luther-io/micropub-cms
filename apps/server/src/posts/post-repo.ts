@@ -113,8 +113,10 @@ function mapPostRow(row: PostRow): PostRecord {
   };
 }
 
-const POST_COLS = `(SELECT json_group_array(DISTINCT url) FROM destination_deliveries
-  WHERE post_id = posts.id AND status = 'published' AND url IS NOT NULL) AS syndication,
+const POST_COLS = `(SELECT json_group_array(url) FROM (
+  SELECT url FROM destination_deliveries WHERE post_id=posts.id AND status='published' AND url IS NOT NULL
+  UNION SELECT url FROM ferryman_results WHERE post_id=posts.id AND status='published' AND url IS NOT NULL
+  )) AS syndication,
   id, site_id, type, slug, canonical_url, status, visibility, title, summary, content, content_format,
   photos_json, videos_json, bookmark_of, in_reply_to, tags_json, published_at, updated_at, deleted_at, created_at`;
 

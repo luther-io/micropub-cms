@@ -11,6 +11,33 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
     schema: { type: "string", format: "uri" },
   };
   const exampleUid = `${serverBaseUrl}/destinations/0123456789abcdef01234567`;
+  const postUrl = "https://journal.example.org/articles/spring/";
+  const sharingParams = [
+    { ...destination, example: exampleUid },
+    {
+      name: "url",
+      in: "query",
+      required: true,
+      description: "Canonical URL of a post on the selected Site.",
+      schema: { type: "string", format: "uri" },
+      example: postUrl,
+    },
+  ];
+  const sharingErrors = Object.fromEntries(
+    Object.entries({
+      400: "Invalid parameters or request body.",
+      401: "Missing or invalid token.",
+      403: "Insufficient scope or unauthorized Site.",
+      404: "Post missing, deleted or unavailable to this token.",
+    }).map(([code, description]) => [
+      code,
+      {
+        description,
+        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+      },
+    ]),
+  );
+  const retryId = "0123456789abcdef0123456789abcdef";
   return {
     openapi: "3.0.3",
     info: {
@@ -74,6 +101,148 @@ export function buildOpenApiSpec(serverBaseUrl: string): Record<string, unknown>
       },
     },
     paths: {
+      "/syndication": {
+        get: {
+          tags: ["Micropub"],
+          summary: "Read website and network results",
+          security: [{ bearerAuth: [] }],
+          description:
+            "Requires read. Drafts and private posts also require draft, create or update. Use the destination uid from q=config. A null sharing value means no Ferryman request. Only update access returns a retryId for an eligible failure. Previews never add links to properties.syndication.",
+          parameters: sharingParams,
+          responses: {
+            ...sharingErrors,
+            200: {
+              description: "Results for this post",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["url", "sharing"],
+                    properties: {
+                      url: { type: "string", format: "uri" },
+                      sharing: {
+                        type: "object",
+                        nullable: true,
+                        required: ["website", "dryRun", "networks"],
+                        properties: {
+                          website: {
+                            type: "string",
+                            enum: ["waiting", "failed", "ready", "skipped"],
+                          },
+                          dryRun: { type: "boolean" },
+                          networks: {
+                            type: "array",
+                            items: {
+                              type: "object",
+                              required: ["network", "status", "url", "error", "retryId"],
+                              properties: {
+                                network: { type: "string" },
+                                status: {
+                                  type: "string",
+                                  enum: [
+                                    "waiting",
+                                    "sending",
+                                    "published",
+                                    "preview",
+                                    "failed",
+                                    "uncertain",
+                                    "cancelled",
+                                  ],
+                                },
+                                url: { type: "string", format: "uri", nullable: true },
+                                error: { type: "string", nullable: true },
+                                retryId: { type: "string", nullable: true },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  examples: {
+                    preview: {
+                      value: {
+                        url: postUrl,
+                        sharing: {
+                          website: "ready",
+                          dryRun: true,
+                          networks: [
+                            {
+                              network: "BLUESKY",
+                              status: "preview",
+                              url: null,
+                              error: null,
+                              retryId: null,
+                            },
+                          ],
+                        },
+                      },
+                    },
+                    failure: {
+                      value: {
+                        url: postUrl,
+                        sharing: {
+                          website: "ready",
+                          dryRun: false,
+                          networks: [
+                            {
+                              network: "THREADS",
+                              status: "failed",
+                              url: null,
+                              error: "Ferryman rate limit reached. Try again later.",
+                              retryId,
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/syndication/retry": {
+        post: {
+          tags: ["Micropub"],
+          summary: "Retry one confirmed failure",
+          security: [{ bearerAuth: [] }],
+          description:
+            "Requires update. Use the same Site and post URL and the one-use retryId from GET /syndication. The CMS rechecks the page and original settings. Refresh status after the attempt. Never automatically retry.",
+          parameters: sharingParams,
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["retryId"],
+                  properties: { retryId: { type: "string", pattern: "^[a-f0-9]{32}$" } },
+                },
+                example: { retryId },
+              },
+            },
+          },
+          responses: {
+            ...sharingErrors,
+            204: { description: "Attempt recorded. Read status again for the outcome." },
+            409: {
+              description:
+                "The failure is no longer eligible or the public page could not be verified.",
+              content: {
+                "application/json": {
+                  example: {
+                    error: "conflict",
+                    error_description: "Check the public page and reload the sharing status.",
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       "/health": {
         get: {
           tags: ["Discovery"],

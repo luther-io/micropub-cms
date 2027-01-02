@@ -146,7 +146,29 @@ async function setup(
       ...(enabled ? { crossposting: "true" } : {}),
     });
   };
-  return { path, site, track, view, form, micropub, create, toggle };
+  const api = async (scopes: string) => {
+    const response = await admin("/admin/tokens", {
+      site_id: site.id,
+      name: `Client ${scopes}`,
+      scopes,
+    });
+    const { token: clientToken } = await response.json<{ token: string }>();
+    return (url: string, body?: object, siteId = site.id) => {
+      const query = new URLSearchParams({
+        url,
+        "mp-destination": `${origin}/destinations/${siteId}`,
+      });
+      return app.fetch(
+        new Request(`${origin}/syndication${body ? "/retry" : ""}?${query}`, {
+          method: body ? "POST" : "GET",
+          headers: { Authorization: `Bearer ${clientToken}`, "Content-Type": "application/json" },
+          body: body ? JSON.stringify(body) : undefined,
+        }),
+        worker,
+      );
+    };
+  };
+  return { path, site, track, view, form, micropub, create, toggle, api };
 }
 
 it("ferryman/ISC-4 ISC-5 opts in one Site, preserves old posts and rejects stale forms", async () => {
@@ -422,6 +444,105 @@ describe("Ferryman Admin", () => {
       if (action === "retry") expect(await a.view(path)).toContain("Preview only");
     },
   );
+});
+
+describe("Ferryman client API", () => {
+  it("ISC-18 scopes results to the selected Site and post visibility", async () => {
+    const a = await ferryman();
+    const b = await setup("Other");
+    const read = await a.api("read");
+    const other = await b.api("read");
+    const post = await a.create({ name: ["Title"] });
+    const url = post.canonicalUrl;
+    expect((await other(url)).status).toBe(404);
+    expect((await other(url, undefined, a.site.id)).status).toBe(403);
+    const draft = await a.create({ "post-status": ["draft"] });
+    expect((await read(draft.canonicalUrl)).status).toBe(404);
+    const hidden = await a.create({ visibility: ["private"] });
+    expect((await read(hidden.canonicalUrl)).status).toBe(404);
+    const editor = await a.api("read update");
+    expect((await editor(hidden.canonicalUrl)).status).toBe(200);
+    const pending = await read(url);
+    expect(pending.headers.get("cache-control")).toBe("no-store");
+    expect(await pending.json()).toMatchObject({ sharing: { website: "waiting", dryRun: true } });
+    a.html("<h1>Title</h1>Hello");
+    await check(jobs[0]!, true);
+    const preview = await read(url);
+    expect(await preview.json()).toMatchObject({
+      sharing: {
+        website: "ready",
+        dryRun: true,
+        networks: networks.map(() => ({ status: "preview", url: null, retryId: null })),
+      },
+    });
+    await a.micropub({ action: "delete", url });
+    expect((await read(url)).status).toBe(404);
+  });
+  it("ISC-19 ISC-20 retries one original failure and merges successful links exactly once", async () => {
+    const a = await ferryman();
+    await a.mode(false);
+    const read = await a.api("read");
+    const write = await a.api("read update");
+    const other = await (await setup("Journal")).api("read update");
+    const post = await a.create({ name: ["Title"] });
+    const url = post.canonicalUrl;
+    a.html("<h1>Title</h1>Hello");
+    a.provider.send = () => published("THREADS");
+    await check(jobs[0]!, true);
+    for (const name of ["BLUESKY", "OLD"])
+      await db
+        .prepare(`INSERT INTO destination_deliveries(post_id,destination,status,attempt,updated_at,url)
+      VALUES(?,?,'published',1,?,?)`)
+        .bind(post.id, name, post.updatedAt, `https://social.example.org/${name}`)
+        .run();
+    const source = await a.micropub(undefined, `?q=source&url=${encodeURIComponent(url)}`);
+    const entry = await source.json<{ properties: { syndication: string[] } }>();
+    expect(entry.properties.syndication.sort()).toEqual(
+      ["BLUESKY", "MASTODON", "OLD", "TWITTER"].map((n) => `https://social.example.org/${n}`),
+    );
+    const restricted = await read(url);
+    expect(await restricted.json()).toMatchObject({
+      sharing: { networks: networks.map(() => ({ retryId: null })) },
+    });
+    const result = await (
+      await write(url)
+    ).json<{ sharing: { networks: { network: string; retryId: string | null }[] } }>();
+    expect(JSON.stringify(result)).not.toMatch(/private provider detail|synthetic-key/);
+    const retryId = result.sharing.networks.find((n) => n.network === "THREADS")!.retryId;
+    expect(retryId).toBeTruthy();
+    expect((await read(url, { retryId })).status).toBe(403);
+    expect((await other(url, { retryId }, a.site.id)).status).toBe(403);
+    const another = await a.create({ name: ["Another"] });
+    expect((await write(another.canonicalUrl, { retryId })).status).toBe(409);
+    for (const extra of [{ dryRun: false }, { network: "TWITTER" }, { text: "changed" }])
+      expect((await write(url, { retryId, ...extra })).status).toBe(400);
+    a.provider.send = () => published();
+    expect((await write(url, { retryId })).status).toBe(204);
+    expect((await write(url, { retryId })).status).toBe(409);
+    expect(a.requests).toHaveLength(2);
+    expect(a.requests[1]!.platforms).toEqual(["THREADS"]);
+    expect((await posts.findById(post.id))!.syndication).toHaveLength(5);
+  });
+  it("ISC-18 ISC-19 documents operations and withholds retries after an uncertain send", async () => {
+    const a = await ferryman();
+    const api = await a.api("read update");
+    const post = await a.create({ name: ["Title"] });
+    a.html("<h1>Title</h1>Hello");
+    a.provider.send = () => new Response("private provider detail", { status: 503 });
+    await check(jobs[0]!, true);
+    expect(await (await api(post.canonicalUrl)).json()).toMatchObject({
+      sharing: {
+        networks: networks.map(() => ({ status: "uncertain", retryId: null })),
+      },
+    });
+    const spec = await app.fetch(new Request(`${origin}/openapi.json`), testEnv);
+    expect(await spec.json()).toMatchObject({
+      paths: {
+        "/syndication": { get: { description: expect.stringContaining("Requires read") } },
+        "/syndication/retry": { post: { description: expect.stringContaining("Requires update") } },
+      },
+    });
+  });
 });
 
 describe("Live-post detection", () => {

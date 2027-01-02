@@ -96,11 +96,17 @@ Open **Account → Ferryman** and enter a [Ferryman API key](https://ferryman.io
 
 Use a separate key for staging and leave Dry run on. Each CMS account's key is encrypted with a key derived from its owner ID and the Worker's `SESSION_SECRET`. After rotating that secret, enter the Ferryman key again.
 
+Turn on **Crosspost new public posts with Ferryman** in **Edit Site** for each Site you want to share. The CMS checks the public page before sending a post to all connected networks. Notes, private and unlisted posts are skipped. The CMS shares only on first public publication. It doesn't backfill, sync edits or delete social posts.
+
+**Posts** shows progress. **Post Details** lists previews, published links and failures. Retry a confirmed failure there. If the outcome is uncertain, check the network directly. Changing a connection, Dry run, Site settings or the post can cancel pending work.
+
+Apps can use `GET /syndication` with `read` access. Pass the post's `url` and the Site's `mp-destination` UID from `q=config`. With `update` access, use `POST /syndication/retry` with the same query parameters and a JSON body containing only the returned `retryId`. Fetch status again after the attempt. See `/openapi.json` for examples. `properties.syndication` combines successful links with older shares.
+
 The old account and delivery tables remain in D1 but nothing reads the saved credentials. Revoke the app password in Bluesky and remove the app in Threads if you no longer use them. You can delete the `THREADS_APP_ID` and `THREADS_APP_SECRET` Worker secrets.
 
 ## Optional deployment notifications
 
-The CMS can detect when a new post is live on your website. Nothing uses this yet, so it is off for every Site. It will trigger outgoing webhooks later. The setup below is kept for that.
+Ferryman crossposting can use verified deployment notifications to start the public page check.
 
 The CMS waits once per post. By default it checks the permalink about every 30 seconds for up to 15 minutes. Keep the outgoing deploy hook. To replace polling for a Site, configure **one** source below, deploy the CMS with its bindings, then add the Site mapping in D1. Use `SELECT id, slug FROM sites` to find the Site ID.
 
